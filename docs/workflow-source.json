@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "https://github.com/boogy777-lgtm/workflow-playbook",
+    "ref": "refs/heads/main",
+    "commit": "187af7951f51703126b1baa0a6f3b430162070f1",
+    "install_set_contract": "AGENTS.md"
+  },
+  "installation": {
+    "source_prefix": "workflow/",
+    "target_prefix": ".",
+    "files": [
+      {
+        "source_path": "workflow/AGENTS.md",
+        "target_path": "AGENTS.md",
+        "source_blob_sha": "33b51f8e33da711fe04f0d807a55365d316064eb",
+        "source_sha256": "a93bb7ac6d4db6b31dee1d3c1d248c6d28a48af7eea26efead0502001f17bcbd",
+        "installed_sha256": "a93bb7ac6d4db6b31dee1d3c1d248c6d28a48af7eea26efead0502001f17bcbd",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/PLAYBOOK.md",
+        "target_path": "PLAYBOOK.md",
+        "source_blob_sha": "90f3265633897f29a73768f67071d610b6002f0a",
+        "source_sha256": "ae1b18486016747b4b250628900ee89f5594b43e28a067fb30700b351c7d58a1",
+        "installed_sha256": "ae1b18486016747b4b250628900ee89f5594b43e28a067fb30700b351c7d58a1",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/instructions-template.md",
+        "target_path": "instructions-template.md",
+        "source_blob_sha": "92207082faa3f3fdda33afa49b29a491814aa2df",
+        "source_sha256": "e936ed63f098a66254f00bc36cbbe8f896f74401b8d662b80b2155e0aa4f112c",
+        "installed_sha256": "e936ed63f098a66254f00bc36cbbe8f896f74401b8d662b80b2155e0aa4f112c",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/protocols/lifecycle.md",
+        "target_path": "protocols/lifecycle.md",
+        "source_blob_sha": "90e4dcb021f703ddc086da3b07950d8644b1e0d1",
+        "source_sha256": "6d2342bbc057c689bb11b06ab63a07f7749d595464d6335e65be98384caac61c",
+        "installed_sha256": "6d2342bbc057c689bb11b06ab63a07f7749d595464d6335e65be98384caac61c",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/protocols/recovery.md",
+        "target_path": "protocols/recovery.md",
+        "source_blob_sha": "ab883d7a445f4dfa8892a826f377aef4b62f161a",
+        "source_sha256": "9845bfc58836c74efc41274c392377f05540a7944dd3233bf1a3f592c205f4b4",
+        "installed_sha256": "9845bfc58836c74efc41274c392377f05540a7944dd3233bf1a3f592c205f4b4",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/protocols/security.md",
+        "target_path": "protocols/security.md",
+        "source_blob_sha": "7f14065f05904e4f47ea45347db89a2f078d91b2",
+        "source_sha256": "d8fd1797a54178b2d1d0c470d3bf7c080d145ffe48ba9ab199bdfd82c10bbca4",
+        "installed_sha256": "d8fd1797a54178b2d1d0c470d3bf7c080d145ffe48ba9ab199bdfd82c10bbca4",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/.env.example",
+        "target_path": ".env.example",
+        "source_blob_sha": "aaff90085f40fd2a2b8a044d8d2666a8c7b28a3f",
+        "source_sha256": "77f5f9c3cb110f238c596225ce675a4720b52d5b2b6352c51b6ae5efac1d5f80",
+        "installed_sha256": "77f5f9c3cb110f238c596225ce675a4720b52d5b2b6352c51b6ae5efac1d5f80",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/.gitignore",
+        "target_path": ".gitignore",
+        "source_blob_sha": "8c22f1fc2ec4d459ad8a2394d12ecab5c13bcaf4",
+        "source_sha256": "22e24310f5ef538367727f565a5563a8f69a38ec009d78931dc126aaa335cd98",
+        "installed_sha256": "22e24310f5ef538367727f565a5563a8f69a38ec009d78931dc126aaa335cd98",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/.gitattributes",
+        "target_path": ".gitattributes",
+        "source_blob_sha": "bdd7dac72a37433b2d859336c4b49b1e69cd806e",
+        "source_sha256": "aac0e19bf966d7df3f77780bca6b76af889c629ca9240e4d9dfc8e650fcd34bb",
+        "installed_sha256": "aac0e19bf966d7df3f77780bca6b76af889c629ca9240e4d9dfc8e650fcd34bb",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/checks/README.md",
+        "target_path": "checks/README.md",
+        "source_blob_sha": "a4625f62d0cd8e9318b0701cb08bb604ae700adf",
+        "source_sha256": "cb433eeb1970f68267b235e93a7b0aa9757a08fead41fcb7153072587ff89ba9",
+        "installed_sha256": "cb433eeb1970f68267b235e93a7b0aa9757a08fead41fcb7153072587ff89ba9",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/checks/betterleaks-extra.toml",
+        "target_path": "checks/betterleaks-extra.toml",
+        "source_blob_sha": "ac9f95f14fbd9469fa9c246c1a2e4464d547399a",
+        "source_sha256": "aa679533baabb6942940c2a9b2e4f04a2fddf37a2ca8983df22812db019a5784",
+        "installed_sha256": "aa679533baabb6942940c2a9b2e4f04a2fddf37a2ca8983df22812db019a5784",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/checks/run-secret-check.ps1",
+        "target_path": "checks/run-secret-check.ps1",
+        "source_blob_sha": "850051bfb794e531204796f2a3e4cbd3f49595fc",
+        "source_sha256": "a385b8071711a6099757c50875bab6f44f4bd60c6c9f05fa61d6ef833b0f4748",
+        "installed_sha256": "a385b8071711a6099757c50875bab6f44f4bd60c6c9f05fa61d6ef833b0f4748",
+        "install_operation": "copied",
+        "mode": "0o644"
+      },
+      {
+        "source_path": "workflow/checks/run-secret-check.sh",
+        "target_path": "checks/run-secret-check.sh",
+        "source_blob_sha": "80f1d1e65583d60214e6c8e66658d4a9bd5faaae",
+        "source_sha256": "383cdee8eba4f29f8760eae180e77dc98dd2e465aaeaa269145f6b621b852372",
+        "installed_sha256": "383cdee8eba4f29f8760eae180e77dc98dd2e465aaeaa269145f6b621b852372",
+        "install_operation": "copied",
+        "mode": "0o755"
+      }
+    ],
+    "source_checkout_modified": false,
+    "notes": [
+      "Only the 13 allowed InstallSet files are imported.",
+      "Source README, docs and repository metadata are not installed.",
+      "Project workflow state is managed separately."
+    ]
+  },
+  "project_merges": [
+    {
+      "path": ".gitignore",
+      "installed_sha256": "946e6c007283d7851ab32ea0b1b7ef2b183fc7d46579cc0cbcbfdd8410d372b3",
+      "reason": "Exclude Terminal builds, private user state and signing files."
+    },
+    {
+      "path": ".gitattributes",
+      "installed_sha256": "8f05a508b0eda14a9b544f8a08725f77f258ddb5bd83834dd492e28533628c84",
+      "reason": "Use LF for project text contracts and source files."
+    },
+    {
+      "path": ".env.example",
+      "installed_sha256": "6b19909bb7b4d2ac0b7f3f02277270d5a7331ebee454d6c1690f5deae40eada9",
+      "reason": "Add empty names for explicitly selected provider credentials."
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# Private scanner config: carries real machine names, domains, and IPs.
+# Never commit it; see checks/README.md.
+checks/scan-private.toml
+
+# Local secrets file (Ground Rule 4): NAME=value lines stay on this machine only.
+.env
+.env.*
+!.env.example
+
+# Scratch and backup artifacts defined by the playbook
+BACKUPS/
+ARCHIVE/
+*.bak-pre*
+
+# Terminal build products, local configuration and user market state
+target/
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+node_modules/
+data/
+runtime-data/
+user-data/
+update-staging/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+.DS_Store

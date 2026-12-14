@@ -1,0 +1,8 @@
+VALIDATION-01|Specification 0.4 contains 180 uniquely identified requirements and sequential AT-01..AT-60; Markdown fences and local document links were checked in the preparation workspace.
+VALIDATION-02|Embedded YAML examples, configs/examples YAML, Android Actions YAML and imported TOML parse successfully; the Android workflow preserves gradle assembleDebug and artifact upload.
+VALIDATION-03|The app/ sources and existing Gradle project files are byte-identical to base commit 977410063dfd434f1be1a75bd23dcc3bce426696; this foundation does not claim a Compose or Rust implementation.
+VALIDATION-04|Workflow installation was independently compared with source commit 187af7951f51703126b1baa0a6f3b430162070f1: 10 files unchanged and 3 allowed project merges retaining the source content; provenance is workflow-source.json.
+VALIDATION-05|Imported shell wrapper passed bash syntax checking; Betterleaks 1.10.1 was verified against its official release checksum and passed 18 synthetic coverage controls, including history, merge, staged-only and private rules.
+VALIDATION-06|Publication requires final exact outgoing snapshot and full-history scans with redacted output; a legacy git-only wrapper is insufficient. Final gate receipt is recorded in RESEARCH.md after execution.
+VALIDATION-07|Android build evidence is the GitHub Actions run for the published foundation commit; document validation does not substitute for that build or for future device testing.
+VALIDATION-08|Live provider access, 24-hour recovery, shared Core, FFI and updater scenarios remain implementation acceptance work; their presence in the specification is not a passed runtime test.

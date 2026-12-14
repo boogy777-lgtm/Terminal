@@ -1,0 +1,4 @@
+E-BASE|Terminal main at inspection contains Java Android Hello World and a debug APK release|https://github.com/boogy777-lgtm/Terminal/tree/977410063dfd434f1be1a75bd23dcc3bce426696|git clone and file inspection|repository/android
+E-WORKFLOW|Workflow source and exact installation payload are recorded in the provenance receipt|docs/workflow-source.json|source commit and file hashes|repository/workflow
+E-PROVIDERS|Provider capability claims and access limitations are linked in the specification source register|docs/Trading_Terminal_Specification.md section 18|official published documentation checked 2026-12-14|data/providers
+E-GATE|Betterleaks 1.10.1 full-history and exact outgoing index snapshot scans passed with zero findings; 18 synthetic coverage controls passed|docs/VALIDATION.md|Linux preparation workspace; redacted reports retained outside the repository|repository/publication

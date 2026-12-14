@@ -1,0 +1,2 @@
+FOUNDATION|V|-|repository::Specification 0.4, rules, structure and inherited workflow prepared; publication tracked by Git commit and remote ref|docs/VALIDATION.md; publication gate; review uploaded foundation|publish verified package through GitHub connector and inspect CI|-|REQUIREMENTS.md|Git CLI has no credentials; use installed authorized connector|1
+P0|P|-|architecture::Build the first shared Rust core slice with Desktop and Android clients|spec.terminal section 15 and AT-01,AT-33..AT-42|start after foundation review|-|docs/ROADMAP.md
