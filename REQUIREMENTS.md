@@ -28,3 +28,4 @@ participant-positioning:Provide a MOEX adapter chart and deterministic analysis 
 startup:Use staged asynchronous resource loading to shorten useful startup while exposing actual readiness|user 2026-12-15|runtime/startup
 local-ai:Provide separately downloadable local model packages; AI uses deterministic algorithms/tools and risk controls rather than independently calculating all market analysis|user 2026-12-15|integration/ai
 accept.data-ai-startup:Canonical design identifies library defects and official provider semantics, defines FUTOI chart/startup/local-model/risk contracts and clearly separates future runtime gates|current user scope;spec.terminal AT-88..100|architecture
+execution.current:Record the accepted first Finam working scenario in docs/ROADMAP.md; do not implement it. Acceptance of the plan does not authorize implementation; wait for a separate explicit instruction|user 2026-12-15;research-material/user-request-finam-plan-2026-12-15.txt|*
