@@ -6,7 +6,7 @@ recovery:After complete process shutdown and reopening a day later, restore stat
 updates:Design application updates from GitHub Releases with platform compatibility and recoverable state migration|user 2026-12-14|distribution/updates
 delivery:Upload the updated specification, repository rules, folder structure, and workflow rules from another user repository into Terminal|user 2026-12-14|repository
 preserve:Preserve the existing Android application and its build entrypoint during foundation setup|delivery scope|repository/android
-spec.terminal:docs/Trading_Terminal_Specification.md|specification 0.5|*
+spec.terminal:docs/Trading_Terminal_Specification.md|specification 0.6|*
 spec.repository:docs/REPOSITORY_RULES.md|project rules|*
 spec.distribution:docs/DISTRIBUTION.md|release and updater boundary|distribution
 spec.roadmap:docs/ROADMAP.md|implementation milestones|product
@@ -17,5 +17,8 @@ accept.foundation:Remote Terminal contains the reviewed foundation; checks and r
 yandex.reference:Study Aquilum Yandex authorization and reuse applicable mechanisms with independently selected libraries|user 2026-12-14;research-material/user-request-yandex-engine-2026-12-14.txt|integration/yandex
 history.archive:Design optional Yandex integration for storing permitted historical data with verified restore and separate local state|user 2026-12-14;spec.terminal section 11.3|data/archive
 engine.flexibility:Design flexible engines and reusable library contracts while preserving Graph/Event Bus/Template and one runtime owner|user 2026-12-14;spec.terminal section 5.1|architecture
-engine.allocations:Minimize allocations through bounded preallocated hot-path state and explicit measurable budgets|user 2026-12-14;spec.terminal section 5.1 and NFR-07..10|runtime/performance
+engine.allocations:Minimize allocations through typed state, reserved/reused Vec and measured profile budgets established on P0; no universal zero-allocation requirement|user 2026-12-14;spec.terminal section 5.1 and NFR-07..10|runtime/performance
 accept.archive-engine:Updated canonical design identifies actual Aquilum behavior, selected libraries, archive/auth contracts and allocation acceptance without claiming unimplemented runtime results|current user scope;spec.terminal AT-61..84|architecture
+personal-use:Terminal is a personal application with one active writer; concurrent archive/database writers are out of scope and devices continue sequentially|user 2026-12-15;research-material/user-request-personal-performance-2026-12-15.txt|runtime,data/archive
+performance.reference:Study merged OpenECraft performance PRs and actual Vec/data-layout/rusqlite code; separate observations and author benchmarks from Terminal design or measurements|user 2026-12-15|runtime/performance
+accept.personal-performance:Canonical specification and examples reflect the personal writer model, audited performance mechanisms, explicit remaining P0 measurements and preserved recovery correctness|current user scope;spec.terminal PERF-01..04 and AT-85..87|architecture

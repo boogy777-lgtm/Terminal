@@ -4,5 +4,5 @@ CONTRACT-03|Event order, configuration and time: Trading_Terminal_Specification.
 CONTRACT-04|Snapshots, recovery, persistence and updates: Trading_Terminal_Specification.md section 11.
 CONTRACT-05|UI and DSH application API: Trading_Terminal_Specification.md sections 12-13.
 CONTRACT-06|Machine-readable schemas are implemented with their first working consumer on P0/P1; configs/examples are illustrative, not accepted runtime inputs yet.
-CONTRACT-07|Compiled kernels, library adapters and resource admission: Trading_Terminal_Specification.md sections 5.1-5.2 and NFR-07..10.
-CONTRACT-08|Immutable historical archives, commit generations and Yandex authorization: Trading_Terminal_Specification.md sections 11.3-11.4.
+CONTRACT-07|Compiled kernels, library adapters and resource admission: Trading_Terminal_Specification.md sections 5.1-5.3, DATA-07 and NFR-07..10.
+CONTRACT-08|Personal single-writer archives, manifest generations and Yandex authorization: Trading_Terminal_Specification.md sections 11.3-11.4.

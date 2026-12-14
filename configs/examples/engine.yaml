@@ -1,6 +1,6 @@
 # Specification example only. No runtime/parser accepts this file yet.
 # Values are an initial benchmark profile, not measured product limits.
-schema_version: design-0.5
+schema_version: design-0.6
 profile: candle-stream-initial
 execution:
   owner: runtime
@@ -11,9 +11,19 @@ execution:
   input: confirmed-bars
   internal_ids: dense-handles
   output: preallocated-slots
+  variable_windows: reserved-vec
+  fixed_dimensions: typed-arrays
+  invalidation: complete-input-dependencies
   io_in_process: forbidden
-  allocations_after_warmup: 0
-  reallocations_after_warmup: 0
+  allocation_policy: reuse-capacity-and-measure
+  allocation_budget: established-on-p0
+persistence:
+  backend: rusqlite
+  owner: single-db-worker
+  connections: 1
+  writes: bounded-batch-transaction
+  statements: prepared-and-reused
+  history_reads: indexed-bounded-range
 numerics:
   candidate: yata
   evaluated_version: 0.7.0

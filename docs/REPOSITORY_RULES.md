@@ -3,7 +3,7 @@ RULE-02|Read AGENTS.md and PLAYBOOK.md; workflow provenance is docs/workflow-sou
 RULE-03|Domain and Application must build without GPUI, JVM, Android, UniFFI, Node, provider SDKs or concrete database clients, including transitive dependencies.
 RULE-04|Domain owns invariants; Application owns ports and use cases; adapters translate external formats; composition roots select implementations.
 RULE-05|Graph determines calculation dependencies; Event Bus carries triggers/results; Template resolver produces immutable versioned instance configuration; do not create competing truth stores or schedulers.
-RULE-06|One mutable namespace/store has one active runtime owner; switching to a remote owner never silently creates a competing local engine.
+RULE-06|The personal application has one active runtime owner per mutable state and one writer per store/archive; devices continue sequentially and a remote connection does not start a competing local engine.
 RULE-07|EMA, aggregation, hypotheses, calibration and readiness have one Rust implementation; Kotlin, GPUI views and DSH consume the application API.
 RULE-08|New providers, blocks, regions and widgets register through their contracts; do not add ticker/provider cases to Core.
 RULE-09|External responses become typed normalized records at adapter boundaries; retain source, units, price basis, adjustment, timestamps, revision, delay and quality.
@@ -23,9 +23,12 @@ RULE-22|Before publication review exact outgoing bytes and scan them plus full G
 RULE-23|Pin dependency/toolchain/protocol versions when first implemented; compare performance on a documented workload and preserve result equivalence before optimization.
 RULE-24|Keep changes scoped; publication of documentation does not authorize creating an application release, placing market orders or provisioning production credentials.
 RULE-25|ArchiveStore and AuthorizationProvider are application ports; Yandex Disk is optional cold storage, never the live market provider, transactional database or runtime-owner lock.
-RULE-26|Cloud export requires an explicit permitted-retention capability; publish immutable bounded segments and verified manifest/commit generations; do not sync a live SQLite/WAL/SHM file.
+RULE-26|Cloud export requires an explicit permitted-retention capability; publish immutable bounded segments and the generation manifest last through one sequential archive worker; do not sync a live SQLite/WAL/SHM file.
 RULE-27|OAuth uses Terminal's own registration and platform vault; no embedded client secret, plaintext credential fallback, unchecked callback or credential forwarding to arbitrary redirects.
-RULE-28|Compile module/series/node identities, topology, slots, bounded windows and scratch before activation; keep process free from I/O, parsing, allocation and string formatting in the declared candle profile.
-RULE-29|Measure hot-path alloc/realloc independently from I/O, SQLite, FFI, JVM and archive memory; zero allocation is a scoped acceptance target until measured on target builds.
+RULE-28|Compile module/series/node identities, topology, slots, bounded windows and scratch before activation; reuse Vec/windows/scratch and keep process free from I/O, parsing and string formatting in the declared candle profile.
+RULE-29|Measure hot-path alloc/realloc independently from I/O, SQLite, FFI, JVM and archive memory; establish the measured profile budget on P0; zero allocations may be a proven per-kernel regression budget, not a blanket library requirement.
 RULE-30|Reuse established numerical/transport/storage libraries behind contracts; verify seed/warmup/units/period bounds and dependency features; a central enum of every algorithm must not replace the open module registry.
 RULE-31|Budget old and candidate plans, queues, retained snapshots and codec buffers together; output overflow cannot silently lose inputs or publish partial state.
+RULE-32|Choose arrays for fixed semantic dimensions, Vec for bounded configuration-sized state, and maps for external-key lookup; size_of excludes nested allocations and with_capacity is not a hard length limit.
+RULE-33|Skip work only using complete input dependencies; equal price on a new bar is still a new event for stateful/time-dependent kernels; UI changes do not recompute market history.
+RULE-34|One DB worker owns rusqlite Connection; batch prepared writes in transactions, query indexed bounded ranges and preserve cursor/state/outbox crash consistency; do not materialize full history for a page.

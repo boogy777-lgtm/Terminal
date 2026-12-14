@@ -1,6 +1,6 @@
 # Specification example only. No Yandex account is connected by this file.
 # Quotas are initial benchmark inputs; actual provider rights remain unknown.
-schema_version: design-0.5
+schema_version: design-0.6
 enabled: false
 backend: yandex-disk
 root: app:/history/v1
@@ -28,22 +28,20 @@ segments:
   max_records: 100000
   correction: new-revision-with-supersedes
 publication:
-  mode: per-writer-immutable-chain
-  order: [segments, index-pages, manifest, commit]
+  mode: single-writer-generations
+  order: [segments, index-pages, manifest]
   overwrite: false
-  acknowledge: verified-generation
+  acknowledge: verified-manifest
   before_local_eviction: stream-readback-sha256
   latest_pointer: discovery-hint-only
-  fork_policy: preserve-and-require-explicit-import-policy
 index:
   max_page_bytes: 262144
   max_entries_per_page: 512
   max_manifest_bytes: 262144
-  max_depth: 16
   cache_bytes: 4194304
 transfer:
-  max_parallel: 2
-  quota_scope: account-and-credential
+  max_parallel: 1
+  quota_scope: personal-yandex-connection
   api_requests_per_second: 2
   burst_requests: 2
   rate_limiter_covers: [list, metadata, link-requests, operation-status, transfer-requests]
