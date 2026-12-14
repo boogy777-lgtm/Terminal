@@ -8,13 +8,14 @@
 
 ## Документация
 
-- [Спецификация 0.6](docs/Trading_Terminal_Specification.md) — канонический документ, 87 критериев приёмки.
+- [Спецификация 0.7](docs/Trading_Terminal_Specification.md) — канонический документ, 100 критериев приёмки.
 - [Правила репозитория](docs/REPOSITORY_RULES.md) — границы кода и проверяемые инварианты.
 - [План реализации](docs/ROADMAP.md) — этапы и текущая точка входа.
 - [Выпуск и обновления](docs/DISTRIBUTION.md) — GitHub Releases, подписи и восстановление состояния.
 - [Архитектурные решения](docs/ADR/README.md).
 - [Аудит Aquilum](docs/research/Aquilum_Yandex_Audit.md) — исходники, ограничения и точные ссылки.
 - [Аудит производительности OpenECraft](docs/research/OpenECraft_Performance_Audit.md) — PR, реальные Vec/SQLite-механизмы и границы переносимости.
+- [Аудит TradingView](docs/research/TradingView_Libraries_Audit.md), [Finam/MOEX FUTOI](docs/research/Finam_MOEX_Positioning_Audit.md) и [отдельных моделей Aquilum](docs/research/Aquilum_Local_Models_Audit.md).
 - [Примеры конфигураций](configs/examples/README.md).
 
 ## Архитектура
@@ -25,10 +26,11 @@
 | Границы | Hexagonal Architecture / Ports & Adapters |
 | Desktop | GPUI + GPUI Kit |
 | Android | Kotlin + Jetpack Compose + UniFFI |
-| Данные | Finam Trade API и MOEX ISS; TradingView — условная интеграция |
+| Данные | Finam — приоритетный кандидат; MOEX ISS/ALGOPACK FUTOI; TradingView — optional experimental adapter |
 | История | rusqlite/SQLite с одним DB worker; личный архив сегментов и manifests на Яндекс.Диске |
 | Расчёт | Компилируемый план, потоковые kernels, переиспользуемые Vec/окна/слоты/scratch и измеряемый бюджет |
-| AI | DeepSeek Harness как клиент API ядра |
+| Запуск | Поэтапная фоновая загрузка; отдельная готовность chart/analytics/risk/AI |
+| AI | Optional локальная модель через InferencePort; deterministic tools/RiskEngine; DSH как дополнительный клиент |
 | Постоянный мониторинг | Headless-владелец; локальный режим восстанавливается после перерыва |
 
 Личное приложение рассчитано на одного пользователя без конкурентной записи. Устройства продолжают запись архива последовательно.

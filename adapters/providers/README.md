@@ -4,7 +4,7 @@
 
 | Каталог | ID | Статус |
 |---|---|---|
-| finam | finam.trade | Требуется реализовать REST history + выбранный market-data transport |
+| finam | finam.trade | Требуется реализовать gRPC unary history/snapshots + server streams; REST/WS — дополнительные профили при обоснованной необходимости |
 | moex | moex.iss | Требуется реализовать ISS catalog/history/snapshot polling |
 | tradingview | tradingview | Условная интеграция; конкретный data contract не выбран |
 

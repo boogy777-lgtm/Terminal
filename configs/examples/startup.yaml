@@ -1,0 +1,56 @@
+# Specification example only. Limits are starting P0 budgets, not measured targets.
+schema_version: design-0.7
+example_only: true
+scheduler: existing-runtime-job-scheduler
+resource_identity: [kind, key, version, generation]
+coalesce_compatible_requests: true
+stages:
+  shell:
+    required_for: first-interaction
+    dependencies: []
+  local_core:
+    dependencies: [shell, compatible-local-schema]
+    provider_probe_required: false
+  cached_workspace:
+    dependencies: [local_core]
+    display: snapshot-with-age-and-quality
+    no_cached_snapshot: valid-empty-result
+    grants_current_readiness: false
+  local_analytics:
+    dependencies: [local_core]
+    tasks: [restore-checkpoint-if-present, compile-plan, warmup-from-local-coverage]
+    missing_inputs: explicit-warming-up-or-missing
+    provider_probe_required: false
+  required_data:
+    dependencies: [local_core, provider-capability-probe]
+    tasks: [live-recovery, required-history, apply-new-inputs]
+    readiness: per-node-and-agreed-cut
+  optional_resources:
+    dependencies: [shell]
+    tasks: [futoi-panel, archive-sync, background-history, local-ai]
+    blocks_shell: false
+    blocks_independent_required_nodes: false
+priority_order:
+  - ui-commands-and-ingest-risk
+  - required-live-recovery
+  - active-chart-and-positioning
+  - background-history-and-archive
+  - model-download-and-research
+limits:
+  db_workers: 1
+  model_download_workers: 1
+  inference_workers: 1
+  cpu_blocking_jobs: 2
+  queued_jobs: 64
+  network_slots: 4
+  shared_memory_profile: engine-and-local-ai-admission
+  unbounded_spawn: forbidden
+readiness:
+  independent: [ui, cached-view, current-data, historical-coverage, analytics-ready, risk-ready, archive, local-ai]
+  metrics: [time-to-first-interaction, time-to-cached-chart, time-to-current-ready, time-to-analytics-ready, time-to-risk-ready, ai-load-time]
+  target_values: measured-on-p0
+cancellation:
+  mechanism: cooperative-checkpoints-and-generation-guard
+  stale_result_activation: forbidden
+  native_memory_release: after-actual-completion
+  resource_get: ready-only-on-ui

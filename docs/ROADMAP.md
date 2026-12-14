@@ -1,4 +1,4 @@
-FOUNDATION|Specification 0.6, repository boundaries, directory skeleton and pinned workflow are the current delivery; implementation below is pending.
+FOUNDATION|Specification 0.7, repository boundaries, directory skeleton and pinned workflow are the current delivery; implementation below is pending.
 P0-CORE|Create the first Cargo workspace with domain/application/runtime and a minimal deterministic candle graph; prove headless operation and dependency boundaries.
 P0-LIBRARIES|Pin compatible libraries/features, verify Yata numerical contracts and long-period bounds, and measure and establish alloc/realloc/bytes/latency budgets for the selected profile.
 P0-YANDEX|Register Terminal OAuth externally; test Android LoginSDK and Desktop PKCE, vault, app-folder scope, refresh capability, callback and bounded file roundtrip on target devices.
@@ -15,3 +15,7 @@ P3|Implement hypothesis/model registry, calibration and research jobs with repro
 P4|Complete workspaces, configuration activation, AI panel and verified GitHub updates/migrations; accept both platform deliveries.
 GATE|The canonical detailed phase criteria and acceptance cases remain in docs/Trading_Terminal_Specification.md sections 15-16; this roadmap is the implementation entrypoint.
 P0-STORAGE|Implement one rusqlite Connection owned by a DB worker; use prepared batch writes, indexed bounded history reads, crash-consistent cursor/state/outbox and measured journal settings under DATA-07 and AT-87.
+P0-PROVIDER-CLIENTS|Select official Finam transport/contracts for shared Rust; probe access/limits without order permissions; isolate optional TradingView backends and verify partial-result/reconnect behavior.
+P1-POSITIONING|Implement FUTOI participant_positions, availability-aware history and deterministic positioning widgets/metrics under POS-01..07 and AT-92..94.
+P0-STARTUP|Build staged loading on the existing runtime scheduler; measure shell/cache/chart/analytics/risk/AI readiness independently and preserve one DB writer.
+P0-LOCAL-AI|Prove optional llama.cpp/Rust/Android ABI and deterministic tool proposals on a small selected GGUF; package download, budget/lifecycle and risk-validator gates precede enabling the model.

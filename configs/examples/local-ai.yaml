@@ -1,0 +1,62 @@
+# Specification example only; no model package or backend has been installed.
+# Numeric ceilings are provisional P0 limits, not a claim that a device fits them.
+schema_version: design-0.7
+example_only: true
+enabled: false
+auto_download: false
+startup_required: false
+inference_port:
+  backend_candidate: llama.cpp
+  rust_binding: llama-cpp-2
+  evaluated_binding_version: 0.1.161
+  pinned_backend_revision: required-before-build
+  target_build_verified: false
+  android_native_backend: packaged-in-apk
+  desktop_native_backend: versioned-application-artifact
+package:
+  selected_model: null
+  format: GGUF
+  required_metadata: [model-id, version, immutable-source-revision, files, bytes, sha256, weight-license, tokenizer, chat-template, quantization, backend-compatibility, abi, memory-profile]
+  location: app-private-model-storage
+  staging: same-volume-part-files
+  verification: full-size-and-sha256-for-each-file
+  activation: complete-verified-package-pointer
+  retain_previous_until_activation: true
+  resume: validated-range-and-object-validator-only
+  response_200_to_range: restart-file
+  partial_package_is_ready: false
+lifecycle:
+  states: [not-installed, downloading, verified, loading, ready, unloading, failed]
+  load_trigger: user-request-or-enabled-ai-task
+  idle_eviction: configured-after-p0-memory-probe
+  native_cancel: cooperative-with-actual-finish-accounting
+  package_operations: serialized-load-generate-unload-remove
+  remove_while_native_call_active: pending-or-explicit-busy
+  release_handles_and_files: after-last-native-user-completes
+limits:
+  active_inference_jobs: 1
+  queued_requests: 4
+  context_tokens: 4096
+  max_output_tokens: 512
+  max_prompt_bytes: 65536
+  max_output_bytes: 16384
+  max_tool_rounds: 4
+  inference_threads: 2
+  request_deadline_seconds: 30
+  total_memory_profile: required-before-activation
+  memory_components: [weights-resident, kv-cache, compute-buffers, native-overhead, terminal-reserved]
+  on_admission_failure: AI_RESOURCE_UNAVAILABLE
+tools:
+  registry_owner: rust-application
+  context: bounded-versioned-snapshot-and-diff
+  allowed_classes: [read-snapshot, run-deterministic-analysis, evaluate-risk, explain-risk, propose-config]
+  dispatcher_guards: [tool-schema, units, finite-values, capabilities, snapshot-revision, config-revision, policy-revision, deadline, idempotency, resource-budget]
+  grammar_is_domain_validation: false
+  arbitrary_code_execution: forbidden
+risk:
+  authority: deterministic-risk-engine-and-versioned-policy
+  missing_portfolio: RISK_UNKNOWN
+  policy_changes: CFG-10-preview-validate-activate
+  model_can_expand_capabilities: false
+  real_order_execution: outside-first-profile
+  ai_failure_blocks_deterministic_runtime: false
