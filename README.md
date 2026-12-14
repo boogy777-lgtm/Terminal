@@ -14,4 +14,6 @@ gradle assembleDebug
 
 APK будет создан в `app/build/outputs/apk/debug/app-debug.apk`.
 
+GitHub Actions автоматически собирает debug APK при каждом push в `main`. Готовый файл доступен в артефактах workflow **Android APK**.
+
 Параметры: `minSdk 23`, `targetSdk 35`, `compileSdk 35`.
