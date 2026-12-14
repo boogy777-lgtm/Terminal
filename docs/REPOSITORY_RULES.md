@@ -22,3 +22,10 @@ RULE-21|Add behavioral checks for changed meaningful contracts; prioritize provi
 RULE-22|Before publication review exact outgoing bytes and scan them plus full Git history according to checks/README.md; imported legacy git-only wrapper is insufficient alone.
 RULE-23|Pin dependency/toolchain/protocol versions when first implemented; compare performance on a documented workload and preserve result equivalence before optimization.
 RULE-24|Keep changes scoped; publication of documentation does not authorize creating an application release, placing market orders or provisioning production credentials.
+RULE-25|ArchiveStore and AuthorizationProvider are application ports; Yandex Disk is optional cold storage, never the live market provider, transactional database or runtime-owner lock.
+RULE-26|Cloud export requires an explicit permitted-retention capability; publish immutable bounded segments and verified manifest/commit generations; do not sync a live SQLite/WAL/SHM file.
+RULE-27|OAuth uses Terminal's own registration and platform vault; no embedded client secret, plaintext credential fallback, unchecked callback or credential forwarding to arbitrary redirects.
+RULE-28|Compile module/series/node identities, topology, slots, bounded windows and scratch before activation; keep process free from I/O, parsing, allocation and string formatting in the declared candle profile.
+RULE-29|Measure hot-path alloc/realloc independently from I/O, SQLite, FFI, JVM and archive memory; zero allocation is a scoped acceptance target until measured on target builds.
+RULE-30|Reuse established numerical/transport/storage libraries behind contracts; verify seed/warmup/units/period bounds and dependency features; a central enum of every algorithm must not replace the open module registry.
+RULE-31|Budget old and candidate plans, queues, retained snapshots and codec buffers together; output overflow cannot silently lose inputs or publish partial state.

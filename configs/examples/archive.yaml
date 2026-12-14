@@ -1,0 +1,64 @@
+# Specification example only. No Yandex account is connected by this file.
+# Quotas are initial benchmark inputs; actual provider rights remain unknown.
+schema_version: design-0.5
+enabled: false
+backend: yandex-disk
+root: app:/history/v1
+credential_ref: platform-vault/yandex-disk
+authorization:
+  client_id_ref: public-config/terminal-yandex-client
+  scope: cloud_api:disk.app_folder
+  android: yandex-login-sdk
+  desktop: authorization-code-pkce-s256
+  callback: registered-platform-uri
+  refresh: only-if-verified-for-registered-flow
+  plaintext_fallback: false
+export_policy:
+  require_explicit_cloud_export_permission: true
+  unknown_permission: deny
+  export_credentials: false
+  export_runtime_ownership: false
+  source: consistent-read-snapshot
+segments:
+  codec: sqlite-history-v1
+  immutable: true
+  content_hash: sha256
+  max_encoded_bytes: 8388608
+  max_decoded_bytes: 67108864
+  max_records: 100000
+  correction: new-revision-with-supersedes
+publication:
+  mode: per-writer-immutable-chain
+  order: [segments, index-pages, manifest, commit]
+  overwrite: false
+  acknowledge: verified-generation
+  before_local_eviction: stream-readback-sha256
+  latest_pointer: discovery-hint-only
+  fork_policy: preserve-and-require-explicit-import-policy
+index:
+  max_page_bytes: 262144
+  max_entries_per_page: 512
+  max_manifest_bytes: 262144
+  max_depth: 16
+  cache_bytes: 4194304
+transfer:
+  max_parallel: 2
+  quota_scope: account-and-credential
+  api_requests_per_second: 2
+  burst_requests: 2
+  rate_limiter_covers: [list, metadata, link-requests, operation-status, transfer-requests]
+  buffer_bytes_per_worker: 65536
+  encoder_working_bytes: 16777216
+  staging_disk_bytes: 268435456
+  pending_archive_bytes: 536870912
+  max_attempts_per_run: 5
+  retry_after: respect-with-deadline
+  upload_202: verifying
+  unsupported_range: retry-complete-bounded-segment
+  automatic_remote_gc: false
+recovery:
+  order: [local-checkpoint, required-archive-segments, provider-gap-and-correction-backfill]
+  import: verify-then-transactional-coverage
+  replay: shared-graph-executor
+  historical_live_notifications: false
+  archive_status_independent_of_readiness: true

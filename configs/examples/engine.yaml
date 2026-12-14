@@ -1,0 +1,54 @@
+# Specification example only. No runtime/parser accepts this file yet.
+# Values are an initial benchmark profile, not measured product limits.
+schema_version: design-0.5
+profile: candle-stream-initial
+execution:
+  owner: runtime
+  registry: composition-root
+  plan: compiled
+  process: synchronous
+  dispatch: prepared-kernel
+  input: confirmed-bars
+  internal_ids: dense-handles
+  output: preallocated-slots
+  io_in_process: forbidden
+  allocations_after_warmup: 0
+  reallocations_after_warmup: 0
+numerics:
+  candidate: yata
+  evaluated_version: 0.7.0
+  period_feature: period_type_u32
+  unsafe_performance: false
+  warmup_and_seed: versioned-module-contract
+  adx_internal_scale: zero-to-one
+limits:
+  # Independent ceilings; a graph must also fit the combined memory budget.
+  max_nodes: 4096
+  max_lookback_bars: 100000
+  max_batch_bars: 1024
+  max_events_per_step: 512
+  active_plan_bytes: 33554432
+  combined_active_candidate_plan_bytes: 67108864
+  scratch_per_worker_bytes: 2097152
+  compute_workers: 1
+  input_queue_bytes: 8388608
+  retained_snapshot_bytes: 4194304
+  max_retained_snapshots: 3
+  admission: include-all-components-and-native-overhead
+  on_excess: reject-candidate-or-backpressure
+activation:
+  prepare_in_isolation: true
+  state_transfer: schema-compatible-or-replay
+  boundary: agreed-calculation-step
+  historical_side_effects: suppressed
+ffi:
+  transfer: bounded-snapshot-batches
+  max_batch_bytes: 262144
+  max_publications_per_second: 10
+  release_handles: required
+validation:
+  prepared_events: 1000000
+  observe_output: checksum-and-reference-comparison
+  lifecycle_cycles: 100
+  history_workload_scales: [1, 10, 100]
+  measured_scopes: [rust-process, native-process, android-managed-heap, archive-worker]
