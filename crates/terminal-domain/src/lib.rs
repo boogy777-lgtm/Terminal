@@ -2,6 +2,7 @@ use std::fmt;
 
 pub mod identity;
 pub mod multiscale;
+pub mod positioning;
 
 pub const MAX_BARS: usize = 600;
 

@@ -1,10 +1,15 @@
-//! MOEX ISS v1 JSON candles. `daily_tqbr` uses the scoped public HTTPS transport.
+//! MOEX ISS candles and FUTOI participant positions use a scoped public HTTPS transport.
 use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone as _, Utc};
 use serde_json::Value;
 use terminal_data::{coverage::HistoryRequest, identity::*, provider::*};
 
 mod daily;
+pub mod futoi;
+pub mod futoi_history;
+mod public_iss;
+
 pub use daily::{daily_tqbr, DailyHistory, DailyHistoryError};
+pub use public_iss::PublicIss;
 
 #[derive(Debug, Clone)]
 pub struct IssListing {

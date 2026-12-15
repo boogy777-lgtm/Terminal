@@ -1,25 +1,17 @@
-use crate::{label, malformed, DecodedHistory, IssListing, Moex};
+use crate::{label, DecodedHistory, IssListing, Moex, PublicIss};
 use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone as _, Utc};
 use std::{
     fmt,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use terminal_data::{coverage::HistoryRequest, identity::*, provider::*};
 use terminal_domain::{validate_daily_bars, Bar, SeriesError, MAX_BARS};
-use ureq::{
-    http::{header, uri::PathAndQuery, Uri},
-    tls::{Certificate, RootCerts, TlsConfig, TlsProvider},
-    Agent,
-};
+use ureq::http::{uri::PathAndQuery, Uri};
 
-const ROOT: &[u8] = include_bytes!("../../../../app/src/main/res/raw/russian_trusted_root_ca.pem");
-const HOST: &str = "iss.moex.com";
+use crate::public_iss::HOST;
 const TQBR_PATH: &str = "/iss/engines/stock/markets/shares/boards/TQBR/securities/";
-const MAX_PAGE_BYTES: u64 = 1_048_576;
 const MAX_PAGES: usize = 12;
 const MAX_DAYS: u64 = 730;
-const REQUEST_TIME: Duration = Duration::from_secs(10);
-const FETCH_TIME: Duration = Duration::from_secs(35);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyHistory {
@@ -109,7 +101,10 @@ pub fn daily_tqbr(
     through: &str,
 ) -> Result<DailyHistory, DailyHistoryError> {
     let window = DailyWindow::new(symbol, from, through, SystemTime::now())?;
-    read_daily(window, PublicTransport::new()?)
+    read_daily(
+        window,
+        PublicIss::new().map_err(DailyHistoryError::HttpsSetup)?,
+    )
 }
 
 fn valid_symbol(symbol: &str) -> bool {
@@ -338,35 +333,6 @@ fn daily_bar(candle: Candle) -> Result<Bar, DailyHistoryError> {
     })
 }
 
-struct PublicTransport {
-    agent: Agent,
-    deadline: Instant,
-}
-
-impl PublicTransport {
-    fn new() -> Result<Self, DailyHistoryError> {
-        let cert = Certificate::from_pem(ROOT).map_err(DailyHistoryError::HttpsSetup)?;
-        let config = Agent::config_builder()
-            .https_only(true)
-            .max_redirects(0)
-            .max_redirects_will_error(true)
-            .proxy(None)
-            .http_status_as_error(false)
-            .tls_config(
-                TlsConfig::builder()
-                    .provider(TlsProvider::Rustls)
-                    .root_certs(RootCerts::new_with_certs(&[cert]))
-                    .disable_verification(false)
-                    .build(),
-            )
-            .build();
-        Ok(Self {
-            agent: config.into(),
-            deadline: Instant::now() + FETCH_TIME,
-        })
-    }
-}
-
 fn daily_uri(relative: &str) -> Result<Uri, ProviderError> {
     let path: PathAndQuery = relative
         .parse()
@@ -390,57 +356,14 @@ fn daily_uri(relative: &str) -> Result<Uri, ProviderError> {
         .map_err(|_| ProviderError::InvalidRequest("invalid ISS URL".into()))
 }
 
-impl ReadTransport for PublicTransport {
+impl ReadTransport for PublicIss {
     fn get(&self, request: &ReadRequest) -> Result<ReadResponse, ProviderError> {
         if request.connection.credential_reference.is_some() {
             return Err(ProviderError::InvalidRequest(
                 "public MOEX history does not accept credentials".into(),
             ));
         }
-        let uri = daily_uri(&request.path_and_query)?;
-        let timeout = self
-            .deadline
-            .saturating_duration_since(Instant::now())
-            .min(REQUEST_TIME);
-        if timeout.is_zero() {
-            return Err(malformed("ISS daily request deadline exceeded"));
-        }
-        let mut response = self
-            .agent
-            .get(uri)
-            .config()
-            .timeout_global(Some(timeout))
-            .build()
-            .call()
-            .map_err(|error| malformed(&format!("HTTPS exchange with {HOST}: {error}")))?;
-        let status = response.status().as_u16();
-        let retry_after_seconds = response
-            .headers()
-            .get(header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse().ok());
-        let body = if status == 200 {
-            response
-                .body_mut()
-                .with_config()
-                .limit(MAX_PAGE_BYTES)
-                .read_to_string()
-                .map_err(|error| {
-                    malformed(&format!(
-                        "ISS response body (limit {MAX_PAGE_BYTES} bytes): {error}"
-                    ))
-                })?
-        } else {
-            String::new()
-        };
-        let received_at =
-            unix_seconds(SystemTime::now()).map_err(|error| malformed(&error.to_string()))?;
-        Ok(ReadResponse {
-            status,
-            retry_after_seconds,
-            received_at,
-            body,
-        })
+        self.get_uri(daily_uri(&request.path_and_query)?)
     }
 }
 
@@ -448,7 +371,7 @@ impl ReadTransport for PublicTransport {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
-    use std::{collections::VecDeque, sync::Mutex};
+    use std::{collections::VecDeque, sync::Mutex, time::Duration};
 
     fn clock(instant: &str) -> SystemTime {
         UNIX_EPOCH
@@ -509,21 +432,24 @@ mod tests {
         ] {
             assert!(daily_uri(invalid).is_err());
         }
-        let client = PublicTransport::new().unwrap();
-        let config = client.agent.config();
-        assert!(config.https_only());
-        assert_eq!(config.max_redirects(), 0);
-        assert!(config.proxy().is_none());
-        let tls = config.tls_config();
-        assert_eq!(tls.provider(), TlsProvider::Rustls);
-        assert!(!tls.disable_verification());
-        match tls.root_certs() {
-            RootCerts::Specific(roots) => {
-                assert_eq!(roots.len(), 1);
-                assert_eq!(roots[0].der(), Certificate::from_pem(ROOT).unwrap().der());
-            }
-            _ => panic!("must use only the bundled exchange root"),
-        }
+    }
+
+    #[test]
+    fn public_daily_transport_rejects_credentials_before_request() {
+        let transport = PublicIss::new().unwrap();
+        let request = ReadRequest {
+            path_and_query: format!("{TQBR_PATH}SBER/candles.json?interval=24"),
+            connection: Connection {
+                id: label("public-tqbr"),
+                endpoint_profile: label("iss-moex-com"),
+                credential_reference: Some(label("not-public")),
+                quota_scope: None,
+            },
+        };
+        assert!(matches!(
+            transport.get(&request),
+            Err(ProviderError::InvalidRequest(_))
+        ));
     }
 
     struct Fixture(Mutex<VecDeque<(usize, String, i64)>>);

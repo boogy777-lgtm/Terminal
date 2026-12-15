@@ -1,4 +1,5 @@
 mod import;
+mod positioning;
 mod preset;
 
 use clap::{Parser, Subcommand};
@@ -78,12 +79,17 @@ struct Options {
 enum Command {
     /// Inspect a resolved instance, optionally replaying explicit normalized history without a store.
     Preset(preset::Options),
+    /// Read public, delayed MOEX participant positioning without a store.
+    Positioning(positioning::Options),
 }
 
 fn main() -> Result<(), Failure> {
     let options = Options::parse();
-    if let Some(Command::Preset(preset)) = options.command {
-        return preset::run(preset);
+    if let Some(command) = options.command {
+        return match command {
+            Command::Preset(options) => preset::run(options),
+            Command::Positioning(options) => positioning::run(options),
+        };
     }
     let store = options
         .store

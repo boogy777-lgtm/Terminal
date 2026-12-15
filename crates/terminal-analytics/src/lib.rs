@@ -2,6 +2,7 @@
 
 pub mod events;
 pub mod macro_context;
+pub mod positioning;
 pub mod shock;
 mod structure;
 
