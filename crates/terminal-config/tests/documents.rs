@@ -257,7 +257,7 @@ fn planned_integrations_cannot_enter_the_executable_catalog() {
     for entry in inventory.integrations {
         let () = entry.role;
         assert!(ids.insert(entry.id));
-        assert_eq!(entry.status, "PLANNED/ACCESS_UNCONFIRMED");
+        assert_eq!(entry.status, "EXPERIMENTAL/ACCESS_UNCONFIRMED");
         assert!(!entry.automatic_ingest && !entry.automatic_backfill);
     }
     assert!(ids.contains("tradingview"));

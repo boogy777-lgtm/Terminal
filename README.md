@@ -4,6 +4,10 @@
 
 ## Текущее состояние
 
+[Android 1.7.0 — предварительный релиз](https://github.com/boogy777-lgtm/Terminal/releases/tag/v1.7.0) · [APK](https://github.com/boogy777-lgtm/Terminal/releases/download/v1.7.0/Terminal-1.7.0-debug.apk) · [SHA256SUMS](https://github.com/boogy777-lgtm/Terminal/releases/download/v1.7.0/SHA256SUMS).
+
+В локальной разработке после 1.7.0: [позиции участников MOEX FUTOI](apps/daemon/README.md#moex-futoi) в командной строке. Можно сопоставить позиции физлиц и юрлиц по всем активным сериям одного семейства фьючерсов. Публичный источник отстаёт на 15 дней.
+
 **Общее ядро.** [Desktop на GPUI](apps/desktop/README.md) показывает два связанных графика и умеет читать снимок [headless-процесса](apps/daemon/README.md). Процесс хранит журнал SQLite, загружает подтверждённые дневные свечи TQBR, применяет и откатывает наборы EMA. [Профиль DSH `trading`](adapters/dsh-bundle/README.md) читает тот же снимок. Текущая проверенная область — [матрица 224 требований и 87 сценариев](docs/COVERAGE.md).
 
 **Android 1.7.0** — помощник для разбора истории акций и фьючерсов Московской биржи. Выбранный инструмент, активный список и источник общие для пяти разделов. У графика, сценариев и событий выбранного инструмента общий интервал. Например, выберите «15м» в сценариях, перейдите в «События» и коснитесь строки: график откроется на той же 15-минутной свече. Нажмите «Назад», чтобы вернуться к ленте с прежними фильтрами.
@@ -41,7 +45,7 @@
 
 ## Документация
 
-- [Спецификация 0.6](docs/Trading_Terminal_Specification.md) — канонический документ, 87 критериев приёмки.
+- [Спецификация 0.7](docs/Trading_Terminal_Specification.md) — 254 требования и 100 критериев приёмки.
 - [Подключение инструмента](instances/README.md) — GAZP с дневными EMA 21 и 50, схемы, ограничения поставщиков, пример блока и проверка приёмки.
 - [Правила репозитория](docs/REPOSITORY_RULES.md) — границы кода и проверяемые инварианты.
 - [План реализации](docs/ROADMAP.md) — этапы и текущая точка входа.
@@ -49,6 +53,7 @@
 - [Архитектурные решения](docs/ADR/README.md).
 - [Аудит Aquilum](docs/research/Aquilum_Yandex_Audit.md) — исходники, ограничения и точные ссылки.
 - [Аудит производительности OpenECraft](docs/research/OpenECraft_Performance_Audit.md) — PR, реальные Vec/SQLite-механизмы и границы переносимости.
+- [Аудит TradingView](docs/research/TradingView_Libraries_Audit.md), [Finam/MOEX FUTOI](docs/research/Finam_MOEX_Positioning_Audit.md) и [отдельных моделей Aquilum](docs/research/Aquilum_Local_Models_Audit.md).
 - [Примеры конфигураций](configs/examples/README.md).
 
 ## Архитектура
@@ -59,10 +64,11 @@
 | Границы | Hexagonal Architecture / Ports & Adapters |
 | Desktop | GPUI + GPUI Kit |
 | Android | Kotlin + Jetpack Compose + UniFFI |
-| Данные | Finam Trade API и MOEX ISS; TradingView — условная интеграция |
+| Данные | Finam — приоритетный кандидат; MOEX ISS и FUTOI; TradingView — экспериментальная интеграция |
 | История | rusqlite/SQLite с одним DB worker; личный архив сегментов и manifests на Яндекс.Диске |
 | Расчёт | Компилируемый план, потоковые kernels, переиспользуемые Vec/окна/слоты/scratch и измеряемый бюджет |
-| AI | DeepSeek Harness как клиент API ядра |
+| Запуск | Поэтапная фоновая загрузка; отдельная готовность графика, аналитики, контроля риска и AI |
+| AI | DeepSeek Harness и опциональная локальная модель как клиенты API ядра; расчёты и контроль риска в Rust |
 | Постоянный мониторинг | Headless-владелец; локальный режим восстанавливается после перерыва |
 
 Личное приложение рассчитано на одного пользователя без конкурентной записи. Устройства продолжают запись архива последовательно.

@@ -3,7 +3,7 @@
   "integrations": [
     {
       "id": "tradingview",
-      "status": "PLANNED/ACCESS_UNCONFIRMED",
+      "status": "EXPERIMENTAL/ACCESS_UNCONFIRMED",
       "role": null,
       "automatic_ingest": false,
       "automatic_backfill": false

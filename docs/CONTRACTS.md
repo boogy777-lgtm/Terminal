@@ -6,3 +6,5 @@ CONTRACT-05|UI and DSH application API: Trading_Terminal_Specification.md sectio
 CONTRACT-06|Machine-readable schemas are implemented with their first working consumer on P0/P1; configs/examples are illustrative, not accepted runtime inputs yet.
 CONTRACT-07|Compiled kernels, library adapters and resource admission: Trading_Terminal_Specification.md sections 5.1-5.3, DATA-07 and NFR-07..10.
 CONTRACT-08|Personal single-writer archives, manifest generations and Yandex authorization: Trading_Terminal_Specification.md sections 11.3-11.4.
+CONTRACT-09|TradingView and MOEX participant positioning: Trading_Terminal_Specification.md sections 3.4.3-3.5; transport/SDK choice stays inside Finam/provider adapters.
+CONTRACT-10|Progressive resource loading and optional local AI/risk: Trading_Terminal_Specification.md sections 11.5 and 13.2-13.4; one scheduler and one deterministic application API.

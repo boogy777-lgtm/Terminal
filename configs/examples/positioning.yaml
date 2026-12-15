@@ -1,0 +1,47 @@
+# Specification example only. No current MOEX data is bundled.
+schema_version: design-0.7
+example_only: true
+enabled: false
+source_connection: moex_futoi
+identity:
+  family_ref: catalog://user-selected-futures-family
+  scope: all-active-futures-expiries
+  contract_secid_is_family: false
+groups: {FIZ: physical_person, YUR: legal_entity}
+parser:
+  columns_by_name: true
+  required_columns: [sess_id, seqnum, tradedate, tradetime, ticker, clgroup, pos, pos_long, pos_short, pos_long_num, pos_short_num, systime, trade_session_date]
+  integer_type: int64
+  normalize_short: negate-signed-pos_short
+  invalid_sign_or_net: quality-error
+history:
+  range: from-and-till-dates
+  maximum_documented_rows: 1000
+  on_limit: split-range-or-report-partial
+  undocumented_start_offset: forbidden
+  overlap_and_dedup: required
+  latest_snapshot_completes_history: false
+time:
+  retain: [tradedate, tradetime, systime, trade_session_date, received_at, available_at]
+  available_at: entitlement-aware-and-observed
+  historical_join: as-known-with-max-age
+  max_age_policy: required-before-feature-activation
+  temporal_aggregation: last-snapshot
+features:
+  long: pos_long
+  short_magnitude: negative-of-pos_short
+  net: long-minus-short
+  gross_directional: long-plus-short
+  imbalance: net-divided-by-gross
+  delta_net: explicit-window-with-coverage
+  zero_denominator: MISSING
+  unique_persons_from_direction_sum: forbidden
+  family_notional_from_single_contract: forbidden
+  incomplete_cohorts: PARTIAL
+chart:
+  price_binding: explicit-contract-or-versioned-continuous-series
+  price_source: moex_main
+  panels: [price, long-short-contracts-by-group, net-and-delta, persons-by-direction]
+  quality: [source-delay, available-at, stale, gaps, aggregation-scope]
+  interpolate_missing_positions: false
+  trading_signal: separate-versioned-algorithm

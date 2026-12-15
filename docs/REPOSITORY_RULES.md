@@ -32,3 +32,8 @@ RULE-31|Budget old and candidate plans, queues, retained snapshots and codec buf
 RULE-32|Choose arrays for fixed semantic dimensions, Vec for bounded configuration-sized state, and maps for external-key lookup; size_of excludes nested allocations and with_capacity is not a hard length limit.
 RULE-33|Skip work only using complete input dependencies; equal price on a new bar is still a new event for stateful/time-dependent kernels; UI changes do not recompute market history.
 RULE-34|One DB worker owns rusqlite Connection; batch prepared writes in transactions, query indexed bounded ranges and preserve cursor/state/outbox crash consistency; do not materialize full history for a page.
+RULE-35|Third-party provider clients stay behind typed ports; pin published versus branch revisions and treat timeout/nonempty Vec as insufficient proof of history completeness.
+RULE-36|FUTOI family aggregation, signed positions, persons/contracts, availability profiles and trade-session dates remain explicit; snapshots are not trade flow and cannot create look-ahead features.
+RULE-37|One bounded runtime scheduler coordinates priority loads; optional weights/archive jobs cannot gate independent local analytics; aborting a future does not prove a native task or its allocations stopped.
+RULE-38|Local AI is an optional tool orchestrator; Rust validation/capabilities/revisions and deterministic RiskPolicy govern every action; grammar or model confidence cannot bypass them.
+RULE-39|Native inference runtime and model weights have separate versions; install verified packages from trusted manifests, retain a working version and account for KV/context/native memory beyond file size.

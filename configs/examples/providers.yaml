@@ -1,21 +1,63 @@
+# Specification example only; clients and parser are not implemented.
 schema_version: tit/provider-config/v1
 example_only: true
+design_revision: "0.7"
 connections:
   finam_main:
     provider: finam.trade
-    transport_profile: rest_history_grpc_current
+    preference: primary-candidate
+    transport_profile: grpc_unary_and_streams
     credential_ref: secret://finam/main
     enabled: false
-    activation_requires: [credentials, capability_probe, usage_rights]
+    client:
+      kind: terminal-generated-rust-client
+      official_rust_sdk: false
+      contract_repository: https://github.com/FinamWeb/finam-trade-api
+      contract_revision: 0570b88bed946d0f39246cd9a75c65e58de28bec
+      evaluated_release: 2.26.0
+      candidate_stack: [tonic, prost, tonic-prost-build, rustls]
+      target_build_verified: false
+    channel:
+      reuse: per-connection
+      auth_stubs: no-authorization-metadata
+      market_stubs: raw-token-authorization-metadata
+      token_state: shared-session-adapter
+      renewal: subscribe-and-bounded-recovery
+    quotas:
+      scope: credential-principal-and-method
+      documented_base_calls_per_minute: 200
+      actual_limits: GetUsageMetrics
+      retry_owner: provider-coordinator
+      on_quota: wait-for-reset
+    data:
+      history: MarketDataService.Bars
+      current: MarketDataService.SubscribeBars
+      additional_streams: on-demand-and-deduplicated
+      bar_finality: versioned-calendar-and-correction-policy
+      snapshot_is_final: false
+    activation_requires: [credentials, capability_probe, usage_rights, target_build]
   moex_main:
     provider: moex.iss
     transport_profile: https_json_polling
     access_profile: public_delayed
     enabled: false
     activation_requires: [capability_probe, usage_rights]
+  moex_futoi:
+    provider: moex.iss
+    dataset: futoi
+    transport_profile: https_json_polling
+    access_profile: authorized_apim
+    credential_ref: secret://moex/algopack
+    enabled: false
+    documented_profiles:
+      authorized_apim: {update_interval_seconds: 300}
+      unauthorized_iss: {delay_days: 15}
+    effective_delay: discovered-and-recorded
+    activation_requires: [credentials, capability_probe, entitlement, usage_rights]
   tradingview_optional:
     provider: tradingview
-    integration_status: ACCESS_UNCONFIRMED
+    integration_status: EXPERIMENTAL/ACCESS_UNCONFIRMED
+    client_candidate: unset-until-p0-probe
     enabled: false
 routes:
   instrument_primary:
@@ -30,3 +72,7 @@ routes:
       require_overlap: true
       allow_delay_downgrade: false
       on_incompatible: SOURCE_CONFLICT
+  participant_positioning:
+    family_ref: catalog://user-selected-futures-family
+    source: moex_futoi
+    optional_for_price_chart: true
