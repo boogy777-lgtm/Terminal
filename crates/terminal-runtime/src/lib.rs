@@ -1,14 +1,20 @@
 //! A single sequencer per journal partition. Only committed records can advance
 //! the read model. Historical corrections rebuild from the retained seed.
+pub mod agent;
 mod alerts;
 pub mod analyst;
 pub mod forecast;
 pub mod forming;
+pub mod inference;
+pub mod input;
 pub mod intrabar;
+pub mod loads;
 pub mod news;
 mod persistence;
+pub mod positioning;
 pub mod preset;
 mod recovery;
+pub mod risk;
 mod subscriptions;
 
 use serde::{Deserialize, Serialize};
@@ -326,6 +332,10 @@ pub struct Runtime<J> {
     key: ProjectionKey,
     alert_prefix: String,
     applied: u64,
+    // The mutable state can be ahead of the checkpoint after a failed commit.
+    // These scalar read-model values advance only with the committed cursor.
+    committed_rows: usize,
+    committed_revision: u64,
     profile: Profile,
     state: State,
     channel: subscriptions::Publisher,
@@ -394,6 +404,8 @@ impl<J: RecoveryJournal> Runtime<J> {
             alert_prefix: alerts::id_prefix(&key.stream),
             key,
             applied,
+            committed_rows: 0,
+            committed_revision: profile.revision,
             profile,
             state,
             channel: subscriptions::Publisher::default(),
@@ -407,21 +419,24 @@ impl<J: RecoveryJournal> Runtime<J> {
         self.channel.reader()
     }
     pub fn revision(&self) -> u64 {
-        self.state.revision
+        self.committed_revision
     }
     pub fn bar_count(&self) -> usize {
-        self.state.bars.len()
+        self.committed_rows
     }
 
     /// Oldest pending notifications for this exact input stream.
     pub fn pending_alerts(&self, limit: usize) -> Result<Vec<OutboxMessage>, Error> {
+        if self.recovery_required {
+            return Err(Error::Closed);
+        }
         self.journal
             .pending_outbox(&self.key.namespace, limit)
             .map_err(storage)
     }
 
     pub fn historical(&self, through: u64) -> Result<Option<Snapshot>, Error> {
-        if through > self.state.seq {
+        if through > self.applied {
             return Err(Error::Invalid("future cursor"));
         }
         replay(&self.journal, &self.profile, &self.key, through, None)?
@@ -432,6 +447,9 @@ impl<J: RecoveryJournal> Runtime<J> {
     /// For an unversioned history source, changes receive local observation
     /// revisions. Re-reading the same range does not manufacture new events.
     pub fn reconcile(&mut self, bars: &[Bar], received_at: i64) -> Result<usize, Error> {
+        if self.recovery_required {
+            return Err(Error::Closed);
+        }
         if bars.len() > BATCH {
             return Err(Error::Capacity("input batch"));
         }
@@ -589,6 +607,8 @@ impl<J: RecoveryJournal> Runtime<J> {
         if let Some(s) = snapshot {
             self.channel.publish(s);
         }
+        self.committed_rows = self.state.bars.len();
+        self.committed_revision = self.state.revision;
         self.recovery_required = false;
         Ok(())
     }
@@ -659,6 +679,9 @@ impl<J: RecoveryJournal> Runtime<J> {
     }
 
     pub fn rollback(&mut self, expected: u64, at: i64) -> Result<u64, Error> {
+        if self.recovery_required {
+            return Err(Error::Closed);
+        }
         let previous = self
             .state
             .previous

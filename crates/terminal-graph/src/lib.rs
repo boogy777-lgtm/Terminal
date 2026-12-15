@@ -6,9 +6,14 @@ mod candle;
 mod fingerprint;
 mod graph;
 mod kernel;
+pub mod region;
+mod series;
 mod types;
 
 pub use candle::{CandlePlan, EmaFactory};
-pub use graph::{compile, Plan, Snapshot};
-pub use kernel::{DelayFactory, Factory, Kernel, KernelIo, PreparedKernel, Registry};
+pub use graph::{compile, Checkpoint, Plan, Snapshot};
+pub use kernel::{
+    CheckpointKernel, DelayFactory, Factory, Kernel, KernelIo, PreparedKernel, Registry,
+};
+pub use series::{compile_bound, BoundIdentity, SeriesBinding, SeriesHandle, SeriesValue};
 pub use types::*;

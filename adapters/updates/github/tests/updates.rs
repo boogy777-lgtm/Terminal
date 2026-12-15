@@ -10,7 +10,9 @@ use std::sync::{
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 use terminal_update::*;
-use terminal_update_github::{FilesystemStage, VerifiedFile};
+use terminal_update_github::{
+    FileRecoveryProfile, FilesystemStage, ProfileData, ProfilePhase, VerifiedFile,
+};
 
 const PAYLOAD: &[u8] = b"fixture package bytes, not an executable";
 const ORIGINAL: StateVersions = StateVersions {
@@ -650,6 +652,108 @@ fn migration_failure_restores_compatible_executable_and_state_or_preserves_recov
             assert_eq!(&platform.calls[3..], ["rollback status"]);
         }
     }
+}
+
+// The executable is deliberately simulated. Profile migration and recovery are real
+// file I/O; this fixture does not establish an OS installer integration.
+struct FileProfileInstaller {
+    profile: FileRecoveryProfile,
+    executable: NonZeroU64,
+}
+impl PlatformInstaller<VerifiedFile> for FileProfileInstaller {
+    type Snapshot = ();
+    fn inspect_android(&mut self, _: &VerifiedFile) -> Result<AndroidInspection, UpdateError> {
+        unreachable!()
+    }
+    fn prepare_owner(&mut self, expected: OwnerPair) -> Result<RecoveryPoint<()>, UpdateError> {
+        Ok(RecoveryPoint {
+            boundary: self.profile.prepare(expected)?,
+            snapshot: (),
+        })
+    }
+    fn apply(
+        &mut self,
+        _: &VerifiedFile,
+        _: &Artifact,
+        _: &dyn Cancellation,
+    ) -> Result<InstallerDecision, UpdateError> {
+        self.executable = nz(20);
+        Ok(InstallerDecision::Applied)
+    }
+    fn startup_check(&mut self, startup: Startup<'_>) -> Result<(), UpdateError> {
+        let Startup::Owner { target, .. } = startup else {
+            unreachable!()
+        };
+        self.profile.migrate(target.pair, |data| {
+            data.checkpoints = serde_json::json!({"migrated": true});
+            Ok(())
+        })?;
+        Err(UpdateError::Platform("startup health check failed".into()))
+    }
+    fn rollback_status(&mut self, _: &()) -> Result<RollbackStatus, UpdateError> {
+        Ok(RollbackStatus {
+            platform_allows_restore: true,
+            accepted_events: self.profile.boundary().accepted_events,
+        })
+    }
+    fn restore_owner(&mut self, point: &RecoveryPoint<()>) -> Result<OwnerBoundary, UpdateError> {
+        let boundary = self.profile.rollback()?;
+        self.executable = point.boundary.pair.build_sequence;
+        Ok(boundary)
+    }
+    fn handoff_to_recovery(&mut self, expected: OwnerBoundary) -> Result<(), UpdateError> {
+        assert_eq!(self.profile.phase(), ProfilePhase::Recovery);
+        assert_eq!(self.profile.boundary(), expected);
+        assert_eq!(self.executable, expected.pair.build_sequence);
+        Ok(())
+    }
+}
+
+#[test]
+fn installer_port_uses_file_backed_migration_and_rollback() {
+    let staging_root = tempfile::tempdir().unwrap();
+    let profile_root = tempfile::tempdir().unwrap();
+    let policy = UpdatePolicy::default();
+    let fixture = Fixture::new(&manifest(), &test_key());
+    let installed = installed();
+    let staged = stage(
+        fixture.select(&policy, &installed).unwrap(),
+        &fixture.assets,
+        &FilesystemStage::new(staging_root.path()).unwrap(),
+        &(),
+    )
+    .unwrap();
+    let data = ProfileData {
+        settings: serde_json::json!({"theme":"dark"}),
+        watchlists: serde_json::json!(["SBER"]),
+        templates: serde_json::json!(["layout"]),
+        checkpoints: serde_json::json!({"cursor":42}),
+        credential_references: serde_json::json!(["vault://account"]),
+        events: vec![serde_json::json!({"sequence":1})],
+    };
+    let pair = OwnerPair {
+        build_sequence: installed.build_sequence,
+        state: ORIGINAL,
+    };
+    let mut platform = FileProfileInstaller {
+        profile: FileRecoveryProfile::create(profile_root.path(), pair, data.clone()).unwrap(),
+        executable: pair.build_sequence,
+    };
+    assert!(matches!(
+        install(&policy, &staged, &installed, &mut platform, &()).unwrap(),
+        InstallOutcome::RolledBack { .. }
+    ));
+    drop(platform);
+    let reopened = FileRecoveryProfile::open(profile_root.path()).unwrap();
+    assert_eq!(
+        reopened.boundary(),
+        OwnerBoundary {
+            pair,
+            accepted_events: 1
+        }
+    );
+    assert_eq!(reopened.phase(), ProfilePhase::Recovery);
+    assert_eq!(reopened.data(), &data);
 }
 
 #[test]

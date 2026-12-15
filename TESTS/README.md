@@ -6,7 +6,7 @@
 Для `terminal.context.v1` guard проверяет разрешённое Cargo-ребро `terminal-analytics → yata` и единственный экземпляр Yata 0.7.0 с `period_type_u32`. Даже включение `unsafe_performance` через чужой alias должно приводить к ошибке. Численный эталон: `cargo test --locked -p terminal-analytics --test numerical_contract`. Проверяются дробная шкала ADX/DI, моменты первого значения, период 4096, пропуски и исправления, допуск `1e-10`.
 Первый шаг проверяет Compose и создаёт одноразовые проекты Cargo с нарушениями границ. Второй смотрит на фактический граф пакетов из lockfile по всем платформам и feature, включая build-зависимости. Ошибка показывает цепочку до нарушения. При добавлении нового пакета укажите его роль и допустимые зависимости в `ALLOWED`; переносимые библиотеки проходят отдельную проверку. `dev`-зависимости исключены из проверки поставляемого графа. Проверка Kotlin выявляет прямые вызовы и импорты в файлах рендереров, а не произвольные косвенные вызовы.
 
-`cargo metadata` объединяет feature соседних пакетов. Для спорной внешней транзитивной зависимости проверка запрашивает `cargo tree -p <пакет> --target all --all-features --edges normal,build`. В `domain` и `application` разрешена только стандартная библиотека и направление `application → domain`. Контроль исходников дополнительно выявляет выход из `src`, подключения native-кода, `unsafe` и прямой ввод-вывод. Это лексическая проверка, без раскрытия макросов. `test_coverage.py` сверяет матрицу с каждым ID канонической спецификации и проверяет ссылки на доказательства.
+`cargo metadata` объединяет feature соседних пакетов. Для спорной внешней транзитивной зависимости проверка запрашивает `cargo tree -p <пакет> --target all --all-features --edges normal,build`. В `domain` и `application` разрешена только стандартная библиотека и направление `application → domain`. Для этих пакетов, `graph` и `analytics` проверка исходников выявляет выход за границы пакета, подключения native-кода, `unsafe` и прямой ввод-вывод. В вычислениях (`domain`, `graph`, `analytics`) разрешены длительности, но не чтение часов ОС. В `application` часы нужны для контроля сроков операций. Проверка лексическая, без раскрытия макросов. `test_coverage.py` сверяет матрицу с каждым ID канонической спецификации и проверяет ссылки на доказательства.
 
 После `gradlew assembleDebugAndroidTest` запустите `python TESTS/contracts/android_classes.py` с JDK 17. Проверка читает зависимости скомпилированных Compose-классов и их вложенных обработчиков через `jdeps`, затем сверяет сигнатуры методов JUnit 4 через `javap`. Новый DTO для отображения требует проверки и регистрации в `VIEW_TYPES`. Проверяются прямые зависимости; произвольные рефлексивные вызовы остаются вне анализа.
 
@@ -39,8 +39,9 @@ cargo test --locked --offline -p terminal-provider-moex -p terminal-analytics -p
 cargo test --locked -p terminal-data --test identity_routes --test capabilities --test sessions --test data
 cargo test --locked -p terminal-research -p terminal-analytics
 cargo run --quiet --locked -p terminal-research --example research_report
-cargo test --locked -p terminal-graph --test compiled
-cargo test --locked -p terminal-daemon --test outbox_delivery
+cargo test --locked -p terminal-graph --test compiled --test faults --test regions --test identity
+cargo test --locked -p terminal-daemon --test alerts --test activation --test outbox_delivery --test process --test local_agent
+cargo test --locked -p terminal-ffi --lib subscriptions -- --nocapture
 ```
 
 Для маршрутов тесты используют шесть классов инструментов и имитируют ответы канала, включая неполную выдачу с успешной последней страницей. `sessions` подаёт независимые UTC-границы 23- и 25-часового дня и короткой сессии. `data` сверяет непрерывный ряд с догонкой до подтверждённого курсора. При совпадении только перекрывающихся баров `OverlapOnly` не подтверждает полноту событий. В `terminal-config --test documents` проверяется, что [реестр планируемых интеграций](../instances/planned-integrations.json) нельзя выполнить как конфигурацию.
@@ -69,6 +70,13 @@ npm ci --ignore-scripts --prefix adapters/dsh-host
 python TESTS/acceptance/dsh_daemon.py
 ```
 
+На Windows перед проверками GPUI выполните `cargo build --manifest-path apps/desktop/Cargo.toml --locked --features gui`.
+Сделайте это после тестов `--no-default-features`: оба профиля записывают один `target/debug/terminal-desktop.exe`.
+`python -B TESTS/acceptance/dsh_navigation.py` проверяет передачу `ui_open` через
+закреплённый DSH, права, повтор, отсутствие клиента, точную квитанцию отрисовки
+и продолжение чтения после обрыва. Для сравнения снимков и проверки работы
+демона после закрытия клиентов выполните `python -B TESTS/acceptance/dsh_daemon.py --desktop`.
+
 На тестовом устройстве с Android 7+ и установленными debug APK приложения и тестов: `python TESTS/acceptance/android_owner.py -s SERIAL`. Параметр `--adb` принимает путь к `adb`. Проверка открывает временный проброс порта, запускает реальный сервер, разрывает соединение и запускает нового владельца той же временной БД с другими периодами EMA. Android должен показать устаревший снимок и заменить его после подключения.
 
 AT-59: на тестовом эмуляторе API 24+ с предыдущей debug-версией и тем же ключом соберите оба новых APK (`assembleDebug assembleDebugAndroidTest`) и `terminal-daemon`. Выполните `python -B TESTS/acceptance/android_upgrade.py --adb <adb.exe> -s SERIAL`. Скрипт обновляет оба APK через `install -r` и сверяет установленные байты. Для проверки несовместимости тестовый HTTP-сервер возвращает закреплённый ответ реального владельца, меняя только версию `1 → 2 → 1`. Сам владелец продолжает принимать демосвечи. Проверяются возраст снимка, восстановление связи, продвижение курсора, схема, все исходные записи SQLite и тревоги после перезапуска. Для повторного прогона нужен эмулятор с более старой версией.
@@ -96,6 +104,36 @@ AT-71: `cargo test --locked -p terminal-daemon --test forecast_replay`. Пров
 NFR-10: `python -B TESTS/performance/history_profiles.py --profile overlap` запускает архив 10×, импорт 100× и детектор внутрисвечного скачка с вычислительной нагрузкой. У каждого процесса своя БД. Счётчики Windows должны показать минимум 1 МиБ записи у каждого фонового процесса за время работы детектора. Профиль проверяет конкуренцию за ресурсы одного компьютера.
 
 Для Windows с собранным [GPUI](../apps/desktop/README.md) добавьте `--desktop` к последней команде. Она сравнит локальные расчёты и квитанцию окна GPUI со снимком владельца, файлом Android и ответом реального DSH. Модель в проверке локальная тестовая. Ключ внешнего сервиса не нужен. Ручной сетевой тест публичной истории: `cargo test --locked -p terminal-provider-moex -- --ignored`.
+
+## Локальный агент и ресурсы
+
+```text
+cargo test --locked -p terminal-daemon --test risk_owner --test local_agent
+cargo test --locked -p terminal-runtime --test loads --test inference
+cargo test --locked -p terminal-update -p terminal-update-github
+```
+
+`risk_owner` открывает SQLite в отдельных процессах. Для ручной проверки есть [пример CLI](../apps/daemon/README.md#локальная-оценка-риска). `local_agent` проверяет выбор из разрешённых сценариев, отказ после смены снимка, полномочий или политики и повтор по ключу. В журнале сохраняются версии, digest пакета, ссылки и исход, без текста новости или ответа модели.
+
+`loads` моделирует управляемые часы, конкуренцию по четырём ресурсам и отказ зависимости. Запустив работу из `Scheduler::dispatch`, владелец вызывает `complete` после фактической остановки worker. Публиковать результат можно только при `Completion::Publish`. Память уже опубликованных данных учитывается отдельно.
+
+`inference` и `local_agent` используют блокирующий Rust backend с каналами. Во время отмены проверяются живой буфер, занятый бюджет, немедленный отказ повторного запуска, доступность расчёта риска и независимая доставка свечей и тревог. Числа этого стенда не измеряют скорость или память llama.cpp. Промышленный GGUF, его лицензию, точность предложений и фактический расход RAM на телефоне предстоит проверить отдельно.
+
+`weights` проверяет полное чтение с хешированием, повтор после открытия `.part`, HTTP Range/If-Range, изменения ETag и прерывания. Идентификатор GitHub asset, размер и SHA-256 предоставляет доверенный каталог. Тесты используют временный каталог и локальные HTTP-ответы.
+
+## Android 1.8: позиции участников
+
+`cargo test --locked -p terminal-research --test positioning` проверяет `H-FUTOI-Positioning-v1` на синтетической истории: изменение нетто одной группы к моменту решения сопоставлено с последующим ценовым интервалом. Запоздалое получение, разрывы, конфликты и исправления не создают знания задним числом. `cargo test --locked -p terminal-daemon --test forecast_replay` проверяет запрет публикации этой гипотезы в рабочем прогнозе.
+
+`gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug` и `python -B TESTS/contracts/android_classes.py`. На тестовом эмуляторе API 35 установите оба debug APK через `adb install -r -t`. Полный `connectedDebugAndroidTest` использует автономную пару с теми же итоговыми счётчиками Si, что и публичная страница. Для проверки самой страницы из Android выполните:
+
+```sh
+adb shell am instrument -w -e publicFutoi true -e class com.boogy777.terminal.PositionReviewTest com.boogy777.terminal.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Для 09.01.2026 ожидаются 174 годные пары и один пропуск. У вечерних наблюдений дата сессии 12.01.2026. Проверяются точные позиции, разные единицы, давность, переход к началу истории и барьер полученного времени. `DecisionUiTest.positioningFollowsTheFutureAndNeverReplacesThePriceSeries` проверяет смену Si → RI → акция через рабочий экран.
+
+Для контрольного снимка теста `DecisionUiTest#positioningFollowsTheFutureAndNeverReplacesThePriceSeries` передайте `-e positionPreview true`. PNG из демонстрационного режима сохраняется в `cache/position-demo.png` в песочнице тестового приложения.
 
 ## Android 1.7: интервалы, личные списки и разбор истории
 

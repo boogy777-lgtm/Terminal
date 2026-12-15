@@ -71,7 +71,7 @@ private fun HttpUrl.directoryUrl(columns: List<String>) = newBuilder()
     .addQueryParameter("securities.columns", columns.joinToString(","))
     .build()
 
-private val client by lazy {
+internal val client by lazy {
     OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
@@ -155,7 +155,7 @@ class MarketData {
     }
 }
 
-private suspend fun Call.readPage(): String = readResponse { response ->
+internal suspend fun Call.readPage(): String = readResponse { response ->
     if (!response.isSuccessful) throw IOException("ISS request failed: HTTP ${response.code}")
     val source = response.body?.source() ?: throw IOException("Missing ISS response body")
     if (source.request(MAX_PAGE_BYTES + 1)) throw IOException("ISS page exceeds size limit")
@@ -185,8 +185,8 @@ private val issTimestamp = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss", Lo
 // Quote JSON numbers before Android's JSONObject can round decimal literals through Double.
 private val issJsonToken = Regex("""(?:"(?:[^"\\]++|\\.)*+")|(-?(?:0|[1-9][0-9]*+)(?:\.[0-9]++)?(?:[eE][+-]?[0-9]++)?)""")
 
-private fun exactIssJson(text: String) = JSONObject(issJsonToken.replace(text) { token ->
-    token.groups[1]?.value?.let { "\"$it\"" } ?: token.value
+internal fun exactIssJson(text: String, numberPrefix: String = "") = JSONObject(issJsonToken.replace(text) { token ->
+    token.groups[1]?.value?.let { "\"$numberPrefix$it\"" } ?: token.value
 })
 
 internal fun lastCompletedMoscowDay(now: Instant = Instant.now()): LocalDate =

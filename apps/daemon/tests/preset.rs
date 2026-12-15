@@ -113,6 +113,123 @@ fn replay(scratch: &Scratch) -> Output {
 }
 
 #[test]
+fn packaged_bundled_and_user_templates_replay_via_preset_cli() {
+    let scratch = Scratch::new();
+    let mut bundled: Value =
+        serde_json::from_str(include_str!("../../../instances/examples.json")).unwrap();
+    let mut instance = bundled["instances"].as_array_mut().unwrap().remove(0);
+    bundled["instances"] = json!([]);
+    instance["config"] = json!({"timeframes": ["d1"]});
+    let user_template = bundled["templates"].as_array_mut().unwrap().pop().unwrap();
+    let user_pin = bundled["lockfile"]["templates"]
+        .as_object_mut()
+        .unwrap()
+        .remove(PRESET)
+        .unwrap();
+    let user = json!({
+        "schema_version": "tit/v1", "templates": [user_template], "instances": [],
+        "lockfile": {"templates": {PRESET: user_pin}, "definitions": {}}
+    });
+    let instances = json!({
+        "schema_version": "tit/v1", "templates": [], "instances": [instance],
+        "lockfile": {"templates": {}, "definitions": {}}
+    });
+    scratch.put("bundled.json", bundled.to_string());
+    scratch.put("user.json", user.to_string());
+    scratch.put("instance.json", instances.to_string());
+    scratch.put("history.json", history().to_string());
+    let common = ["--instance", "sber.full", "--history", "history.json"];
+    let packaged = [
+        "preset",
+        "--package",
+        "bundled.json",
+        "--package",
+        "user.json",
+        "--config",
+        "instance.json",
+    ];
+    let legacy = [
+        "preset",
+        "--config",
+        "bundled.json",
+        "--config",
+        "user.json",
+        "--config",
+        "instance.json",
+    ];
+    let output: Value = serde_json::from_slice(&success(
+        scratch.daemon(packaged.iter().copied().chain(common)),
+    ))
+    .unwrap();
+    let expected: Value = serde_json::from_slice(&success(
+        scratch.daemon(legacy.iter().copied().chain(common)),
+    ))
+    .unwrap();
+    assert_eq!(output, expected);
+    assert_eq!(output["matrix"]["frames"][0]["timeframe"], "d1");
+    assert_eq!(output["matrix"]["frames"][0]["bars"], 12);
+
+    reject(
+        scratch.daemon([
+            "preset",
+            "--package",
+            "user.json",
+            "--package",
+            "bundled.json",
+            "--config",
+            "instance.json",
+            "--instance",
+            "sber.full",
+        ]),
+        "unknown template",
+    );
+    reject(
+        scratch.daemon([
+            "preset",
+            "--package",
+            "bundled.json",
+            "--package",
+            "bundled.json",
+            "--config",
+            "instance.json",
+            "--instance",
+            "sber.full",
+        ]),
+        "duplicate declaration",
+    );
+    reject(
+        scratch.daemon([
+            "preset",
+            "--package",
+            "bundled.json",
+            "--config",
+            "bundled.json",
+            "--instance",
+            "sber.full",
+        ]),
+        "instance documents cannot declare templates",
+    );
+    let mut too_many = vec![
+        "preset",
+        "--config",
+        "instance.json",
+        "--instance",
+        "sber.full",
+    ];
+    for _ in 0..32 {
+        too_many.extend(["--package", "bundled.json"]);
+    }
+    reject(scratch.daemon(too_many), "at most 32");
+
+    scratch.put("bundled.json", format!("{bundled}{}", " ".repeat(600_000)));
+    scratch.put("user.json", format!("{user}{}", " ".repeat(600_000)));
+    reject(
+        scratch.daemon(packaged.iter().copied().chain(common)),
+        "exceed 1 MiB",
+    );
+}
+
+#[test]
 fn monthly_warmup_requires_a_compatible_strictly_earlier_seed() {
     let scratch = Scratch::new();
     let mut instance = scratch.split_config();

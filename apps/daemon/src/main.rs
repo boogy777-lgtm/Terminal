@@ -1,6 +1,8 @@
 mod import;
+mod input;
 mod positioning;
 mod preset;
+mod risk;
 
 use clap::{Parser, Subcommand};
 use std::{
@@ -13,7 +15,7 @@ use terminal_application::{
     snapshot::{AnalysisQueries, Binding, Quality},
 };
 use terminal_runtime::{ClosedBar, Profile, Runtime, BATCH};
-use terminal_runtime_api::ReadApi;
+use terminal_runtime_api::{ReadApi, UiRoute};
 use terminal_storage::SqliteJournal;
 
 type Failure = Box<dyn std::error::Error>;
@@ -81,6 +83,10 @@ enum Command {
     Preset(preset::Options),
     /// Read public, delayed MOEX participant positioning without a store.
     Positioning(positioning::Options),
+    /// Evaluate a local single-contract scenario, optionally against a durable policy.
+    Risk(risk::Options),
+    /// Review a policy change or explicitly activate the reviewed file as local owner.
+    RiskPolicy(risk::PolicyOptions),
 }
 
 fn main() -> Result<(), Failure> {
@@ -89,6 +95,8 @@ fn main() -> Result<(), Failure> {
         return match command {
             Command::Preset(options) => preset::run(options),
             Command::Positioning(options) => positioning::run(options),
+            Command::Risk(options) => risk::run(options),
+            Command::RiskPolicy(options) => risk::policy(options),
         };
     }
     let store = options
@@ -191,8 +199,41 @@ fn main() -> Result<(), Failure> {
     if let Some(port) = options.serve {
         let page_size = terminal_protocol::alerts::LIMIT + 1;
         let (alerts, page) = tokio::sync::watch::channel(engine.pending_alerts(page_size)?);
-        let api =
-            ReadApi::new(std::env::var("TERMINAL_READ_TOKEN")?, engine.reader())?.with_alerts(page);
+        let read_token = std::env::var("TERMINAL_READ_TOKEN").map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid TERMINAL_READ_TOKEN",
+            )
+        })?;
+        let mut api = ReadApi::new(read_token.clone(), engine.reader())?.with_alerts(page);
+        let vars = [
+            "TERMINAL_UI_RUNTIME",
+            "TERMINAL_UI_CLIENTS",
+            "TERMINAL_UI_OPEN_TOKEN",
+        ]
+        .map(std::env::var_os);
+        match vars {
+            [None, None, None] => {}
+            [Some(runtime), Some(clients), Some(sender)] => {
+                let invalid = || {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "invalid UI route configuration",
+                    )
+                };
+                let runtime = runtime.into_string().map_err(|_| invalid())?;
+                let clients = clients.into_string().map_err(|_| invalid())?;
+                let sender = sender.into_string().map_err(|_| invalid())?;
+                api = api.with_ui(UiRoute::new(runtime, &clients, sender, &read_token)?);
+            }
+            _ => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "incomplete UI route configuration",
+                )
+                .into())
+            }
+        }
         let executor = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;

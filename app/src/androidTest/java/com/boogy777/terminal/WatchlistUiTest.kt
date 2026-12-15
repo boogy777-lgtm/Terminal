@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
 import org.junit.Rule
@@ -19,8 +18,8 @@ import org.junit.runner.RunWith
 class WatchlistUiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
-    private fun withLists(test: (TerminalViewModel) -> Unit) {
-        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TerminalViewModel::class.java] }
+    private fun withLists(test: (TerminalSession) -> Unit) {
+        val model = ui.awaitSession()
         val original = model.book
         val page = model.page
         val before = model.market.value

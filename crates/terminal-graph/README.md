@@ -8,6 +8,24 @@ resolves these once into dense slot tables and per-trigger schedules.
 Graph definitions can change without rebuilding; registering new Rust code
 requires rebuilding the composition root, not editing the engine.
 
+Use `compile_bound` for external series. Supply a `BoundIdentity` and one
+`SeriesBinding` per input, after catalog validation and calendar resolution.
+The compiler checks the resolved interval against the port; the caller owns
+the calendar rule and its versioned time policy. Keep the returned handles in
+binding order, then assemble `SeriesValue` inputs in **trigger declaration
+order** for `Plan::step_series`. A handle from a previous build is invalid even
+when the two plans can share a checkpoint. `Plan::state_compatible` compares
+the exact bound definition, generation and seed, never `plan_hash()`. Legacy
+positional `compile` does not authorize cross-series state sharing.
+
+`region::compile_bound_regions` expands reusable `Region` definitions before
+the same binding pass. Bind local inputs to graph inputs or another instance's
+declared exports. Snapshot values contain requested outputs followed by the
+exports in instance/declaration order. Instance and node IDs are length-framed
+to preserve ownership through expansion. Reserve temporary expansion bytes
+separately from retained-plan admission. `region::compile_regions` is the
+positional equivalent for isolated computations.
+
 `Plan::step` accepts a generation, positive increasing sequence, trigger,
 controlled time, revision and execution mode. Inputs follow declaration
 order within the trigger. An instant node evaluates when a dependency is

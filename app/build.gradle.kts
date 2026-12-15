@@ -18,8 +18,8 @@ android {
         applicationId = "com.boogy777.terminal"
         minSdk = 23
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.7.0"
+        versionCode = 17
+        versionName = "1.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }

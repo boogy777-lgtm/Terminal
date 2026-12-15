@@ -30,7 +30,7 @@ class ProcessRecoveryTest {
     fun checkpointAndOwnerAcrossStop() = runBlocking<Unit> {
         val phase = args.getString("processPhase")
         val scenario = ui.activityRule.scenario
-        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TerminalViewModel::class.java] }
+        val model = ui.awaitSession()
         val initialPage = model.page
         val first = model.market.value
         if (phase != null) check(first.demo && first.watchlist.isNotEmpty()) {
@@ -87,7 +87,7 @@ class ProcessRecoveryTest {
             }
             scenario.moveToState(Lifecycle.State.RESUMED)
             ui.runOnIdle {
-                assertSame(model, ViewModelProvider(ui.activity)[TerminalViewModel::class.java])
+                assertSame(model, ViewModelProvider(ui.activity)[TerminalViewModel::class.java].session.value)
             }
             if (phase == "recover") awaitAlert(model)
         } finally {
@@ -99,7 +99,7 @@ class ProcessRecoveryTest {
         }
     }
 
-    private fun awaitAlert(model: TerminalViewModel) {
+    private fun awaitAlert(model: TerminalSession) {
         val cursor = args.getString("alertCursor")!!.toULong()
         ui.waitUntil(15_000) {
             model.owner?.value?.publication?.alerts?.alerts?.any { it.cursor == cursor } == true

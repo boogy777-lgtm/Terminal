@@ -3,9 +3,11 @@ use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone as _, Utc};
 use serde_json::Value;
 use terminal_data::{coverage::HistoryRequest, identity::*, provider::*};
 
+mod catalog;
 mod daily;
 pub mod futoi;
 pub mod futoi_history;
+mod listing;
 mod public_iss;
 
 pub use daily::{daily_tqbr, DailyHistory, DailyHistoryError};
@@ -22,8 +24,10 @@ pub struct IssListing {
 
 pub struct Moex<T> {
     profiles: HistoryProfiles<IssListing>,
+    listings: listing::Listings,
     transport: T,
     finality: FinalityPolicy,
+    catalog: Option<terminal_data::identity::catalog::Catalog>,
 }
 
 fn label(s: &str) -> Label {
@@ -34,6 +38,41 @@ fn malformed(reason: &str) -> ProviderError {
 }
 
 impl<T: ReadTransport> Moex<T> {
+    /// Catalog-bound adapter. Listings and all subsequent requests must agree
+    /// with the immutable catalog snapshot; no native volume conversion occurs.
+    pub fn new_with_catalog(
+        connection: Connection,
+        listings: Vec<HistoryListing<IssListing>>,
+        transport: T,
+        finality: FinalityPolicy,
+        catalog: terminal_data::identity::catalog::Catalog,
+    ) -> Result<Self, ProviderError> {
+        catalog::check_addresses(&listings)?;
+        for listing in &listings {
+            let request = HistoryRequest::new(
+                SeriesId {
+                    shape: listing.shape.clone(),
+                    source: SeriesSource::Provider(listing.mapping.provider.clone()),
+                },
+                StreamScope {
+                    connection: connection.id.clone(),
+                    stream: label("catalog-validation"),
+                    epoch: 0,
+                    mapping_version: listing.mapping.version,
+                },
+                listing.mapping.valid,
+                vec![],
+            )
+            .map_err(|error| ProviderError::InvalidRequest(format!("catalog: {error:?}")))?;
+            catalog::admit(&catalog, &request, listing)?;
+        }
+        let mut provider = Self::new(connection, listings, transport, finality)?;
+        provider.catalog = Some(catalog);
+        Ok(provider)
+    }
+
+    /// Legacy configuration path. Call `new_with_catalog` when catalog
+    /// guarantees are required; this constructor cannot infer contract terms.
     pub fn new(
         connection: Connection,
         listings: Vec<HistoryListing<IssListing>>,
@@ -58,6 +97,7 @@ impl<T: ReadTransport> Moex<T> {
                 "invalid ISS candle interval or listing address".into(),
             ));
         }
+        let listing_index = listing::Listings::new(&listings);
         let profiles = HistoryProfiles::new(
             ProviderDefinition {
                 id: label("moex.iss"),
@@ -75,8 +115,10 @@ impl<T: ReadTransport> Moex<T> {
         )?;
         Ok(Self {
             profiles,
+            listings: listing_index,
             transport,
             finality,
+            catalog: None,
         })
     }
 
@@ -86,6 +128,10 @@ impl<T: ReadTransport> Moex<T> {
         cursor: Option<&Label>,
     ) -> Result<DecodedHistory, ProviderError> {
         let listing = self.profiles.listing(request)?;
+        self.listings.check_history(request)?;
+        if let Some(catalog) = &self.catalog {
+            catalog::admit(catalog, request, listing)?;
+        }
         let start = match cursor {
             None => 0,
             Some(cursor) => {
@@ -139,15 +185,16 @@ impl<T: ReadTransport> MarketDataProvider for Moex<T> {
         &self.profiles.connection
     }
     fn describe_capabilities(&self, series: &SeriesId, at: i64) -> CapabilitySnapshot {
-        self.profiles
-            .describe(series, at, |listing, _| listing.capability.available_range)
+        self.profiles.describe(series, at, |listing, _| {
+            self.listings.capability_range(listing)
+        })
     }
     fn resolve_instrument(
         &self,
         symbol: &Label,
         at: i64,
     ) -> Result<ProviderSymbolMapping, ProviderError> {
-        self.profiles.resolve(symbol, at)
+        self.listings.resolve(symbol, at)
     }
     fn get_history(
         &self,

@@ -90,7 +90,7 @@ private fun JournalMenu(
 @Composable
 internal fun Events(
     market: Market,
-    model: TerminalViewModel,
+    model: TerminalSession,
     inspect: (Instrument, String, CandleTime) -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -401,7 +401,7 @@ private fun Setting(
 }
 
 @Composable
-internal fun Preferences(market: Market, model: TerminalViewModel, source: () -> Unit) {
+internal fun Preferences(market: Market, model: TerminalSession, source: () -> Unit) {
     var detail by rememberSaveable { mutableStateOf<Detail?>(null) }
     var ownerOpen by rememberSaveable { mutableStateOf(false) }
     var workspaceOpen by rememberSaveable { mutableStateOf(false) }

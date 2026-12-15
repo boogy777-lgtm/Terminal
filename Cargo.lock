@@ -1489,8 +1489,10 @@ dependencies = [
 name = "terminal-analytics"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "terminal-application",
  "terminal-domain",
+ "terminal-graph",
  "yata",
 ]
 
@@ -1570,6 +1572,7 @@ dependencies = [
  "terminal-application",
  "terminal-domain",
  "terminal-protocol",
+ "terminal-runtime",
  "uniffi",
 ]
 
@@ -1610,6 +1613,16 @@ dependencies = [
  "terminal-data",
  "terminal-domain",
  "ureq",
+]
+
+[[package]]
+name = "terminal-provider-tradingview"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "terminal-data",
+ "terminal-domain",
 ]
 
 [[package]]

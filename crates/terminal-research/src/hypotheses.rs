@@ -2,11 +2,16 @@ use crate::{Dataset, Direction, Error, Example, Feature, Scope};
 use terminal_analytics::macro_context::{lagged_pairs, Change, Join, Series, SeriesKey};
 use terminal_application::Ema;
 use terminal_domain::multiscale::{TimedBar, MAX_PERIOD};
+use terminal_domain::positioning::{Cohort, Family};
+
+pub mod positioning;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Definition {
     EmaTest(EmaRule),
     MacroLeadLag(MacroRule),
+    /// Experimental research only; not a production trading signal.
+    Positioning(PositioningRule),
 }
 
 impl Definition {
@@ -14,6 +19,7 @@ impl Definition {
         match self {
             Self::EmaTest(_) => "H-EMA-TEST",
             Self::MacroLeadLag(_) => "H-MacroLeadLag",
+            Self::Positioning(_) => "H-FUTOI-Positioning-v1",
         }
     }
 
@@ -31,6 +37,12 @@ impl Definition {
                 rule.factor.is_valid()
                     && rule.lag > 0
                     && rule.max_age >= 0
+                    && rule.target_span > 0
+                    && rule.threshold.is_finite()
+                    && rule.threshold >= 0.0
+            }
+            Self::Positioning(rule) => {
+                rule.lookback_seconds > 0
                     && rule.target_span > 0
                     && rule.threshold.is_finite()
                     && rule.threshold >= 0.0
@@ -53,6 +65,16 @@ impl Definition {
                     && feature.decision_at.saturating_sub(feature.event_at) <= rule.max_age
                     && feature.signal == classify(expected, 0.0)
             }
+            Self::Positioning(rule) => {
+                let expected = if rule.inverse {
+                    -feature.value
+                } else {
+                    feature.value
+                };
+                i128::from(feature.decision_at) - i128::from(feature.event_at)
+                    <= i128::from(rule.max_age_seconds)
+                    && feature.signal == classify(expected, 0.0)
+            }
         }
     }
 
@@ -61,6 +83,7 @@ impl Definition {
         match self {
             Self::EmaTest(_) => [0.0, 0.0, 1.0], // Difference in hold frequencies.
             Self::MacroLeadLag(_) => [-1.0, 0.0, 1.0], // Difference in signed directions.
+            Self::Positioning(_) => [-1.0, 0.0, 1.0],
         }
     }
 }
@@ -86,6 +109,20 @@ pub struct MacroRule {
     /// Required width of a target interval in caller-supplied time units.
     pub target_span: i64,
     /// Magnitude in the output unit of `target_change`.
+    pub threshold: f64,
+    pub inverse: bool,
+}
+
+/// Version 1 uses only the chosen cohort's change in net contracts between
+/// two as-known snapshots. Scope binds the target lineage and calendar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositioningRule {
+    pub family: Family,
+    pub cohort: Cohort,
+    pub lookback_seconds: i64,
+    pub max_age_seconds: u64,
+    pub target_span: i64,
+    pub target_change: Change,
     pub threshold: f64,
     pub inverse: bool,
 }

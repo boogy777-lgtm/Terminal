@@ -4,10 +4,23 @@ use crate::{
     *,
 };
 use std::{
+    any::Any,
     collections::{BTreeMap, VecDeque},
     mem::{size_of, swap},
     ops::Range,
+    panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
 };
+
+#[derive(Clone, Copy, Default)]
+struct FaultState {
+    own: Option<(StepContext, NodeFault)>,
+    cause: Option<NodeId>,
+}
+
+enum StageFailure {
+    Kernel(KernelFault),
+    Unwind(Box<dyn Any + Send>),
+}
 
 struct Node {
     inputs: Range<usize>,
@@ -32,6 +45,11 @@ struct Trigger {
 pub struct Plan {
     generation: u64,
     plan_hash: u64,
+    identity: Vec<u8>,
+    bound_token: u64,
+    bound_values: Vec<Value>,
+    seed: RunSeed,
+    seed_locked: bool,
     nodes: Vec<Node>,
     bindings: Vec<usize>,
     triggers: Vec<Trigger>,
@@ -44,6 +62,8 @@ pub struct Plan {
     events: Vec<Event>,
     pending_events: Vec<Event>,
     scratch: Vec<u64>,
+    faults: Vec<FaultState>,
+    has_faults: bool,
     last: Option<StepContext>,
     allocated_bytes: usize,
 }
@@ -55,13 +75,88 @@ pub struct Snapshot<'a> {
     pub events: &'a [Event],
 }
 
+impl Snapshot<'_> {
+    /// Identity of the committed evaluation, or `None` before the first step.
+    pub fn evaluation_id(&self) -> Option<EvaluationId> {
+        self.context.map(StepContext::evaluation_id)
+    }
+}
+
+#[derive(Debug)]
+struct CheckpointNode {
+    bytes: Range<usize>,
+    delay: Option<Value>,
+}
+
+/// An owned, bounded in-process checkpoint. Kernel bytes are module-defined;
+/// identity and structural metadata are kept private and checked on restore.
+#[derive(Debug)]
+pub struct Checkpoint {
+    generation: u64,
+    identity: Vec<u8>,
+    seed: RunSeed,
+    nodes: Vec<CheckpointNode>,
+    bytes: Vec<u8>,
+    slots: Vec<Value>,
+    events: Vec<Event>,
+    last: Option<StepContext>,
+    allocated_bytes: usize,
+}
+
+impl Checkpoint {
+    /// Includes this value and the capacities of all its owned vectors,
+    /// excluding allocator metadata.
+    pub fn allocated_bytes(&self) -> usize {
+        self.allocated_bytes
+    }
+
+    /// Access a kernel's fixed-size payload for module-specific inspection or
+    /// editing. Restore always validates it again.
+    /// Structural metadata and byte lengths cannot be changed through this API.
+    pub fn node_state_mut(&mut self, node: NodeId) -> Option<&mut [u8]> {
+        let entry = self.nodes.get(node.0)?;
+        if entry.delay.is_some() {
+            return None;
+        }
+        Some(&mut self.bytes[entry.bytes.clone()])
+    }
+}
+
 impl Plan {
+    /// Stable diagnostic fingerprint of the definition, not a collision-safe
+    /// identity or a key authorizing reuse of state across node instances.
     pub fn plan_hash(&self) -> u64 {
         self.plan_hash
     }
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    pub fn run_seed(&self) -> RunSeed {
+        self.seed
+    }
+
+    /// Exact state/warmup compatibility, not a diagnostic hash comparison.
+    /// Returns false for legacy positional plans with unknown actual bindings.
+    pub fn state_compatible(&self, other: &Self) -> bool {
+        self.bound_token != 0
+            && other.bound_token != 0
+            && self.generation == other.generation
+            && self.identity == other.identity
+            && self.seed == other.seed
+    }
+
+    /// Seed is set once before the first successful step or restore.
+    pub fn set_run_seed(&mut self, seed: RunSeed) -> Result<(), SeedError> {
+        if seed.version != 1 {
+            return Err(SeedError::UnsupportedVersion(seed.version));
+        }
+        if self.seed_locked {
+            return Err(SeedError::AlreadyStarted);
+        }
+        self.seed = seed;
+        Ok(())
     }
 
     /// Bounds for this generation's owned heap allocations; excludes OS/allocator metadata.
@@ -73,6 +168,40 @@ impl Plan {
         self.nodes.get(node.0).map(|node| node.warmup_events)
     }
 
+    /// Last outstanding direct failure or one of its transitive dependants.
+    /// Returns `None` for an invalid handle. Diagnostics are bounded by node
+    /// count, are not checkpointed, and clear after a successful step that
+    /// executes the failed node, or after a successful restore. When several
+    /// failures reach a node, one cause is reported; direct failures take priority.
+    pub fn node_diagnostic(&self, node: NodeId) -> Option<NodeDiagnostic> {
+        let state = self.faults.get(node.0)?;
+        let Some(cause) = state.cause else {
+            return Some(NodeDiagnostic::Healthy);
+        };
+        let (context, fault) = self.faults[cause.0].own.expect("diagnostic root");
+        Some(if cause == node {
+            NodeDiagnostic::Failed { context, fault }
+        } else {
+            NodeDiagnostic::Dependent {
+                node: cause,
+                context,
+                fault,
+            }
+        })
+    }
+
+    /// Maximum number of events this trigger can produce in one step.
+    ///
+    /// A caller can reserve this much sink capacity before invoking `step`.
+    /// The bound is the sum of the declared limits of its affected nodes;
+    /// `None` means the handle's index is outside this plan. As with all
+    /// trigger handles, the caller must use it with its compiled generation.
+    pub fn required_event_capacity(&self, trigger: TriggerId) -> Option<usize> {
+        self.triggers
+            .get(trigger.0)
+            .map(|trigger| trigger.max_events)
+    }
+
     pub fn snapshot(&self) -> Snapshot<'_> {
         Snapshot {
             context: self.last,
@@ -81,11 +210,262 @@ impl Plan {
         }
     }
 
+    /// Capture all committed state within a caller-supplied byte budget.
+    /// Unsupported kernels are rejected; replay is never silently substituted.
+    pub fn checkpoint(&self, limit: usize) -> Result<Checkpoint, CheckpointError> {
+        let mut byte_count = 0usize;
+        for (index, node) in self.nodes.iter().enumerate() {
+            if let Execution::Instant(kernel) = &node.execution {
+                let count = kernel
+                    .checkpoint_size()
+                    .ok_or(CheckpointError::Unsupported {
+                        node: NodeId(index),
+                    })?;
+                byte_count = byte_count
+                    .checked_add(count)
+                    .ok_or(CheckpointError::SizeOverflow)?;
+            }
+        }
+        let mut required = size_of::<Checkpoint>();
+        for (count, item_size) in [
+            (self.identity.len(), size_of::<u8>()),
+            (self.nodes.len(), size_of::<CheckpointNode>()),
+            (byte_count, size_of::<u8>()),
+            (self.slots.len(), size_of::<Value>()),
+            (self.events.len(), size_of::<Event>()),
+        ] {
+            required = required
+                .checked_add(
+                    count
+                        .checked_mul(item_size)
+                        .ok_or(CheckpointError::SizeOverflow)?,
+                )
+                .ok_or(CheckpointError::SizeOverflow)?;
+        }
+        if required > limit {
+            return Err(CheckpointError::Budget { required, limit });
+        }
+
+        let mut checkpoint = Checkpoint {
+            generation: self.generation,
+            identity: checkpoint_vec(self.identity.len())?,
+            seed: self.seed,
+            nodes: checkpoint_vec(self.nodes.len())?,
+            bytes: checkpoint_vec(byte_count)?,
+            slots: checkpoint_vec(self.slots.len())?,
+            events: checkpoint_vec(self.events.len())?,
+            last: self.last,
+            allocated_bytes: 0,
+        };
+        let mut actual = size_of::<Checkpoint>();
+        for (count, item_size) in [
+            (checkpoint.identity.capacity(), size_of::<u8>()),
+            (checkpoint.nodes.capacity(), size_of::<CheckpointNode>()),
+            (checkpoint.bytes.capacity(), size_of::<u8>()),
+            (checkpoint.slots.capacity(), size_of::<Value>()),
+            (checkpoint.events.capacity(), size_of::<Event>()),
+        ] {
+            actual = actual
+                .checked_add(
+                    count
+                        .checked_mul(item_size)
+                        .ok_or(CheckpointError::SizeOverflow)?,
+                )
+                .ok_or(CheckpointError::SizeOverflow)?;
+        }
+        if actual > limit {
+            return Err(CheckpointError::Budget {
+                required: actual,
+                limit,
+            });
+        }
+        checkpoint.allocated_bytes = actual;
+        checkpoint.identity.extend_from_slice(&self.identity);
+        checkpoint.bytes.resize(byte_count, 0);
+        checkpoint
+            .slots
+            .extend(self.slots.iter().map(|slot| slot.committed));
+        checkpoint.events.extend_from_slice(&self.events);
+        let mut offset = 0;
+        for (index, node) in self.nodes.iter().enumerate() {
+            match &node.execution {
+                Execution::Delay { previous } => checkpoint.nodes.push(CheckpointNode {
+                    bytes: offset..offset,
+                    delay: Some(*previous),
+                }),
+                Execution::Instant(kernel) => {
+                    // The declared fixed size must remain stable.
+                    let size = kernel
+                        .checkpoint_size()
+                        .ok_or(CheckpointError::Unsupported {
+                            node: NodeId(index),
+                        })?;
+                    let end = offset
+                        .checked_add(size)
+                        .ok_or(CheckpointError::SizeOverflow)?;
+                    if end > byte_count {
+                        return Err(CheckpointError::Incompatible);
+                    }
+                    kernel
+                        .write_checkpoint(&mut checkpoint.bytes[offset..end])
+                        .map_err(|fault| CheckpointError::Kernel {
+                            node: NodeId(index),
+                            fault,
+                        })?;
+                    checkpoint.nodes.push(CheckpointNode {
+                        bytes: offset..end,
+                        delay: None,
+                    });
+                    offset = end;
+                }
+            }
+        }
+        if offset != byte_count {
+            return Err(CheckpointError::Incompatible);
+        }
+        Ok(checkpoint)
+    }
+
+    /// Validate every payload and all plan identity fields before changing any
+    /// node, slot, event or cursor. Kernel restore is an infallible contract.
+    ///
+    /// This restores the captured cursor as well as state, including when it
+    /// rewinds a plan. The owner must coordinate checkpoint selection with
+    /// external effects: restoring an older checkpoint cannot retract effects
+    /// already dispatched, nor prevent their redelivery.
+    pub fn restore(&mut self, checkpoint: &Checkpoint) -> Result<(), CheckpointError> {
+        if checkpoint.generation != self.generation
+            || checkpoint.identity != self.identity
+            || checkpoint.seed != self.seed
+            || checkpoint.nodes.len() != self.nodes.len()
+            || checkpoint.slots.len() != self.slots.len()
+            || checkpoint.events.len() > self.events.capacity()
+        {
+            return Err(CheckpointError::Incompatible);
+        }
+        for (index, (node, saved)) in self.nodes.iter().zip(&checkpoint.nodes).enumerate() {
+            match (&node.execution, saved.delay) {
+                (Execution::Delay { .. }, Some(_)) if saved.bytes.is_empty() => {}
+                (Execution::Instant(kernel), None) => {
+                    let size = kernel
+                        .checkpoint_size()
+                        .ok_or(CheckpointError::Unsupported {
+                            node: NodeId(index),
+                        })?;
+                    if saved.bytes.len() != size || saved.bytes.end > checkpoint.bytes.len() {
+                        return Err(CheckpointError::Incompatible);
+                    }
+                    kernel
+                        .validate_checkpoint(&checkpoint.bytes[saved.bytes.clone()])
+                        .map_err(|fault| CheckpointError::Kernel {
+                            node: NodeId(index),
+                            fault,
+                        })?;
+                }
+                _ => return Err(CheckpointError::Incompatible),
+            }
+        }
+        for (node, saved) in self.nodes.iter_mut().zip(&checkpoint.nodes) {
+            match &mut node.execution {
+                Execution::Delay { previous } => *previous = saved.delay.expect("validated delay"),
+                Execution::Instant(kernel) => {
+                    kernel.restore_checkpoint(&checkpoint.bytes[saved.bytes.clone()]);
+                }
+            }
+        }
+        for (slot, &value) in self.slots.iter_mut().zip(&checkpoint.slots) {
+            slot.committed = value;
+            slot.staged = None;
+        }
+        for (output, &slot) in self.outputs.iter_mut().zip(&self.exports) {
+            *output = self.slots[slot].committed;
+        }
+        self.events.clear();
+        self.events.extend_from_slice(&checkpoint.events);
+        self.pending_events.clear();
+        self.last = checkpoint.last;
+        self.seed_locked = true;
+        if self.has_faults {
+            self.faults.fill(FaultState::default());
+            self.has_faults = false;
+        }
+        Ok(())
+    }
+
     /// The caller supplies the currently available *reserved* capacity in
     /// its output sink. The configured upper bound is checked before work
     /// starts. On error there is no cursor advance: retain/replay the input.
     /// Inputs match the order of the trigger's inputs in the definition.
+    ///
+    /// The `(generation, sequence)` evaluation ID is shared by all nodes.
+    /// Successful sequences strictly increase, so even a changed trigger,
+    /// context or input cannot cause a second commit at an accepted sequence.
+    /// Only the cursor is retained; rejected attempts are not bound to their
+    /// inputs and may be corrected before retry. The caller must not dispatch
+    /// graph edges again through an independent event bus.
+    ///
+    /// Atomicity covers plan state, values and emitted events, not external
+    /// delivery. A snapshot can be read repeatedly; it is not a delivery
+    /// acknowledgement. Checkpoint and sink/outbox must be coordinated by the
+    /// owner if effects must survive crashes exactly once.
+    ///
+    /// With unwinding enabled, a panic from trusted kernel staging is cleaned
+    /// up, recorded as a diagnostic and resumed to the caller. This relies on
+    /// the kernel staging contract; it does not isolate a panic in commit, an
+    /// abort, native faults, or mutation through interior mutability.
     pub fn step(
+        &mut self,
+        context: StepContext,
+        inputs: &[Value],
+        available_events: usize,
+    ) -> Result<Snapshot<'_>, StepError> {
+        if self.bound_token != 0 {
+            return Err(StepError::BoundInputsRequired);
+        }
+        self.step_inner(context, inputs, available_events)
+    }
+
+    pub(crate) fn step_bound(
+        &mut self,
+        context: StepContext,
+        inputs: &[crate::series::SeriesValue],
+        available_events: usize,
+    ) -> Result<Snapshot<'_>, StepError> {
+        if self.bound_token == 0 {
+            return Err(StepError::BoundInputsRequired);
+        }
+        let trigger = self
+            .triggers
+            .get(context.trigger.0)
+            .ok_or(StepError::UnknownTrigger(context.trigger))?;
+        let slots = &self.trigger_inputs[trigger.inputs.clone()];
+        if slots.len() != inputs.len() {
+            return Err(StepError::InputCount {
+                expected: slots.len(),
+                actual: inputs.len(),
+            });
+        }
+        for (index, (&slot, input)) in slots.iter().zip(inputs).enumerate() {
+            if input.handle.token != self.bound_token || input.handle.slot != slot {
+                return Err(StepError::InvalidSeriesHandle { index });
+            }
+        }
+        let mut values = std::mem::take(&mut self.bound_values);
+        values.clear();
+        values.extend(inputs.iter().map(|input| input.value));
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.step_inner(context, &values, available_events)
+                .map(|_| ())
+        }));
+        self.bound_values = values;
+        match result {
+            Ok(result) => result?,
+            Err(payload) => resume_unwind(payload),
+        }
+        Ok(self.snapshot())
+    }
+
+    fn step_inner(
         &mut self,
         context: StepContext,
         inputs: &[Value],
@@ -136,7 +516,7 @@ impl Plan {
         }
         for index in schedule.clone() {
             let id = self.schedule[index];
-            if let Err(fault) = self.stage_node(id, &context) {
+            if let Err(failure) = self.stage_node(id, &context) {
                 for &touched in &self.schedule[schedule.start..=index] {
                     let node = &mut self.nodes[touched.0];
                     if let Execution::Instant(kernel) = &mut node.execution {
@@ -150,7 +530,19 @@ impl Plan {
                     self.slots[slot].staged = None;
                 }
                 self.pending_events.clear();
-                return Err(StepError::Kernel { node: id, fault });
+                let diagnostic = match &failure {
+                    StageFailure::Kernel(fault) => NodeFault::Kernel(*fault),
+                    StageFailure::Unwind(_) => NodeFault::Unwind,
+                };
+                self.faults[id.0].own = Some((context, diagnostic));
+                self.has_faults = true;
+                self.recompute_diagnostics();
+                match failure {
+                    StageFailure::Kernel(fault) => {
+                        return Err(StepError::Kernel { node: id, fault })
+                    }
+                    StageFailure::Unwind(payload) => resume_unwind(payload),
+                }
             }
         }
 
@@ -168,7 +560,7 @@ impl Plan {
         for &slot in &self.trigger_inputs[source_range] {
             publish(&mut self.slots[slot]);
         }
-        for &id in &self.schedule[schedule] {
+        for &id in &self.schedule[schedule.clone()] {
             for slot in &mut self.slots[self.nodes[id.0].outputs.clone()] {
                 publish(slot);
             }
@@ -178,10 +570,52 @@ impl Plan {
         }
         swap(&mut self.events, &mut self.pending_events);
         self.last = Some(context);
+        self.seed_locked = true;
+        if self.has_faults {
+            let mut changed = false;
+            for &id in &self.schedule[schedule] {
+                changed |= self.faults[id.0].own.take().is_some();
+            }
+            if changed {
+                self.recompute_diagnostics();
+            }
+        }
         Ok(self.snapshot())
     }
 
-    fn stage_node(&mut self, id: NodeId, context: &StepContext) -> Result<(), KernelFault> {
+    // Only the exceptional path walks structural dependencies. This includes
+    // delay edges and terminates even for feedback cycles: each node is marked
+    // at most once. No temporary allocation or unbounded history is retained.
+    fn recompute_diagnostics(&mut self) {
+        self.has_faults = false;
+        for (index, state) in self.faults.iter_mut().enumerate() {
+            state.cause = state.own.map(|_| NodeId(index));
+            self.has_faults |= state.own.is_some();
+        }
+        loop {
+            let mut changed = false;
+            for index in 0..self.nodes.len() {
+                if self.faults[index].cause.is_some() {
+                    continue;
+                }
+                let inputs = &self.bindings[self.nodes[index].inputs.clone()];
+                let cause = self.nodes.iter().enumerate().find_map(|(producer, node)| {
+                    self.faults[producer]
+                        .cause
+                        .filter(|_| inputs.iter().any(|slot| node.outputs.contains(slot)))
+                });
+                if let Some(cause) = cause {
+                    self.faults[index].cause = Some(cause);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    fn stage_node(&mut self, id: NodeId, context: &StepContext) -> Result<(), StageFailure> {
         let node = &mut self.nodes[id.0];
         match &mut node.execution {
             Execution::Instant(kernel) => {
@@ -200,14 +634,20 @@ impl Plan {
                     scratch,
                     fault: None,
                 };
-                let kernel_result = kernel.stage(context, &mut io);
+                // This covers process only, not the infallible commit or
+                // checkpoint contracts. Trusted kernels must not mutate
+                // committed state or perform external effects while staging.
+                let kernel_result = catch_unwind(AssertUnwindSafe(|| {
+                    kernel.stage(context, self.seed, &mut io)
+                }))
+                .map_err(StageFailure::Unwind)?;
                 // A plugin cannot suppress a bound violation by ignoring an
                 // output/sink Result, or by returning a different error.
                 if let Some(fault) = io.fault {
-                    return Err(fault);
+                    return Err(StageFailure::Kernel(fault));
                 }
-                kernel_result?;
-                io.finish()
+                kernel_result.map_err(StageFailure::Kernel)?;
+                io.finish().map_err(StageFailure::Kernel)
             }
             Execution::Delay { previous } => {
                 self.slots[node.outputs.start].staged = Some(*previous);
@@ -215,6 +655,14 @@ impl Plan {
             }
         }
     }
+}
+
+fn checkpoint_vec<T>(length: usize) -> Result<Vec<T>, CheckpointError> {
+    let mut result = Vec::new();
+    result
+        .try_reserve_exact(length)
+        .map_err(|_| CheckpointError::Allocation)?;
+    Ok(result)
 }
 
 fn publish(slot: &mut Slot) {
@@ -258,6 +706,16 @@ pub fn compile(
     registry: &Registry,
     spec: &GraphSpec<'_>,
     admission: Admission,
+) -> Result<Plan, CompileError> {
+    compile_internal(registry, spec, admission, &[], 0)
+}
+
+pub(crate) fn compile_internal(
+    registry: &Registry,
+    spec: &GraphSpec<'_>,
+    admission: Admission,
+    binding_identity: &[u8],
+    bound_token: u64,
 ) -> Result<Plan, CompileError> {
     use CompileErrorKind::*;
     admission.check(0)?;
@@ -408,9 +866,25 @@ pub fn compile(
     }
 
     let mut memory = Memory(0);
+    let (plan_hash, identity_len, _) = fingerprint(
+        spec,
+        definitions
+            .iter()
+            .map(|node| (&node.manifest, &node.contract)),
+        None,
+    );
+    let identity_len = add(
+        identity_len.ok_or_else(size_overflow)?,
+        binding_identity.len(),
+    )?;
+    memory.add::<u8>(identity_len)?;
+    if bound_token != 0 {
+        memory.add::<Value>(spec.inputs.len())?;
+    }
     memory.add::<Trigger>(spec.triggers.len())?;
     memory.add::<usize>(spec.inputs.len())?;
     memory.add::<Node>(definitions.len())?;
+    memory.add::<FaultState>(definitions.len())?;
     memory.add::<usize>(binding_count)?;
     memory.add::<Slot>(slot_count)?;
     memory.add::<PortType>(slot_count)?;
@@ -437,14 +911,28 @@ pub fn compile(
     memory.add::<Event>(max_events)?;
     admission.check(add(memory.0, kernel_bytes)?)?;
 
+    let identity_buffer = reserve(identity_len)?;
+    let (_, _, identity) = fingerprint(
+        spec,
+        definitions
+            .iter()
+            .map(|node| (&node.manifest, &node.contract)),
+        Some(identity_buffer),
+    );
+    let mut identity = identity.expect("identity buffer supplied");
+    identity.extend_from_slice(binding_identity);
     let mut plan = Plan {
         generation: spec.generation,
-        plan_hash: fingerprint(
-            spec,
-            definitions
-                .iter()
-                .map(|node| (&node.manifest, &node.contract)),
-        ),
+        plan_hash,
+        identity,
+        bound_token,
+        bound_values: reserve(if bound_token == 0 {
+            0
+        } else {
+            spec.inputs.len()
+        })?,
+        seed: RunSeed::default(),
+        seed_locked: false,
         nodes: reserve(definitions.len())?,
         bindings: reserve(binding_count)?,
         triggers: reserve(spec.triggers.len())?,
@@ -457,6 +945,8 @@ pub fn compile(
         events: reserve(max_events)?,
         pending_events: reserve(max_events)?,
         scratch: reserve(scratch_words)?,
+        faults: reserve(definitions.len())?,
+        has_faults: false,
         last: None,
         allocated_bytes: 0,
     };
@@ -479,6 +969,7 @@ pub fn compile(
     plan.exports
         .extend(exports.into_iter().map(|source| source.slot(&bases)));
     plan.scratch.resize(scratch_words, 0);
+    plan.faults.resize(definitions.len(), FaultState::default());
 
     let mut actual_kernel_bytes = 0;
     for (index, node) in definitions.iter().enumerate() {
@@ -547,6 +1038,8 @@ pub fn compile(
 impl Plan {
     fn storage_bytes(&self) -> Result<usize, CompileError> {
         let mut size = Memory(0);
+        size.vec(&self.identity)?;
+        size.vec(&self.bound_values)?;
         size.vec(&self.nodes)?;
         size.vec(&self.bindings)?;
         size.vec(&self.triggers)?;
@@ -559,6 +1052,7 @@ impl Plan {
         size.vec(&self.events)?;
         size.vec(&self.pending_events)?;
         size.vec(&self.scratch)?;
+        size.vec(&self.faults)?;
         Ok(size.0)
     }
 }

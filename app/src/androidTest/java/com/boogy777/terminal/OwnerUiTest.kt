@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -41,7 +40,7 @@ class OwnerUiTest {
         val host = args.getString("ownerPort")
         val token = args.getString("ownerToken") ?: UUID.randomUUID().toString()
         val fixture = if (host == null) Peer(token) else null
-        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TerminalViewModel::class.java] }
+        val model = ui.awaitSession()
         val initial = model.page
         try {
             ui.onNode(hasText("Ещё") and isSelectable()).performClick()

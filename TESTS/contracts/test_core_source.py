@@ -13,7 +13,8 @@ from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGES = ("terminal-domain", "terminal-application")
+PACKAGES = ("terminal-domain", "terminal-application", "terminal-graph", "terminal-analytics")
+CLOCK_FREE_PACKAGES = {"terminal-domain", "terminal-graph", "terminal-analytics"}
 TOKEN = re.compile(
     r"(?P<trivia>\s+|//[^\n]*)|(?P<block>/\*)|"
     r'(?P<raw>(?:br|cr|r)(?P<hash>#{0,255})")|'
@@ -144,15 +145,16 @@ def use_branches(code, start, end, groups, prefix=()):
             return
 
 
-def host_access(path):
+def host_access(path, clock_free):
     if not path:
         return False
     first = path[0].name
     return (first in HOST_MODULES or first == "*" or
+            clock_free and first == "time" and (len(path) == 1 or path[1].name != "Duration") or
             first == "io" and len(path) > 1 and path[1].name in STD_STREAMS)
 
 
-def operators(source):
+def operators(source, clock_free=False):
     code = list(tokens(source))
     groups = group_ends(code)
     symbols = [token.text for token in code] + ["", "", "", ""]
@@ -226,7 +228,7 @@ def operators(source):
     for scope, path, alias in imported:
         if not std_root(scope, path[0].name):
             continue
-        if host_access(path[1:]):
+        if host_access(path[1:], clock_free):
             yield path[1], "adapter-only standard-library import", None, ()
         elif len(path) == 2 and path[1].name in INCLUDE:
             include_aliases[scope, alias] = path[1].name
@@ -266,7 +268,7 @@ def operators(source):
             if not qualifier or symbols[i - 2] in {"as", "else", "in", "return", "yield"}:
                 path = tuple(code[j] for j in (i + 2, i + 4)
                              if j < len(code) and (j == i + 2 or symbols[j - 1] == "::"))
-                if host_access(path):
+                if host_access(path, clock_free):
                     yield token, "adapter-only standard-library path", None, ()
         i += 1
 
@@ -317,7 +319,7 @@ def path_targets(owner, file, value, inline):
 
 def source_findings(owner, file, source):
     line_starts = [0] + [match.end() for match in re.finditer("\n", source)]
-    for op, rule, value, inline in operators(source):
+    for op, rule, value, inline in operators(source, clock_free=owner.name in CLOCK_FREE_PACKAGES):
         line = bisect_right(line_starts, op.offset)
         spot = f"{file.relative_to(owner.parent.parent).as_posix()}:{line}:{op.offset - line_starts[line - 1] + 1}"
         if not rule.endswith(" reference"):
@@ -390,6 +392,15 @@ class PortableRustSourceTest(unittest.TestCase):
             ('extern crate std as host; use host::{path::Path as FilePath};', "standard-library import"),
             ('use std::*; fs::read("name");', "standard-library import"),
             ('return ::std::io::stdout();', "standard-library path"),
+            ('std::time::Instant::now();', "standard-library path"),
+            ('::std::time::SystemTime::now();', "standard-library path"),
+            ('use std::time::{Instant, SystemTime};', "standard-library import"),
+            ('use std::{time::{Instant as Clock, SystemTime as WallClock}};', "standard-library import"),
+            ('use {std as host}; use host as platform; use platform::time::Instant as Clock;',
+             "standard-library import"),
+            ('use std::time::{self as clock, Duration}; clock::Instant::now();', "standard-library import"),
+            ('use std::time as clock; clock::SystemTime::now();', "standard-library import"),
+            ('use std::time::*;', "standard-library import"),
         )
         for action, expected in fixtures:
             with self.subTest(action=action):
@@ -398,6 +409,8 @@ class PortableRustSourceTest(unittest.TestCase):
                 self.assertTrue(all(line.startswith("crates/terminal-domain/src/lib.rs:2:") for line in findings))
         self.assertEqual(list(source_findings(owner, owner / "src/lib.rs", "\n  unsafe {}")),
                          [("crates/terminal-domain/src/lib.rs:2:3: unsafe code (unsafe)", None)])
+        findings = list(operators("use std::time::{Instant, SystemTime};", clock_free=True))
+        self.assertEqual([token.name for token, _, _, _ in findings], ["time", "time"])
 
     def test_comments_literals_benign_traits_and_unrelated_paths_are_not_operators(self):
         source = r'''
@@ -413,11 +426,48 @@ class PortableRustSourceTest(unittest.TestCase):
             unsafe_label();
             crate::std::fs::some_local_api();
             use std::{cmp::Ordering as StdOrdering, io::{Read, Write}};
+            use std::time::Duration;
+            use std::{time::Duration as Span};
+            let _ = std::time::Duration::from_secs(1);
+            let _ = Timing::Instant;
+            crate::std::time::Instant::now();
             extern "Rust" { fn rust_bridge(); }
             fn first() { use std as host; host::fmt::Error; }
             fn second() { host::path::note(); }
         '''
-        self.assertEqual(list(operators(source)), [])
+        self.assertEqual(list(operators(source, clock_free=True)), [])
+
+    def test_all_portable_packages_are_scanned(self):
+        self.assertTrue({
+            "terminal-domain", "terminal-application", "terminal-graph", "terminal-analytics",
+        } <= set(PACKAGES))
+        self.assertTrue({
+            "terminal-domain", "terminal-graph", "terminal-analytics",
+        } <= CLOCK_FREE_PACKAGES)
+        self.assertNotIn("terminal-application", CLOCK_FREE_PACKAGES)
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            for package in PACKAGES:
+                src = root / "crates" / package / "src"
+                src.mkdir(parents=True)
+                (src / "lib.rs").write_text(
+                    "use std::time::Instant;\n"
+                    "fn timing() { let _ = Instant::now(); let _ = std::time::Instant::now(); }\n"
+                    "std::fs::read(\"name\");\nunsafe {}", encoding="utf-8")
+            findings = list(violations(root))
+            for package in PACKAGES:
+                with self.subTest(package=package):
+                    for rule in ("standard-library path", "unsafe code"):
+                        self.assertTrue(any(f"crates/{package}/src/lib.rs:" in finding and rule in finding
+                                            for finding in findings), findings)
+                    clock_findings = [finding for finding in findings
+                                      if f"crates/{package}/src/lib.rs:" in finding
+                                      and "standard-library import" in finding]
+                    self.assertEqual(bool(clock_findings), package in CLOCK_FREE_PACKAGES, findings)
+                    clock_paths = [finding for finding in findings
+                                   if f"crates/{package}/src/lib.rs:2:" in finding
+                                   and "standard-library path" in finding]
+                    self.assertEqual(bool(clock_paths), package in CLOCK_FREE_PACKAGES, findings)
 
     def test_reachable_local_code_and_symlinks_are_checked_benchmarks_are_not(self):
         with TemporaryDirectory() as location:

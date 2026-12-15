@@ -2,7 +2,9 @@ use crate::auth::Credential;
 use crate::wire;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 use terminal_application::archive::{
@@ -126,31 +128,6 @@ impl Limiter {
         }
     }
 
-    fn take(&mut self, budget: Budget<'_>) -> Result<()> {
-        loop {
-            budget.check()?;
-            let now = Instant::now();
-            self.tokens = (self.tokens + (now - self.updated).as_secs_f64() * 2.).min(2.);
-            self.updated = now;
-            let until = self
-                .blocked_until
-                .map_or(Duration::ZERO, |time| time.saturating_duration_since(now));
-            if until.is_zero() && self.tokens >= 1. {
-                self.tokens -= 1.;
-                return Ok(());
-            }
-            let wait = until.max(Duration::from_secs_f64((1. - self.tokens).max(0.) / 2.));
-            if wait >= budget.deadline.saturating_duration_since(now) {
-                return Err(if until.is_zero() {
-                    Error::Deadline
-                } else {
-                    Error::RateLimited
-                });
-            }
-            thread::sleep(wait.min(Duration::from_millis(50)));
-        }
-    }
-
     fn retry_after(&mut self, value: &str) {
         let seconds = value.parse::<u64>().ok().map(Duration::from_secs);
         let delta = seconds.or_else(|| {
@@ -172,11 +149,62 @@ impl Limiter {
     }
 }
 
+// Account identity is established by the provider, never by a user-supplied path.
+// Weak entries do not keep an account or its rate limit alive after its last session.
+fn account_limiter(account: &Component) -> Arc<Mutex<Limiter>> {
+    static ACCOUNTS: OnceLock<Mutex<HashMap<String, Weak<Mutex<Limiter>>>>> = OnceLock::new();
+    let mut accounts = ACCOUNTS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    accounts.retain(|_, value| value.strong_count() != 0);
+    if let Some(limiter) = accounts.get(account.as_str()).and_then(Weak::upgrade) {
+        return limiter;
+    }
+    let limiter = Arc::new(Mutex::new(Limiter::new()));
+    accounts.insert(account.as_str().to_owned(), Arc::downgrade(&limiter));
+    limiter
+}
+
+fn take_limit(limit: &Mutex<Limiter>, budget: Budget<'_>) -> Result<()> {
+    loop {
+        budget.check()?;
+        let now = Instant::now();
+        let mut limiter = limit.lock().unwrap_or_else(|e| e.into_inner());
+        limiter.tokens = (limiter.tokens + (now - limiter.updated).as_secs_f64() * 2.).min(2.);
+        limiter.updated = now;
+        let blocked = limiter
+            .blocked_until
+            .map_or(Duration::ZERO, |time| time.saturating_duration_since(now));
+        if blocked.is_zero() && limiter.tokens >= 1. {
+            limiter.tokens -= 1.;
+            return Ok(());
+        }
+        let wait = blocked.max(Duration::from_secs_f64((1. - limiter.tokens).max(0.) / 2.));
+        drop(limiter);
+        if wait >= budget.deadline.saturating_duration_since(now) {
+            return Err(if blocked.is_zero() {
+                Error::Deadline
+            } else {
+                Error::RateLimited
+            });
+        }
+        thread::sleep(wait.min(Duration::from_millis(50)));
+    }
+}
+
+#[cfg(test)]
+type TestTransport = Arc<
+    dyn Fn(&ureq::http::Request<()>, Option<&mut dyn Read>) -> Result<Response<Body>> + Send + Sync,
+>;
+
 struct Session {
     credential: Credential,
     agent: Agent,
-    limit: Limiter,
+    limit: Arc<Mutex<Limiter>>,
     auth_failed: bool,
+    #[cfg(test)]
+    transport: Option<TestTransport>,
 }
 
 impl Session {
@@ -184,8 +212,10 @@ impl Session {
         Self {
             credential,
             agent: agent(),
-            limit: Limiter::new(),
+            limit: Arc::new(Mutex::new(Limiter::new())),
             auth_failed: false,
+            #[cfg(test)]
+            transport: None,
         }
     }
 
@@ -204,7 +234,7 @@ impl Session {
         if self.auth_failed || self.credential.is_expired(SystemTime::now()) {
             return Err(Error::AuthRequired);
         }
-        self.limit.take(budget)?;
+        take_limit(&self.limit, budget)?;
         let timeout = REQUEST_TIME.min(budget.deadline.saturating_duration_since(Instant::now()));
         let mut request = ureq::http::Request::builder()
             .uri(url.as_str())
@@ -225,30 +255,35 @@ impl Session {
                 let request = request
                     .header(header::CONTENT_LENGTH, size)
                     .header(header::CONTENT_TYPE, "application/octet-stream")
-                    .body(SendBody::from_reader(&mut source))
+                    .body(())
                     .map_err(|_| Error::InvalidProtocol)?;
-                let response = request
-                    .with_agent(&self.agent)
-                    .configure()
-                    .timeout_global(Some(timeout))
-                    .run();
+                #[cfg(test)]
+                let response = if let Some(transport) = &self.transport {
+                    transport(&request, Some(&mut source))
+                } else {
+                    self.send_upload(request, &mut source, timeout)
+                };
+                #[cfg(not(test))]
+                let response = self.send_upload(request, &mut source, timeout);
                 budget.check()?;
-                let response = response.map_err(|_| Error::Transient)?;
+                let response = response?;
                 if matches!(response.status().as_u16(), 201 | 202) && source.source.limit() != 0 {
                     return Err(Error::LocalIo);
                 }
                 response
             }
             None => {
-                let response = request
-                    .body(())
-                    .map_err(|_| Error::InvalidProtocol)?
-                    .with_agent(&self.agent)
-                    .configure()
-                    .timeout_global(Some(timeout))
-                    .run();
+                let request = request.body(()).map_err(|_| Error::InvalidProtocol)?;
+                #[cfg(test)]
+                let response = if let Some(transport) = &self.transport {
+                    transport(&request, None)
+                } else {
+                    self.send_empty(request, timeout)
+                };
+                #[cfg(not(test))]
+                let response = self.send_empty(request, timeout);
                 budget.check()?;
-                response.map_err(|_| Error::Transient)?
+                response?
             }
         };
         budget.check()?;
@@ -260,11 +295,45 @@ impl Session {
             .get(header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok())
         {
-            self.limit.retry_after(value);
+            self.limit
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retry_after(value);
         } else if response.status().as_u16() == 429 {
-            self.limit.retry_after("1");
+            self.limit
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retry_after("1");
         }
         Ok(response)
+    }
+
+    fn send_upload(
+        &self,
+        request: ureq::http::Request<()>,
+        source: &mut dyn Read,
+        timeout: Duration,
+    ) -> Result<Response<Body>> {
+        let (parts, ()) = request.into_parts();
+        ureq::http::Request::from_parts(parts, SendBody::from_reader(source))
+            .with_agent(&self.agent)
+            .configure()
+            .timeout_global(Some(timeout))
+            .run()
+            .map_err(|_| Error::Transient)
+    }
+
+    fn send_empty(
+        &self,
+        request: ureq::http::Request<()>,
+        timeout: Duration,
+    ) -> Result<Response<Body>> {
+        request
+            .with_agent(&self.agent)
+            .configure()
+            .timeout_global(Some(timeout))
+            .run()
+            .map_err(|_| Error::Transient)
     }
 
     fn resource(
@@ -392,6 +461,7 @@ impl YandexDisk {
     pub fn probe_account(credential: Credential, budget: Budget<'_>) -> Result<AccountProbe> {
         let mut session = Session::new(credential);
         let account = session.who(budget)?;
+        session.limit = account_limiter(&account);
         Self::check_app_folder(&mut session, budget)?;
         Ok(AccountProbe { session, account })
     }
@@ -689,7 +759,398 @@ fn read_body(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Barrier;
+    use terminal_application::archive::Digest;
+
+    fn credential(token: &str) -> Credential {
+        Credential::from_platform_disk_oauth(
+            Component::new("client").unwrap(),
+            token.to_owned(),
+            Some("fixture-refresh".to_owned()),
+            None,
+            None,
+        )
+        .unwrap()
+    }
+
+    fn response(status: u16, body: &str, location: Option<&str>) -> Response<Body> {
+        let mut builder = Response::builder().status(status);
+        if let Some(location) = location {
+            builder = builder.header(header::LOCATION, location);
+        }
+        builder
+            .body(Body::builder().data(body.as_bytes().to_vec()))
+            .unwrap()
+    }
+
+    fn disk(account: &str, transport: TestTransport) -> YandexDisk {
+        let account = Component::new(account).unwrap();
+        let mut session = Session::new(credential("fixture-access"));
+        session.limit = account_limiter(&account);
+        session.transport = Some(transport);
+        YandexDisk {
+            session,
+            id: ArchiveId {
+                account,
+                dataset: Component::new("dataset").unwrap(),
+            },
+            directories: [true; 3],
+        }
+    }
+
+    #[test]
+    fn actual_upload_and_redirect_routes_never_leak_authorization() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let transport: TestTransport = Arc::new(move |request, input| {
+            let uri = request.uri().to_string();
+            let auth = request
+                .headers()
+                .get(header::AUTHORIZATION)
+                .map(|value| value.to_str().unwrap().to_owned());
+            seen.lock().unwrap().push((uri.clone(), auth.clone()));
+            if uri.contains("/resources/upload?") {
+                assert_eq!(auth.as_deref(), Some("OAuth fixture-access"));
+                Ok(response(
+                    200,
+                    r#"{"href":"https://uploader1d.dst.yandex.net/upload-target/signed","method":"PUT","templated":false}"#,
+                    None,
+                ))
+            } else if uri.contains("uploader1d") {
+                assert!(auth.is_none());
+                let mut bytes = Vec::new();
+                input.unwrap().read_to_end(&mut bytes).unwrap();
+                assert_eq!(bytes, b"archive");
+                Ok(response(201, "", None))
+            } else if uri.contains("/resources/download?") {
+                assert_eq!(auth.as_deref(), Some("OAuth fixture-access"));
+                Ok(response(
+                    200,
+                    r#"{"href":"https://downloader.dst.yandex.ru/disk/signed","method":"GET","templated":false}"#,
+                    None,
+                ))
+            } else if uri.contains("downloader.dst") {
+                assert_eq!(auth.as_deref(), Some("OAuth fixture-access"));
+                Ok(response(
+                    302,
+                    "",
+                    Some("https://bucket.storage.yandex.net/object"),
+                ))
+            } else if uri.contains("bucket.storage") {
+                assert!(auth.is_none());
+                Ok(response(200, "archive", None))
+            } else {
+                panic!("unexpected route")
+            }
+        });
+        let mut first_disk = disk("test-route-account", transport);
+        let cancelled = AtomicBool::new(false);
+        let budget = Budget {
+            deadline: Instant::now() + Duration::from_secs(8),
+            cancelled: &cancelled,
+        };
+        let key = ObjectKey::Index(Digest([1; 32]));
+        assert_eq!(
+            first_disk.put(key, 7, &mut &b"archive"[..], budget),
+            Ok(Put::Created)
+        );
+        let mut out = Vec::new();
+        assert_eq!(first_disk.get(key, 100, &mut out, budget), Ok(7));
+        assert_eq!(out, b"archive");
+        assert_eq!(calls.lock().unwrap().len(), 5);
+
+        let transport: TestTransport = Arc::new(|request, _| {
+            if request.uri().path().ends_with("/download") {
+                Ok(response(
+                    200,
+                    r#"{"href":"https://downloader.dst.yandex.ru/disk/signed","method":"GET","templated":false}"#,
+                    None,
+                ))
+            } else {
+                Ok(response(302, "", Some("https://evil.invalid/steal")))
+            }
+        });
+        let mut disk = disk("test-redirect-account", transport);
+        assert_eq!(
+            disk.get(key, 100, &mut Vec::new(), budget),
+            Err(Error::InvalidProtocol)
+        );
+    }
+
+    #[test]
+    fn concurrent_unauthorized_sessions_fail_closed_without_refresh_storm() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let transport: TestTransport = {
+            let calls = Arc::clone(&calls);
+            Arc::new(move |_, _| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(response(401, "", None))
+            })
+        };
+        let barrier = Arc::new(Barrier::new(3));
+        let threads: Vec<_> = (0..2)
+            .map(|_| {
+                let transport = Arc::clone(&transport);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    let mut disk = disk("test-auth-account", transport);
+                    let cancelled = AtomicBool::new(false);
+                    let budget = Budget {
+                        deadline: Instant::now() + Duration::from_secs(3),
+                        cancelled: &cancelled,
+                    };
+                    barrier.wait();
+                    let key = ObjectKey::Index(Digest([2; 32]));
+                    assert_eq!(disk.size(key, budget), Err(Error::AuthRequired));
+                    assert_eq!(disk.size(key, budget), Err(Error::AuthRequired));
+                })
+            })
+            .collect();
+        barrier.wait();
+        for handle in threads {
+            handle.join().unwrap();
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        let good: TestTransport =
+            Arc::new(|_, _| Ok(response(200, r#"{"type":"file","size":9}"#, None)));
+        let mut other = disk("test-other-account", good);
+        let cancelled = AtomicBool::new(false);
+        let budget = Budget {
+            deadline: Instant::now() + Duration::from_secs(2),
+            cancelled: &cancelled,
+        };
+        assert_eq!(other.size(ObjectKey::Index(Digest([2; 32])), budget), Ok(9));
+        assert_ne!(other.id.account.as_str(), "test-auth-account");
+    }
+
+    #[test]
+    fn parallel_account_limiter_shares_burst_and_retry_after() {
+        let account = Component::new("test-limiter-account").unwrap();
+        let shared = account_limiter(&account);
+        assert!(Arc::ptr_eq(&shared, &account_limiter(&account)));
+        assert!(!Arc::ptr_eq(
+            &shared,
+            &account_limiter(&Component::new("test-limiter-other").unwrap())
+        ));
+        let barrier = Arc::new(Barrier::new(4));
+        let threads: Vec<_> = (0..3)
+            .map(|_| {
+                let limit = Arc::clone(&shared);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    let cancelled = AtomicBool::new(false);
+                    let budget = Budget {
+                        deadline: Instant::now() + Duration::from_millis(200),
+                        cancelled: &cancelled,
+                    };
+                    barrier.wait();
+                    take_limit(&limit, budget)
+                })
+            })
+            .collect();
+        barrier.wait();
+        let results: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|v| v.is_ok()).count(), 2);
+        shared.lock().unwrap().retry_after("30");
+        let cancelled = AtomicBool::new(false);
+        let budget = Budget {
+            deadline: Instant::now() + Duration::from_millis(100),
+            cancelled: &cancelled,
+        };
+        assert_eq!(
+            take_limit(&account_limiter(&account), budget),
+            Err(Error::RateLimited)
+        );
+    }
+
+    #[test]
+    fn response_failures_are_typed_and_retry_after_reaches_peer_session() {
+        let transport: TestTransport = Arc::new(|_, _| {
+            Ok(Response::builder()
+                .status(429)
+                .header(header::RETRY_AFTER, "30")
+                .body(Body::builder().data(""))
+                .unwrap())
+        });
+        let mut first = disk("test-http-rate-account", Arc::clone(&transport));
+        let mut peer = disk("test-http-rate-account", transport);
+        let cancelled = AtomicBool::new(false);
+        let budget = Budget {
+            deadline: Instant::now() + Duration::from_secs(2),
+            cancelled: &cancelled,
+        };
+        let key = ObjectKey::Index(Digest([3; 32]));
+        assert_eq!(first.size(key, budget), Err(Error::RateLimited));
+        assert_eq!(peer.size(key, budget), Err(Error::RateLimited));
+
+        for (status, error) in [
+            (423, Error::Locked),
+            (507, Error::Quota),
+            (403, Error::HrefExpired),
+        ] {
+            let transport: TestTransport = Arc::new(move |request, _| {
+                if request.uri().path().ends_with("/download") {
+                    Ok(response(
+                        200,
+                        r#"{"href":"https://downloader.dst.yandex.ru/disk/signed","method":"GET","templated":false}"#,
+                        None,
+                    ))
+                } else {
+                    Ok(response(status, "", None))
+                }
+            });
+            let mut disk = disk(&format!("test-failure-{status}"), transport);
+            assert_eq!(disk.get(key, 100, &mut Vec::new(), budget), Err(error));
+        }
+        cancelled.store(true, Ordering::SeqCst);
+        assert_eq!(first.size(key, budget), Err(Error::Cancelled));
+    }
+
+    #[test]
+    fn expired_upload_href_reacquires_link_and_repeats_body_without_range() {
+        let links = Arc::new(AtomicUsize::new(0));
+        let uploads = Arc::new(AtomicUsize::new(0));
+        let received = Arc::new(AtomicUsize::new(0));
+        let transport: TestTransport = {
+            let links = Arc::clone(&links);
+            let uploads = Arc::clone(&uploads);
+            let received = Arc::clone(&received);
+            Arc::new(move |request, input| {
+                assert!(!request.headers().contains_key(header::RANGE));
+                if request.uri().path().ends_with("/upload") {
+                    let link = links.fetch_add(1, Ordering::SeqCst);
+                    Ok(response(
+                        200,
+                        &format!(
+                            r#"{{"href":"https://uploader1d.dst.yandex.net/upload-target/{link}","method":"PUT","templated":false}}"#
+                        ),
+                        None,
+                    ))
+                } else {
+                    assert!(!request.headers().contains_key(header::AUTHORIZATION));
+                    let attempt = uploads.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(request.uri().path(), format!("/upload-target/{attempt}"));
+                    let source = input.unwrap();
+                    let mut buffer = [0; 8192];
+                    let mut count = 0;
+                    loop {
+                        let n = source.read(&mut buffer).unwrap();
+                        if n == 0 {
+                            break;
+                        }
+                        assert!(buffer[..n].iter().all(|byte| *byte == 42));
+                        count += n;
+                        if attempt == 0 {
+                            break;
+                        }
+                    }
+                    received.store(count, Ordering::SeqCst);
+                    Ok(response(if attempt == 0 { 403 } else { 201 }, "", None))
+                }
+            })
+        };
+        let mut disk = disk("test-repeat-upload", transport);
+        let cancelled = AtomicBool::new(false);
+        let budget = Budget {
+            deadline: Instant::now() + Duration::from_secs(5),
+            cancelled: &cancelled,
+        };
+        let key = ObjectKey::Segment(Digest([5; 32]));
+        let size = 200_000;
+        assert_eq!(
+            disk.put(key, size, &mut io::repeat(42), budget),
+            Err(Error::HrefExpired)
+        );
+        assert_eq!(received.load(Ordering::SeqCst), 8192);
+        assert_eq!(
+            disk.put(key, size, &mut io::repeat(42), budget),
+            Ok(Put::Created)
+        );
+        assert_eq!(received.load(Ordering::SeqCst), size as usize);
+        assert_eq!(links.load(Ordering::SeqCst), 2);
+        assert_eq!(uploads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn interrupted_download_reacquires_href_and_reads_bounded_body_from_start() {
+        struct Interrupted(bool);
+        impl Read for Interrupted {
+            fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+                if self.0 {
+                    return Err(io::Error::other("interrupted fixture"));
+                }
+                self.0 = true;
+                let len = output.len().min(8192);
+                output[..len].fill(42);
+                Ok(len)
+            }
+        }
+        #[derive(Default)]
+        struct CountOutput {
+            bytes: usize,
+            max_chunk: usize,
+        }
+        impl Write for CountOutput {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                assert!(data.iter().all(|byte| *byte == 42));
+                self.bytes += data.len();
+                self.max_chunk = self.max_chunk.max(data.len());
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let links = Arc::new(AtomicUsize::new(0));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let transport: TestTransport = {
+            let links = Arc::clone(&links);
+            let reads = Arc::clone(&reads);
+            Arc::new(move |request, _| {
+                assert!(!request.headers().contains_key(header::RANGE));
+                if request.uri().path().ends_with("/download") {
+                    let link = links.fetch_add(1, Ordering::SeqCst);
+                    Ok(response(
+                        200,
+                        &format!(
+                            r#"{{"href":"https://downloader.dst.yandex.ru/disk/{link}","method":"GET","templated":false}}"#
+                        ),
+                        None,
+                    ))
+                } else {
+                    let attempt = reads.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(request.uri().path(), format!("/disk/{attempt}"));
+                    let body = if attempt == 0 {
+                        Body::builder().reader(Interrupted(false))
+                    } else {
+                        Body::builder().reader(io::repeat(42).take(200_000))
+                    };
+                    Ok(Response::builder().status(200).body(body).unwrap())
+                }
+            })
+        };
+        let mut disk = disk("test-repeat-download", transport);
+        let cancelled = AtomicBool::new(false);
+        let budget = Budget {
+            deadline: Instant::now() + Duration::from_secs(5),
+            cancelled: &cancelled,
+        };
+        let key = ObjectKey::Segment(Digest([6; 32]));
+        let mut partial = CountOutput::default();
+        assert_eq!(
+            disk.get(key, 200_000, &mut partial, budget),
+            Err(Error::Transient)
+        );
+        assert_eq!(partial.bytes, 8192);
+        let mut complete = CountOutput::default();
+        assert_eq!(disk.get(key, 200_000, &mut complete, budget), Ok(200_000));
+        assert_eq!(complete.bytes, 200_000);
+        assert!(complete.max_chunk <= BUFFER_BYTES);
+        assert_eq!(links.load(Ordering::SeqCst), 2);
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+    }
 
     #[test]
     fn signed_transfer_urls_use_documented_families_methods_and_auth_policy() {
@@ -731,12 +1192,12 @@ mod tests {
             deadline: Instant::now() + Duration::from_millis(100),
             cancelled: &cancelled,
         };
-        let mut limiter = Limiter::new();
-        limiter.take(budget).unwrap();
-        limiter.take(budget).unwrap();
-        assert_eq!(limiter.take(budget), Err(Error::Deadline));
-        limiter.retry_after("30");
-        assert_eq!(limiter.take(budget), Err(Error::RateLimited));
+        let limiter = Mutex::new(Limiter::new());
+        take_limit(&limiter, budget).unwrap();
+        take_limit(&limiter, budget).unwrap();
+        assert_eq!(take_limit(&limiter, budget), Err(Error::Deadline));
+        limiter.lock().unwrap().retry_after("30");
+        assert_eq!(take_limit(&limiter, budget), Err(Error::RateLimited));
         assert_eq!(http_error(401, false), Error::AuthRequired);
         assert_eq!(http_error(403, true), Error::HrefExpired);
         assert_eq!(http_error(423, false), Error::Locked);

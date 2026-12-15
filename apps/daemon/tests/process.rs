@@ -14,10 +14,12 @@ use terminal_application::{
     snapshot::{Quality, Snapshot},
 };
 use terminal_domain::multiscale::{TimedBar, MAX_INPUT_BARS};
-use terminal_protocol::{decode, MAX_RESPONSE};
+use terminal_protocol::{alerts, decode, ProtocolError, MAX_RESPONSE};
 
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const DEMO_TICK_MS: u64 = 100;
+const CLIENT_FREE_TICKS: u32 = 30;
 const START_BARS: usize = 260;
 const DEFAULT_PERIODS: &[i32] = &[9, 21, 50, 100, 200];
 const TOKEN_ENV: &str = "TERMINAL_READ_TOKEN";
@@ -193,7 +195,7 @@ fn serve(store: &Path, token: &str, tick: bool) -> (Daemon, SocketAddrV4, Snapsh
     let mut command = daemon(store);
     command.args(["--serve", "0"]).env(TOKEN_ENV, token);
     if tick {
-        command.args(["--demo-tick-ms", "100"]);
+        command.args(["--demo-tick-ms", &DEMO_TICK_MS.to_string()]);
     }
     let child = Daemon::spawn(&mut command);
     let deadline = Instant::now() + PROCESS_TIMEOUT;
@@ -221,14 +223,14 @@ fn serve(store: &Path, token: &str, tick: bool) -> (Daemon, SocketAddrV4, Snapsh
     (child, address, startup)
 }
 
-fn get(address: SocketAddrV4, token: &str) -> (u16, Vec<u8>) {
+fn get(address: SocketAddrV4, token: &str, path: &str) -> (u16, Vec<u8>) {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     let mut socket = TcpStream::connect_timeout(&address.into(), remaining(deadline))
         .expect("connect to daemon's loopback endpoint");
     socket.set_write_timeout(Some(remaining(deadline))).unwrap();
     write!(
         socket,
-        "GET /v1/snapshot HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
     )
     .expect("send daemon snapshot request");
     let mut reply = Vec::new();
@@ -257,9 +259,25 @@ fn get(address: SocketAddrV4, token: &str) -> (u16, Vec<u8>) {
 }
 
 fn remote_snapshot(address: SocketAddrV4, token: &str) -> Snapshot {
-    let (status, body) = get(address, token);
+    let (status, body) = get(address, token, "/v1/snapshot");
     assert_eq!(status, 200, "authorized snapshot request");
     decode(&body).expect("decode HTTP snapshot")
+}
+
+fn remote_alerts(address: SocketAddrV4, token: &str) -> (Snapshot, alerts::PendingAlerts) {
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    loop {
+        let snapshot = remote_snapshot(address, token);
+        let (status, body) = get(address, token, "/v1/alerts");
+        assert_eq!(status, 200, "authorized alerts request");
+        match alerts::decode(&body, &snapshot) {
+            Ok(page) => return (snapshot, page),
+            Err(ProtocolError::Invalid("snapshot_id")) => {
+                remaining(deadline);
+            }
+            Err(error) => panic!("decode HTTP alerts: {error:?}"),
+        }
+    }
 }
 
 fn verify_calculation(snapshot: &Snapshot, bars: &[TimedBar], periods: &[i32]) {
@@ -306,40 +324,66 @@ fn independent_daemon_authenticates_progresses_rejects_an_owner_and_recovers() {
     let (live, address, startup) = serve(&store, &token, true);
     assert_eq!(startup.seq, START_BARS as u64);
     verify_demo(&startup);
-    let (denied, body) = get(address, &wrong);
-    assert_eq!(denied, 401, "wrong bearer token");
-    assert!(body.is_empty(), "unauthorized request disclosed a snapshot");
-    let connected = remote_snapshot(address, &token);
+    for path in ["/v1/snapshot", "/v1/alerts"] {
+        let (denied, body) = get(address, &wrong, path);
+        assert_eq!(denied, 401, "wrong bearer token for {path}");
+        assert!(body.is_empty(), "unauthorized request disclosed {path}");
+    }
+    let (connected, initial_alerts) = remote_alerts(address, &token);
     assert!(connected.seq >= startup.seq);
     verify_demo(&connected);
+    assert!(initial_alerts.alerts.is_empty(), "expected no prior alerts");
 
-    // Both client connections are closed. Observe again only after several tick slots.
-    let absent_since = Instant::now();
+    // This is a fixed-duration headless experiment, not an observation retry.
+    // Thirty configured tick intervals cover the known early fixture crossing.
+    // No HTTP client is opened during the window or before the forced crash.
+    let client_free_until =
+        Instant::now() + Duration::from_millis(DEMO_TICK_MS) * CLIENT_FREE_TICKS;
     let second = Daemon::spawn(&mut daemon(&store)).complete();
     failure(second, "StoreBusy");
-    thread::sleep(Duration::from_millis(750).saturating_sub(absent_since.elapsed()));
-    let committed = remote_snapshot(address, &token);
-    assert!(
-        committed.seq >= connected.seq + 2,
-        "observer disconnect halted headless progress: {} -> {}",
-        connected.seq,
-        committed.seq
-    );
-    verify_demo(&committed);
+    thread::sleep(client_free_until.saturating_duration_since(Instant::now()));
     live.crash();
 
-    // No clock on restart: startup and HTTP must expose the same recovered commit.
-    let (_reopened, address, recovered) = serve(&store, &token, false);
+    // Reopen without a ticker before inspecting either projection.
+    let (reopened, address, recovered) = serve(&store, &token, false);
     assert!(
-        recovered.seq >= committed.seq,
-        "restart lost a committed candle"
+        recovered.seq > connected.seq,
+        "observer disconnect halted headless progress: {} -> {}",
+        connected.seq,
+        recovered.seq
     );
-    assert_eq!(recovered.binding, committed.binding);
-    if recovered.seq == committed.seq {
-        assert_eq!(recovered, committed);
-    }
     verify_demo(&recovered);
-    assert_eq!(remote_snapshot(address, &token), recovered);
+    assert_eq!(recovered.binding, connected.binding);
+    let (alert_snapshot, pending) = remote_alerts(address, &token);
+    assert_eq!(alert_snapshot, recovered);
+    let alert = pending
+        .alerts
+        .iter()
+        .find(|alert| alert.cursor > connected.seq)
+        .expect("a new clientless crossing must be pending");
+    let alert_index = usize::try_from(alert.cursor - 1).expect("fixture cursor fits usize");
+    assert_eq!(
+        alert.date,
+        fixture::daily(1, alert_index + 1)[alert_index].bar.date
+    );
+    assert!(matches!(alert.kind.as_str(), "EMA21_DOWN" | "EMA21_UP"));
+    assert_eq!(alert.instrument, recovered.binding.instrument);
+    assert!(!alert.id.is_empty());
+    assert!(alert.detected_at > 0);
+
+    // A second forced crash proves the entire authenticated pending page and
+    // snapshot are immutable across another restart without a ticker.
+    reopened.crash();
+    let (reopened, address, recovered_again) = serve(&store, &token, false);
+    assert!(
+        recovered_again == recovered,
+        "second restart changed the recovered snapshot"
+    );
+    let (alert_snapshot, pending_again) = remote_alerts(address, &token);
+    assert_eq!(alert_snapshot, recovered);
+    assert_eq!(pending_again, pending, "restart changed the pending page");
+    drop(reopened);
+    fs::remove_dir_all(&scratch.0).expect("all daemon store handles must be closed");
 }
 
 #[test]

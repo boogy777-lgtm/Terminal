@@ -15,7 +15,8 @@ RENDERER = re.compile(r"@(?:androidx\.compose\.runtime\.)?Composable\b|"
 TRANSPORT = re.compile(r"\b(?:okhttp3|java\.net|android\.database|androidx\.sqlite|java\.sql)\.")
 ENGINE = (r"(?:analyze\w*|(?:decode|encode)(?:Snapshot|Workspace|Alerts)V\d+|workspaceDemoBarsV\d+|"
           r"ReviewFacadeV\d+|MarketData|OwnerClient|ReviewBridge|TerminalRepository|WorkspaceStore|"
-          r"DailyStore|DailyCheckpoints|DailyRecovery)")
+          r"DailyStore|DailyCheckpoints|DailyRecovery|PositionRepository|loadPositions|"
+          r"NativeLoads|LoadAdmission|requestLoadV\d+|loadUsageV\d+|LoadTicketV\d+)")
 CALL = re.compile(rf"\b{ENGINE}\s*(?:\(|\.)")
 BRIDGE = re.compile(rf"^\s*import\s+[\w.]+\.{ENGINE}\b", re.M)
 
@@ -42,6 +43,10 @@ class AndroidBoundaryTest(unittest.TestCase):
                        "MarketData().loadCatalog()", "OwnerClient(port, key).fetch()",
                        "decodeAlertsV1(bytes, snapshot)", "DailyStore(context).read(key, demo, day)",
                        "analyzeReviewedV1(source, bars, periods)",
+                       "PositionRepository(scope, market)", "source.loadPositions(family, day)",
+                       "import uniffi.terminal_ffi.requestLoadV1 as acquire",
+                       "NativeLoads.run(type, key)", "loadUsageV1()",
+                       "import uniffi.terminal_ffi.analyzePositionsV1 as positions",
                        "ReviewBridge.review(source, bars, periods)", "ReviewFacadeV1().subscribe()",
                        "import uniffi.terminal_ffi.decodeSnapshotV1 as decode"):
             with self.subTest(action=action):

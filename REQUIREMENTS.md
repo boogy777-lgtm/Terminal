@@ -1,6 +1,7 @@
 product:Develop Trading Intelligence Terminal according to the registered specification|user;spec.terminal|product
 product.completion:Continue autonomously against the registered specification with automated architecture guards and evidence for each acceptance criterion|research-material/user-request-completion-2026-12-15.txt;spec.terminal;spec.acceptance|product
 release.swarm:Publish verified Android 1.7.0 from its own source snapshot and continue locally against 0.7|research-material/user-request-release-swarm-2026-12-15.txt;spec.terminal|*
+commits.local:After 07bdd1e, commit locally only after each 50 additional fully evidenced requirements (MET, not AT, PART or tests). No pushes or publication. First baseline 35/254; next threshold 85. Reconcile against the previous commit's coverage and retain evidence.|research-material/user-request-local-50-2026-12-15.txt|*
 android.viewer:Create an Android application with autonomy to simplify or reorder the plan; prioritize an installable market viewer backed by shared analytics|user;research-material/user-request-android.txt|repository/android
 accept.android:Debug APK with clearly distinguished demo and MOEX daily data, instrument selection, local preferences and an interactive chart backed by tested shared Rust calculations|android.viewer|repository/android
 android.multiscale:Autonomous swarm to advance Terminal; use user.multiscale.v1 as the next Android slice, preserving daily watchlist and separating missing from ready EMA values|user;spec.terminal TIM-03,R02,AT-04|repository/android
@@ -22,6 +23,7 @@ spec.terminal:docs/Trading_Terminal_Specification.md|specification 0.7|*
 spec.repository:docs/REPOSITORY_RULES.md|project rules|*
 spec.distribution:docs/DISTRIBUTION.md|release and updater boundary|distribution
 spec.roadmap:docs/ROADMAP.md|implementation milestones|product
+spec.closure:docs/CLOSURE.md|spec.terminal sections 15-16; execution.plan|product
 spec.contracts:docs/CONTRACTS.md|contract routing|architecture
 spec.acceptance:docs/ACCEPTANCE.md|acceptance routing|product
 spec.validation:docs/VALIDATION.md|foundation verification evidence|repository
@@ -41,3 +43,5 @@ startup:Use staged asynchronous resource loading to shorten useful startup while
 local-ai:Provide separately downloadable local model packages; AI uses deterministic algorithms/tools and risk controls rather than independently calculating all market analysis|user 2026-12-15|integration/ai
 accept.data-ai-startup:Canonical design identifies library defects and official provider semantics, defines FUTOI chart/startup/local-model/risk contracts and clearly separates future runtime gates|current user scope;spec.terminal AT-88..100|architecture
 execution.finam:Record the accepted first Finam working scenario in docs/ROADMAP.md; do not implement it. Acceptance of the plan does not authorize implementation; wait for a separate explicit instruction|user 2026-12-15;research-material/user-request-finam-plan-2026-12-15.txt|data/providers/finam
+execution.all:Autonomously pursue the complete registered specification (254 requirements and 100 acceptance cases); independently verify each claim against the canonical text|user 2026-12-15;research-material/user-request-autonomous-100-2026-12-15.txt|architecture
+execution.plan:Plan the work and verification needed to close every requirement and acceptance criterion|research-material/user-request-closure-plan-2026-12-15.txt;spec.terminal|product

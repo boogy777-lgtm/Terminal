@@ -18,6 +18,17 @@ pub trait Kernel: Send + 'static {
         io: &mut KernelIo<'_>,
     ) -> Result<Self::Change, KernelFault>;
 
+    /// Opt in to the controlled run seed without breaking existing kernels.
+    fn process_seeded(
+        &self,
+        state: &Self::State,
+        context: &StepContext,
+        _seed: RunSeed,
+        io: &mut KernelIo<'_>,
+    ) -> Result<Self::Change, KernelFault> {
+        self.process(state, context, io)
+    }
+
     /// Infallible, allocation-free apply of a successfully staged change.
     /// Neither this nor `process` may change the retained capacities.
     fn commit(&self, state: &mut Self::State, change: Self::Change);
@@ -25,6 +36,25 @@ pub trait Kernel: Send + 'static {
     /// All nested retained heap storage in the kernel and its state, using
     /// allocated capacities, not lengths. Return `None` on size overflow.
     fn retained_heap_bytes(&self, state: &Self::State) -> Option<usize>;
+}
+
+/// Opt-in checkpoint codec over the kernel's concrete state type.
+/// All operations are mandatory; register with `new_checkpointable`.
+pub trait CheckpointKernel: Kernel {
+    /// Fixed byte length for this prepared instance; it must not change.
+    fn checkpoint_size(&self, state: &Self::State) -> usize;
+    fn write_checkpoint(
+        &self,
+        state: &Self::State,
+        output: &mut [u8],
+    ) -> Result<(), CheckpointFault>;
+
+    /// Must be side-effect free. Called on every node before any restore.
+    fn validate_checkpoint(&self, state: &Self::State, input: &[u8])
+        -> Result<(), CheckpointFault>;
+
+    /// Infallible and allocation-free for bytes accepted by validation.
+    fn restore_checkpoint(&self, state: &mut Self::State, input: &[u8]);
 }
 
 pub trait Factory {
@@ -94,6 +124,30 @@ impl PreparedKernel {
     }
 
     pub fn new<K: Kernel>(kernel: K, state: K::State) -> Result<Self, String> {
+        Self::new_inner(kernel, state, None)
+    }
+
+    pub fn new_checkpointable<K: CheckpointKernel>(
+        kernel: K,
+        state: K::State,
+    ) -> Result<Self, String> {
+        Self::new_inner(
+            kernel,
+            state,
+            Some(CheckpointFns {
+                size: K::checkpoint_size,
+                write: K::write_checkpoint,
+                validate: K::validate_checkpoint,
+                restore: K::restore_checkpoint,
+            }),
+        )
+    }
+
+    fn new_inner<K: Kernel>(
+        kernel: K,
+        state: K::State,
+        checkpoint: Option<CheckpointFns<K>>,
+    ) -> Result<Self, String> {
         let bytes = kernel
             .retained_heap_bytes(&state)
             .and_then(|heap| heap.checked_add(Self::inline_storage_bytes::<K>()))
@@ -103,6 +157,7 @@ impl PreparedKernel {
                 kernel,
                 state,
                 pending: None,
+                checkpoint,
             }),
             bytes,
         })
@@ -110,20 +165,45 @@ impl PreparedKernel {
 }
 
 pub(crate) trait ErasedKernel: Send {
-    fn stage(&mut self, context: &StepContext, io: &mut KernelIo<'_>) -> Result<(), KernelFault>;
+    fn stage(
+        &mut self,
+        context: &StepContext,
+        seed: RunSeed,
+        io: &mut KernelIo<'_>,
+    ) -> Result<(), KernelFault>;
     fn commit(&mut self);
     fn abort(&mut self);
+    fn checkpoint_size(&self) -> Option<usize>;
+    fn write_checkpoint(&self, output: &mut [u8]) -> Result<(), CheckpointFault>;
+    fn validate_checkpoint(&self, input: &[u8]) -> Result<(), CheckpointFault>;
+    fn restore_checkpoint(&mut self, input: &[u8]);
 }
 
 struct Instance<K: Kernel> {
     kernel: K,
     state: K::State,
     pending: Option<K::Change>,
+    checkpoint: Option<CheckpointFns<K>>,
+}
+
+type WriteCheckpoint<K> = fn(&K, &<K as Kernel>::State, &mut [u8]) -> Result<(), CheckpointFault>;
+type ValidateCheckpoint<K> = fn(&K, &<K as Kernel>::State, &[u8]) -> Result<(), CheckpointFault>;
+
+struct CheckpointFns<K: Kernel> {
+    size: fn(&K, &K::State) -> usize,
+    write: WriteCheckpoint<K>,
+    validate: ValidateCheckpoint<K>,
+    restore: fn(&K, &mut K::State, &[u8]),
 }
 
 impl<K: Kernel> ErasedKernel for Instance<K> {
-    fn stage(&mut self, context: &StepContext, io: &mut KernelIo<'_>) -> Result<(), KernelFault> {
-        self.pending = Some(self.kernel.process(&self.state, context, io)?);
+    fn stage(
+        &mut self,
+        context: &StepContext,
+        seed: RunSeed,
+        io: &mut KernelIo<'_>,
+    ) -> Result<(), KernelFault> {
+        self.pending = Some(self.kernel.process_seeded(&self.state, context, seed, io)?);
         Ok(())
     }
 
@@ -136,6 +216,36 @@ impl<K: Kernel> ErasedKernel for Instance<K> {
 
     fn abort(&mut self) {
         self.pending = None;
+    }
+
+    fn checkpoint_size(&self) -> Option<usize> {
+        self.checkpoint
+            .as_ref()
+            .map(|codec| (codec.size)(&self.kernel, &self.state))
+    }
+
+    fn write_checkpoint(&self, output: &mut [u8]) -> Result<(), CheckpointFault> {
+        let codec = self
+            .checkpoint
+            .as_ref()
+            .ok_or(CheckpointFault::Unsupported)?;
+        (codec.write)(&self.kernel, &self.state, output)
+    }
+
+    fn validate_checkpoint(&self, input: &[u8]) -> Result<(), CheckpointFault> {
+        let codec = self
+            .checkpoint
+            .as_ref()
+            .ok_or(CheckpointFault::Unsupported)?;
+        (codec.validate)(&self.kernel, &self.state, input)
+    }
+
+    fn restore_checkpoint(&mut self, input: &[u8]) {
+        let codec = self
+            .checkpoint
+            .as_ref()
+            .expect("validated checkpoint codec");
+        (codec.restore)(&self.kernel, &mut self.state, input);
     }
 }
 

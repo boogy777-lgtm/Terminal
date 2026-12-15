@@ -1,5 +1,5 @@
 //! Immutable daily forecast history, separate from candle ingestion and alerts.
-use crate::{persistence, replay, storage, Error, Event, Runtime, BATCH, MAX_RECORD_BYTES};
+use crate::{news, persistence, replay, storage, Error, Event, Runtime, BATCH, MAX_RECORD_BYTES};
 use serde::{Deserialize, Serialize};
 use terminal_analytics::macro_context::Change;
 pub use terminal_analytics::macro_context::SeriesKey as TargetSeries;
@@ -41,6 +41,7 @@ impl Key {
             horizon: match &scope.definition {
                 Definition::EmaTest(rule) => Horizon::TradingBars(rule.horizon_bars),
                 Definition::MacroLeadLag(rule) => Horizon::Seconds(rule.target_span),
+                Definition::Positioning(rule) => Horizon::Seconds(rule.target_span),
             },
         }
     }
@@ -79,10 +80,58 @@ pub enum View {
     Revision(u32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EventReceipt {
+    News(news::Receipt),
+    Macro(news::MacroReceipt),
+    MacroPair {
+        previous: news::MacroReceipt,
+        current: news::MacroReceipt,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventKind {
+    News,
+    Macro,
+}
+
+/// The trusted owner supplies its approved policy; a revision identifies it in
+/// the durable publication. This is not an authentication boundary.
+pub struct EventPolicy {
+    pub revision: String,
+    pub permissions: Vec<EventPermission>,
+}
+
+pub struct EventPermission {
+    pub kind: EventKind,
+    pub namespace: news::Namespace,
+    pub source: String,
+}
+
+pub struct EventDispatch<'a> {
+    pub source: &'a str,
+    pub policy: &'a EventPolicy,
+    pub scope: &'a Scope,
+    pub model: Option<&'a Model>,
+    pub input_revision: &'a str,
+    pub decision_at: i64,
+    pub published_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Origin {
     Observed,
+    /// The caller authorizes this exact source and pins the recorded extraction.
+    Event {
+        previous: u32,
+        receipt: EventReceipt,
+        source: String,
+        policy_revision: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feature_contract: Option<String>,
+    },
     /// Revision references are relative to the record's binding and key.
     Retrospective {
         original: u32,
@@ -178,8 +227,43 @@ impl From<Change> for ChangeCode {
     }
 }
 
-impl Context {
-    fn from(scope: &Scope) -> Self {
+impl From<ChangeCode> for Change {
+    fn from(change: ChangeCode) -> Self {
+        match change {
+            ChangeCode::Absolute => Self::Absolute,
+            ChangeCode::Fraction => Self::Fraction,
+            ChangeCode::Log => Self::Log,
+        }
+    }
+}
+
+/// A news extractor may explicitly supply two observations of a named
+/// macro factor. Other news output is valid but cannot become a feature.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewsFactor {
+    instrument: String,
+    series: String,
+    lineage: String,
+    start_at: i64,
+    end_at: i64,
+    from: f64,
+    to: f64,
+}
+
+struct FactorEvidence {
+    identity: [String; 3],
+    start_at: i64,
+    end_at: i64,
+    available_at: i64,
+    from: f64,
+    to: f64,
+}
+
+impl TryFrom<&Scope> for Context {
+    type Error = Error;
+
+    fn try_from(scope: &Scope) -> Result<Self, Error> {
         let settings = match &scope.definition {
             Definition::EmaTest(rule) => Settings::EmaTest {
                 period: rule.period,
@@ -198,15 +282,19 @@ impl Context {
                 threshold_bits: rule.threshold.to_bits(),
                 inverse: rule.inverse,
             },
+            // A research fold is not a calibrated production forecast profile.
+            Definition::Positioning(_) => return Err(Error::Invalid("research-only hypothesis")),
         };
-        Self {
+        Ok(Self {
             calendar_revision: scope.calendar_revision.clone(),
             regime: scope.regime.clone(),
             definition_version: Definition::VERSION,
             settings,
-        }
+        })
     }
+}
 
+impl Context {
     fn valid(&self, horizon: Horizon) -> bool {
         self.definition_version != 0
             && label(&self.calendar_revision)
@@ -294,7 +382,35 @@ fn label(value: &str) -> bool {
     !value.trim().is_empty() && value.len() <= 1024 && !value.chars().any(char::is_control)
 }
 
+fn same_trigger(left: &EventReceipt, right: &EventReceipt) -> bool {
+    fn macro_current(receipt: &EventReceipt) -> Option<&news::MacroReceipt> {
+        match receipt {
+            EventReceipt::Macro(current) | EventReceipt::MacroPair { current, .. } => Some(current),
+            EventReceipt::News(_) => None,
+        }
+    }
+    match (left, right) {
+        (EventReceipt::News(a), EventReceipt::News(b)) => a == b,
+        _ => match (macro_current(left), macro_current(right)) {
+            (Some(a), Some(b)) => a == b,
+            _ => false,
+        },
+    }
+}
+
 impl<J: RecoveryJournal> Runtime<J> {
+    /// Rebuild the existing bar-confirmed technical structure from the
+    /// committed candle state; event dispatch never advances that state.
+    pub fn review_technical_structure(
+        &self,
+        settings: terminal_analytics::Settings<'_>,
+    ) -> Result<terminal_analytics::Structure, Error> {
+        self.committed_snapshot()?;
+        terminal_analytics::review_with(&self.state.bars, settings)
+            .map(|context| context.structure)
+            .map_err(crate::computation)
+    }
+
     /// Deliberate, independent publication step. Backfill, corrections and
     /// config activations cannot manufacture an original forecast.
     pub fn publish_forecast(&mut self, inputs: Inputs<'_>) -> Result<Publication, Error> {
@@ -305,6 +421,331 @@ impl<J: RecoveryJournal> Runtime<J> {
         let publication = self.evaluate(inputs, &snapshot, snapshot.id(), decision_at, None)?;
         let history = self.forecast_history(&key, &stream)?;
         self.append_forecast(&stream, &history, publication)
+    }
+
+    /// Record first, then dispatch. If dispatch fails or the process stops
+    /// between the two writes, retrying the same sequence is safe.
+    pub fn receive_news(
+        &mut self,
+        namespace: news::Namespace,
+        sequence: u64,
+        extraction: &news::Extraction,
+        request: EventDispatch<'_>,
+    ) -> Result<Publication, Error> {
+        let receipt = news::NewsLog::new(&self.journal, namespace)?.record(sequence, extraction)?;
+        self.dispatch_receipt(EventReceipt::News(receipt), request)
+    }
+
+    pub fn receive_macro(
+        &mut self,
+        namespace: news::Namespace,
+        sequence: u64,
+        vintage: &news::MacroVintage,
+        baseline: Option<news::MacroReceipt>,
+        request: EventDispatch<'_>,
+    ) -> Result<Publication, Error> {
+        let current = news::MacroLog::new(&self.journal, namespace)?.record(sequence, vintage)?;
+        let receipt = match baseline {
+            Some(previous) => EventReceipt::MacroPair { previous, current },
+            None => EventReceipt::Macro(current),
+        };
+        self.dispatch_receipt(receipt, request)
+    }
+
+    /// Dispatch an already persisted input, including after a crash between
+    /// receipt and forecast publication.
+    pub fn dispatch_receipt(
+        &mut self,
+        receipt: EventReceipt,
+        request: EventDispatch<'_>,
+    ) -> Result<Publication, Error> {
+        let snapshot = self.committed_snapshot()?;
+        let key = Key::from_scope(&snapshot.as_of, request.scope);
+        let stream = self.forecast_stream(&key)?;
+        let history = self.forecast_history(&key, &stream)?;
+        if let Some(recorded) = history.iter().find(|row| {
+            matches!(&row.origin, Origin::Event { receipt: used, .. } if same_trigger(used, &receipt))
+        }) {
+            let (kind, namespace) = match &receipt {
+                EventReceipt::News(r) => (EventKind::News, r.namespace()),
+                EventReceipt::Macro(r) | EventReceipt::MacroPair { current: r, .. } => (EventKind::Macro, r.namespace()),
+            };
+            let authorized = request.policy.permissions.iter().any(|p| {
+                p.kind == kind && &p.namespace == namespace && p.source == request.source
+            });
+            let model_matches = match (request.model, &recorded.calibration) {
+                (None, None) => true,
+                (Some(model), Some(calibration)) => model.dataset_revision == calibration.dataset_revision
+                    && model.usable_at() == calibration.validated_at
+                    && model.calibration_weight().to_bits() == calibration.weight_bits
+                    && [model.fitted_fold.train_from, model.fitted_fold.calibrate_from,
+                        model.fitted_fold.test_from, model.fitted_fold.test_until] == calibration.fitted_fold,
+                _ => false,
+            };
+            if authorized
+                && matches!(&recorded.origin, Origin::Event { receipt: stored, source, policy_revision, .. }
+                    if stored == &receipt && source == request.source && policy_revision == &request.policy.revision)
+                && recorded.context == Context::try_from(request.scope)?
+                && recorded.input_revision == request.input_revision
+                && recorded.decision_at == request.decision_at
+                && recorded.published_at == request.published_at
+                && model_matches
+            {
+                return Ok(recorded.clone());
+            }
+            return Err(Error::Conflict("conflicting event dispatch retry".into()));
+        }
+        let previous = history
+            .last()
+            .ok_or(Error::Invalid("missing original forecast"))?
+            .revision;
+        self.publish_event_forecast(
+            previous,
+            receipt,
+            request.source,
+            request.policy,
+            request.decision_at,
+            Inputs {
+                snapshot: &snapshot,
+                input_revision: request.input_revision,
+                published_at: request.published_at,
+                scope: request.scope,
+                model: request.model,
+                feature: None,
+            },
+        )
+    }
+
+    /// Publish an authorized live event reforecast without applying a technical
+    /// transition. The owner supplies an approved policy; receipt evidence is
+    /// independently checked against the journal.
+    pub fn publish_event_forecast(
+        &mut self,
+        previous: u32,
+        receipt: EventReceipt,
+        source: &str,
+        policy: &EventPolicy,
+        decision_at: i64,
+        inputs: Inputs<'_>,
+    ) -> Result<Publication, Error> {
+        let snapshot = self.committed_snapshot()?;
+        let key = Key::from_scope(&snapshot.as_of, inputs.scope);
+        let stream = self.forecast_stream(&key)?;
+        let history = self.forecast_history(&key, &stream)?;
+        let prior = previous
+            .checked_sub(1)
+            .and_then(|index| history.get(index as usize))
+            .ok_or(Error::Invalid("missing previous forecast"))?;
+        if snapshot.seq < prior.snapshot_seq
+            || snapshot.available_at > decision_at
+            || decision_at < prior.published_at
+        {
+            return Err(Error::Invalid("event forecast live predecessor"));
+        }
+        if history.iter().any(|row| {
+            matches!(&row.origin, Origin::Event { receipt: used, .. } if same_trigger(used, &receipt))
+                && row.revision != previous.saturating_add(1)
+        }) {
+            return Err(Error::Invalid("event receipt already consumed"));
+        }
+        let (kind, namespace) = match &receipt {
+            EventReceipt::News(receipt) => (EventKind::News, receipt.namespace()),
+            EventReceipt::Macro(receipt) => (EventKind::Macro, receipt.namespace()),
+            EventReceipt::MacroPair { current, .. } => (EventKind::Macro, current.namespace()),
+        };
+        if !policy.permissions.iter().any(|permission| {
+            permission.kind == kind
+                && &permission.namespace == namespace
+                && permission.source == source
+        }) {
+            return Err(Error::Invalid("event trigger not authorized"));
+        }
+        if inputs.feature.is_some() {
+            return Err(Error::Invalid(
+                "event feature must come from recorded evidence",
+            ));
+        }
+        let context = Context::try_from(inputs.scope)?;
+        let feature = self.event_feature(
+            &receipt,
+            source,
+            &policy.revision,
+            decision_at,
+            (&context, key.horizon),
+            true,
+        )?;
+        let mut publication = self.evaluate(
+            Inputs { feature, ..inputs },
+            &snapshot,
+            snapshot.id(),
+            decision_at,
+            None,
+        )?;
+        publication.revision = previous
+            .checked_add(1)
+            .ok_or(Error::Capacity("forecast revisions per close and target"))?;
+        publication.origin = Origin::Event {
+            previous,
+            receipt,
+            source: source.into(),
+            policy_revision: policy.revision.clone(),
+            feature_contract: Some("macro-factor.v1".into()),
+        };
+        publication.check_event_revision(&history[0], prior)?;
+        self.append_forecast(&stream, &history, publication)
+    }
+
+    fn event_feature(
+        &self,
+        receipt: &EventReceipt,
+        source: &str,
+        policy_revision: &str,
+        decision_at: i64,
+        target: (&Context, Horizon),
+        derive: bool,
+    ) -> Result<Option<Feature>, Error> {
+        let (context, horizon) = target;
+        if !label(source) || !label(policy_revision) {
+            return Err(Error::Invalid("event trigger authorization"));
+        }
+        let (actual_source, factor) = match receipt {
+            EventReceipt::News(receipt) => {
+                if !matches!(receipt.namespace(), news::Namespace::Live(_)) {
+                    return Err(Error::Invalid("event trigger namespace"));
+                }
+                let log = news::NewsLog::new(&self.journal, receipt.namespace().clone())?;
+                let point = log.pin(decision_at)?;
+                let extraction = log
+                    .replay(&point, receipt)?
+                    .ok_or(Error::Invalid("news trigger not available"))?;
+                let output: serde_json::Value = serde_json::from_str(&extraction.output)
+                    .map_err(|_| Error::Invalid("news feature output"))?;
+                let factor = output
+                    .get("macro_factor")
+                    .filter(|_| derive)
+                    .map(|value| {
+                        let f: NewsFactor = serde_json::from_value(value.clone())
+                            .map_err(|_| Error::Invalid("news factor schema"))?;
+                        if f.end_at > extraction.input_available_at {
+                            return Err(Error::Invalid("news factor postdates input"));
+                        }
+                        Ok(FactorEvidence {
+                            identity: [f.instrument, f.series, f.lineage],
+                            start_at: f.start_at,
+                            end_at: f.end_at,
+                            available_at: extraction.available_at,
+                            from: f.from,
+                            to: f.to,
+                        })
+                    })
+                    .transpose()?;
+                (extraction.source, factor)
+            }
+            EventReceipt::Macro(receipt) => {
+                if !matches!(receipt.namespace(), news::Namespace::Live(_)) {
+                    return Err(Error::Invalid("event trigger namespace"));
+                }
+                let log = news::MacroLog::new(&self.journal, receipt.namespace().clone())?;
+                let point = log.pin(decision_at)?;
+                let vintage = log
+                    .replay(&point, receipt)?
+                    .ok_or(Error::Invalid("macro trigger not available"))?;
+                (vintage.source, None)
+            }
+            EventReceipt::MacroPair { previous, current } => {
+                if previous.namespace() != current.namespace()
+                    || !matches!(current.namespace(), news::Namespace::Live(_))
+                {
+                    return Err(Error::Invalid("macro pair namespace"));
+                }
+                let log = news::MacroLog::new(&self.journal, current.namespace().clone())?;
+                let point = log.pin(decision_at)?;
+                let from = log
+                    .replay(&point, previous)?
+                    .ok_or(Error::Invalid("macro baseline not available"))?;
+                let to = log
+                    .replay(&point, current)?
+                    .ok_or(Error::Invalid("macro trigger not available"))?;
+                if from.source != to.source
+                    || from.instrument != to.instrument
+                    || from.series != to.series
+                    || from.lineage != to.lineage
+                {
+                    return Err(Error::Invalid("macro pair identity"));
+                }
+                let factor = FactorEvidence {
+                    identity: [to.instrument, to.series, to.lineage],
+                    start_at: from.observation_at,
+                    end_at: to.observation_at,
+                    available_at: from.received_at.max(to.received_at),
+                    from: from
+                        .value
+                        .parse()
+                        .map_err(|_| Error::Invalid("macro baseline value"))?,
+                    to: to
+                        .value
+                        .parse()
+                        .map_err(|_| Error::Invalid("macro current value"))?,
+                };
+                (to.source, Some(factor))
+            }
+        };
+        if actual_source != source {
+            return Err(Error::Invalid("event trigger source"));
+        }
+        let Some(factor) = factor else {
+            return Ok(None);
+        };
+        if factor.start_at <= 0
+            || factor.end_at <= factor.start_at
+            || factor.end_at > factor.available_at
+            || factor.available_at > decision_at
+            || !factor.from.is_finite()
+            || !factor.to.is_finite()
+            || !factor.identity.iter().all(|field| label(field))
+        {
+            return Err(Error::Invalid("event factor evidence"));
+        }
+        let Settings::MacroLeadLag {
+            factor: expected,
+            changes,
+            inverse,
+            lag,
+            ..
+        } = &context.settings
+        else {
+            return Ok(None);
+        };
+        if &factor.identity != expected {
+            return Err(Error::Invalid("event factor identity"));
+        }
+        // The research model joins the immediately preceding canonical
+        // interval to a target interval. A late revision is not a new
+        // on-boundary feature; without the full calendar join, fail closed.
+        if *lag != 1
+            || factor.end_at != decision_at
+            || !matches!(horizon, Horizon::Seconds(span) if factor.end_at.checked_sub(factor.start_at) == Some(span))
+        {
+            return Ok(None);
+        }
+        let value = Change::from(changes[0])
+            .apply(factor.from, factor.to)
+            .map_err(|_| Error::Invalid("event factor transformation"))?;
+        let score = if *inverse { -value } else { value };
+        let signal = if score > 0.0 {
+            Direction::Up
+        } else if score < 0.0 {
+            Direction::Down
+        } else {
+            Direction::Flat
+        };
+        Ok(Some(Feature {
+            event_at: factor.end_at,
+            available_at: factor.available_at,
+            decision_at,
+            signal,
+            value,
+        }))
     }
 
     /// Obtain the input view for one committed correction or late insert. The
@@ -363,8 +804,13 @@ impl<J: RecoveryJournal> Runtime<J> {
         let mut history = self.forecast_history(key, &stream)?.into_iter();
         Ok(match view {
             View::Original => history.next(),
-            View::KnownAt(at) if at > 0 => history.next().filter(|row| row.published_at <= at),
-            View::Corrected => history.next_back(),
+            View::KnownAt(at) if at > 0 => history.rfind(|row| {
+                !matches!(row.origin, Origin::Retrospective { .. }) && row.published_at <= at
+            }),
+            View::Corrected => history
+                .clone()
+                .rfind(|row| matches!(row.origin, Origin::Retrospective { .. }))
+                .or_else(|| history.next_back()),
             View::Revision(n) if n > 0 => history.nth((n - 1) as usize),
             _ => return Err(Error::Invalid("forecast replay position")),
         })
@@ -546,6 +992,7 @@ impl<J: RecoveryJournal> Runtime<J> {
                 "forecast input binding or snapshot mismatch",
             ));
         }
+        let context = Context::try_from(scope)?;
         let (revision, origin, original_at) = match links {
             None => (1, Origin::Observed, decision_at),
             Some((original, previous)) => (
@@ -582,7 +1029,7 @@ impl<J: RecoveryJournal> Runtime<J> {
             decision_at,
             published_at: inputs.published_at,
             input_revision: inputs.input_revision.into(),
-            context: Context::from(scope),
+            context,
             feature: inputs.feature.map(Into::into),
             calibration,
             outcome: Outcome::Unavailable("not evaluated".into()),
@@ -677,14 +1124,60 @@ impl<J: RecoveryJournal> Runtime<J> {
                 let original_at = if let (Some(original), Some(previous)) =
                     (history.first(), history.last())
                 {
-                    publication.check_revision(original, previous)?;
-                    let corrected = self.corrected_snapshot(original, publication.snapshot_seq)?;
-                    publication.check_snapshot(
-                        &corrected.snapshot,
-                        &corrected.id,
-                        corrected.decision_at,
-                    )?;
-                    original.decision_at
+                    match &publication.origin {
+                        Origin::Event {
+                            receipt,
+                            source,
+                            policy_revision,
+                            feature_contract,
+                            ..
+                        } => {
+                            publication.check_event_revision(original, previous)?;
+                            if history.iter().any(|row| {
+                                matches!(&row.origin, Origin::Event { receipt: used, .. } if same_trigger(used, receipt))
+                            }) {
+                                return Err(Error::Invalid("event receipt already consumed"));
+                            }
+                            let snapshot = self
+                                .historical(publication.snapshot_seq)?
+                                .ok_or(Error::Invalid("missing event snapshot"))?;
+                            if snapshot.id() != publication.snapshot_id
+                                || snapshot.as_of != publication.key.as_of
+                                || snapshot.config_revision != publication.config_revision
+                                || snapshot.available_at > publication.decision_at
+                            {
+                                return Err(Error::Invalid("event snapshot provenance"));
+                            }
+                            let derive = match feature_contract.as_deref() {
+                                None => false,
+                                Some("macro-factor.v1") => true,
+                                Some(_) => return Err(Error::Invalid("event feature contract")),
+                            };
+                            let feature = self.event_feature(
+                                receipt,
+                                source,
+                                policy_revision,
+                                publication.decision_at,
+                                (&publication.context, publication.key.horizon),
+                                derive,
+                            )?;
+                            if derive && feature.map(FeatureEvidence::from) != publication.feature {
+                                return Err(Error::Invalid("event feature provenance"));
+                            }
+                            publication.decision_at
+                        }
+                        _ => {
+                            publication.check_revision(original, previous)?;
+                            let corrected =
+                                self.corrected_snapshot(original, publication.snapshot_seq)?;
+                            publication.check_snapshot(
+                                &corrected.snapshot,
+                                &corrected.id,
+                                corrected.decision_at,
+                            )?;
+                            original.decision_at
+                        }
+                    }
                 } else {
                     if publication.origin != Origin::Observed
                         || publication.snapshot_seq > self.applied
@@ -719,6 +1212,18 @@ impl<J: RecoveryJournal> Runtime<J> {
 }
 
 impl Publication {
+    fn check_event_revision(&self, original: &Self, previous: &Self) -> Result<(), Error> {
+        if !matches!(&self.origin, Origin::Event { previous: n, .. } if *n == previous.revision)
+            || self.snapshot_seq < previous.snapshot_seq
+            || self.decision_at < previous.published_at
+            || self.published_at < self.decision_at
+            || self.context != original.context
+        {
+            return Err(Error::Invalid("forecast event revision link"));
+        }
+        Ok(())
+    }
+
     fn check_revision(&self, original: &Self, previous: &Self) -> Result<(), Error> {
         if self.origin
             != (Origin::Retrospective {

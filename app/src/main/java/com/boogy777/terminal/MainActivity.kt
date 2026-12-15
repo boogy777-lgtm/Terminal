@@ -1,6 +1,7 @@
 package com.boogy777.terminal
 
 import android.app.Application
+import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -9,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,11 +19,20 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 class TerminalApplication : Application() {
     internal val days by lazy { DailyStore(this) }
@@ -29,32 +40,94 @@ class TerminalApplication : Application() {
 
 class MainActivity : ComponentActivity() {
     private val model: TerminalViewModel by viewModels()
+    internal val startup = StartupDraws()
 
     override fun onStart() {
         super.onStart()
-        model.resumeHistory()
+        model.session.value?.resumeHistory()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent {
-            TerminalTheme(model.appearance) { dark ->
+            val viewer by model.session.collectAsStateWithLifecycle()
+            TerminalTheme(viewer?.appearance ?: Appearance.DARK) { dark ->
                 val controller = remember { WindowCompat.getInsetsController(window, window.decorView) }
                 SideEffect {
                     controller.isAppearanceLightStatusBars = !dark
                     controller.isAppearanceLightNavigationBars = !dark
                 }
-                val market by model.market.collectAsStateWithLifecycle()
-                TerminalScreen(market, model)
+                CompositionLocalProvider(LocalStartupDraws provides startup) {
+                    val active = viewer
+                    if (active == null) {
+                        StartupPane(model)
+                    } else {
+                        val market by active.market.collectAsStateWithLifecycle()
+                        TerminalScreen(market, active)
+                    }
+                }
             }
         }
     }
 }
 
 internal class TerminalViewModel(application: Application) : AndroidViewModel(application) {
-    private val prefs = application.getSharedPreferences("viewer", Application.MODE_PRIVATE)
-    var book by mutableStateOf(decodeLists(prefs.getString("watchlists", null)))
+    private val current = MutableStateFlow<TerminalSession?>(null)
+    val session = current.asStateFlow()
+    private val shell = CompletableDeferred<Unit>()
+    private var opening: Job? = null
+    var failed by mutableStateOf(false)
+        private set
+    var destination by mutableStateOf<Destination?>(null)
+        private set
+
+    init { open() }
+
+    fun shellDrawn() { shell.complete(Unit) }
+    fun navigate(page: Destination) {
+        current.value?.let { it.navigate(page); return }
+        destination = page
+    }
+
+    fun open() {
+        if (opening?.isActive == true || current.value != null) return
+        failed = false
+        opening = viewModelScope.launch {
+            val app = getApplication<TerminalApplication>()
+            val loaded = try {
+                withTimeoutOrNull(10_000) {
+                    withContext(Dispatchers.IO) {
+                        val prefs = app.getSharedPreferences("viewer", Application.MODE_PRIVATE)
+                        prefs to decodeLists(prefs.getString("watchlists", null))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (loaded == null) {
+                failed = true
+                return@launch
+            }
+            // Read preferences in parallel with composition. Only the displayed shell
+            // can start recovery; recreation keeps the same owner and in-flight work.
+            shell.await()
+            yield() // Leave the draw callback before mutating Compose state.
+            current.value = TerminalSession(app, viewModelScope, loaded.first, loaded.second, destination)
+        }
+    }
+}
+
+internal class TerminalSession(
+    application: TerminalApplication,
+    private val viewModelScope: CoroutineScope,
+    private val prefs: SharedPreferences,
+    initialBook: ListBook,
+    destination: Destination?,
+) {
+    var book by mutableStateOf(initialBook)
         private set
     var listPage by mutableStateOf<ListPage?>(null)
     val directory = InstrumentDirectory(application.resources)
@@ -62,10 +135,14 @@ internal class TerminalViewModel(application: Application) : AndroidViewModel(ap
         val saved = book.active.items
         val ticker = prefs.getString("ticker", null)
         val selected = saved.find { it.key == ticker } ?: saved.firstOrNull() ?: instruments.first()
-        val recovery = DailyRecovery((application as TerminalApplication).days)
+        val recovery = DailyRecovery(application.days)
         marketRepository(viewModelScope, prefs.getBoolean("demo", true), selected, saved, recovery)
     }
     val market = repository.market
+    private val positioning by lazy { PositionRepository(viewModelScope, market, admission = NativeLoads) }
+    fun positions(item: Instrument, demo: Boolean) = positioning.observe(item, demo)
+    fun retryPositions() = positioning.retry()
+
     val workspace by lazy { WorkspaceModel(application, viewModelScope) }
     private var connection: Job? = null
     var owner by mutableStateOf<StateFlow<OwnerView>?>(null)
@@ -100,7 +177,7 @@ internal class TerminalViewModel(application: Application) : AndroidViewModel(ap
     )
         private set
     var page by mutableStateOf(
-        Destination.entries.find { it.name == prefs.getString("page", null) } ?: Destination.OVERVIEW
+        destination ?: Destination.entries.find { it.name == prefs.getString("page", null) } ?: Destination.OVERVIEW
     )
         private set
     var focus by mutableStateOf<CandleLink?>(null)
@@ -124,7 +201,10 @@ internal class TerminalViewModel(application: Application) : AndroidViewModel(ap
     var months by mutableIntStateOf(prefs.getInt("months", 0))
         private set
 
-    init { requestVisible() }
+    init {
+        if (destination != null) prefs.edit().putString("page", destination.name).apply()
+        requestVisible()
+    }
 
     private fun requestVisible() {
         if (market.value.watchlist.isEmpty()) return

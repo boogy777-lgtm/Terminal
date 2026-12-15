@@ -44,6 +44,173 @@ pub struct Receipt {
     sequence: u64,
 }
 
+impl Receipt {
+    pub fn namespace(&self) -> &Namespace {
+        &self.namespace
+    }
+}
+
+/// One version of an external macro observation, stamped at ingestion rather
+/// than at the provider's original release or observation date.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MacroVintage {
+    pub source: String,
+    /// Full factor identity; empty on legacy records, which cannot form features.
+    #[serde(default)]
+    pub instrument: String,
+    pub series: String,
+    #[serde(default)]
+    pub lineage: String,
+    pub observation_at: i64,
+    pub vintage: String,
+    pub value: String,
+    pub received_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MacroReceipt {
+    namespace: Namespace,
+    sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MacroReplayPoint {
+    namespace: Namespace,
+    through: u64,
+    as_of: i64,
+}
+
+impl MacroReceipt {
+    pub fn namespace(&self) -> &Namespace {
+        &self.namespace
+    }
+}
+
+pub struct MacroLog<'a> {
+    journal: &'a dyn Journal,
+    namespace: Namespace,
+    stream: String,
+}
+
+impl<'a> MacroLog<'a> {
+    pub fn new(journal: &'a dyn Journal, namespace: Namespace) -> Result<Self, Error> {
+        let (mode, name) = match &namespace {
+            Namespace::Live(name) => ("live", name),
+            Namespace::Research(name) => ("research", name),
+        };
+        if !label(name) {
+            return Err(Error::Invalid("macro namespace"));
+        }
+        Ok(Self {
+            journal,
+            stream: format!("macro.v{FORMAT}:{mode}:{name}"),
+            namespace,
+        })
+    }
+
+    pub fn record(&self, sequence: u64, vintage: &MacroVintage) -> Result<MacroReceipt, Error> {
+        validate_vintage(vintage)?;
+        let cursor = self.journal.cursor(&self.stream).map_err(storage)?;
+        if sequence == 0 || sequence > cursor.saturating_add(1) {
+            return Err(Error::Invalid("macro vintage sequence"));
+        }
+        let payload =
+            serde_json::to_vec(&(FORMAT, &self.namespace, sequence, vintage)).map_err(storage)?;
+        if payload.len() > MAX_RECORD {
+            return Err(Error::Capacity("macro vintage record bytes"));
+        }
+        self.journal
+            .append(
+                &self.stream,
+                &[Record {
+                    sequence,
+                    timestamp: vintage.received_at,
+                    revision: 1,
+                    payload,
+                }],
+            )
+            .map_err(|error| match error {
+                JournalError::Conflict(message) => Error::Conflict(message.into()),
+                other => storage(other),
+            })?;
+        Ok(MacroReceipt {
+            namespace: self.namespace.clone(),
+            sequence,
+        })
+    }
+
+    pub fn pin(&self, as_of: i64) -> Result<MacroReplayPoint, Error> {
+        if as_of <= 0 {
+            return Err(Error::Invalid("macro replay time"));
+        }
+        Ok(MacroReplayPoint {
+            namespace: self.namespace.clone(),
+            through: self.journal.cursor(&self.stream).map_err(storage)?,
+            as_of,
+        })
+    }
+
+    pub fn replay(
+        &self,
+        point: &MacroReplayPoint,
+        receipt: &MacroReceipt,
+    ) -> Result<Option<MacroVintage>, Error> {
+        if point.namespace != self.namespace || receipt.namespace != self.namespace {
+            return Err(Error::Invalid("macro replay namespace mismatch"));
+        }
+        let sequence = receipt.sequence;
+        if sequence == 0
+            || point.as_of <= 0
+            || point.through > self.journal.cursor(&self.stream).map_err(storage)?
+        {
+            return Err(Error::Invalid("macro replay position"));
+        }
+        if sequence > point.through {
+            return Ok(None);
+        }
+        let records = self
+            .journal
+            .read(&self.stream, sequence - 1, 1)
+            .map_err(storage)?;
+        let [record] = records.as_slice() else {
+            return Err(Error::Invalid("missing macro record"));
+        };
+        if record.sequence != sequence || record.payload.len() > MAX_RECORD {
+            return Err(Error::Invalid("invalid macro journal record"));
+        }
+        let (format, namespace, stored_seq, vintage): (u32, Namespace, u64, MacroVintage) =
+            serde_json::from_slice(&record.payload)
+                .map_err(|_| Error::Invalid("corrupt macro payload"))?;
+        if format != FORMAT
+            || namespace != self.namespace
+            || stored_seq != sequence
+            || record.timestamp != vintage.received_at
+            || record.revision != 1
+        {
+            return Err(Error::Invalid("macro record envelope mismatch"));
+        }
+        validate_vintage(&vintage)?;
+        Ok((vintage.received_at <= point.as_of).then_some(vintage))
+    }
+}
+
+fn validate_vintage(vintage: &MacroVintage) -> Result<(), Error> {
+    if ![&vintage.source, &vintage.series, &vintage.vintage]
+        .into_iter()
+        .all(|value| label(value))
+        || vintage.value.trim().is_empty()
+        || vintage.value.len() > MAX_TEXT
+        || vintage.observation_at <= 0
+        || vintage.received_at < vintage.observation_at
+    {
+        return Err(Error::Invalid("macro vintage metadata"));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReplayPoint {

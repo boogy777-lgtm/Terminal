@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import uniffi.terminal_ffi.PointV2
-import uniffi.terminal_ffi.BriefV1
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.time.LocalDate
@@ -102,7 +101,7 @@ internal fun PreviousQuoteCaption(quote: Quote) {
         }
     }
     val age = if (minutes < 60) "$minutes мин" else "${minutes / 60} ч ${minutes % 60} мин"
-    Caption("Свечи по $cursor · сохранено $age назад")
+    Caption("Свечи по $cursor · сохранено $age назад", Modifier.startupDraw(StartupStep.CACHED))
 }
 
 // The cursor's identity also scopes the viewport. Taking over a linked cursor
@@ -113,7 +112,7 @@ private class ChartCursor(initial: Int = -1) {
 
 @Composable
 internal fun ChartPanel(
-    model: TerminalViewModel, market: Market, chartHeight: Dp,
+    model: TerminalSession, market: Market, chartHeight: Dp,
     search: () -> Unit, back: () -> Unit, scenarios: () -> Unit,
 ) {
     val colors = ink
@@ -148,6 +147,15 @@ internal fun ChartPanel(
     InstrumentStrip(market, frame, search, back, selected)
     if (!model.matrix) {
         FramePicker(frame, model::openChart)
+        if (frame != "d1" && window.isEmpty()) {
+            market.study("d1")?.takeIf { it.previous }?.let { daily ->
+                ChartCard {
+                    Caption("Прошлый снимок · 1Д · ${market.selected.quotePrice(daily.points.last().bar.close)}",
+                        color = colors.warning)
+                    PreviousQuoteCaption(daily)
+                }
+            }
+        }
         ChartCard {
             QuoteNotice(quote)
             if (link != null && linkedIndex != null && linkedIndex < 0 && selected == null &&
@@ -169,7 +177,7 @@ internal fun ChartPanel(
                     OutlinedButton(onClick = model::refresh) { Text("Повторить загрузку") }
                 }
             } else key(cursor) {
-                ChartContent(model, window, frame, height, quote.usableBrief, cursor.index, ::inspect, ::reset, expanded) {
+                ChartContent(model, window, frame, height, quote, cursor.index, ::inspect, ::reset, expanded) {
                     expanded = !expanded
                 }
             }
@@ -180,11 +188,12 @@ internal fun ChartPanel(
 
 @Composable
 private fun ChartContent(
-    model: TerminalViewModel, points: List<PointV2>, frame: String, height: Dp, brief: BriefV1?,
+    model: TerminalSession, points: List<PointV2>, frame: String, height: Dp, quote: Quote,
     index: Int, inspect: (Int) -> Unit, reset: () -> Unit, expanded: Boolean, onExpand: () -> Unit,
 ) {
     val colors = ink
     val inspected = index in points.indices
+    val brief = quote.usableBrief
     val point = points.getOrNull(index) ?: points.last()
     var settings by rememberSaveable { mutableStateOf(false) }
     val enabled = model.enabled
@@ -214,7 +223,8 @@ private fun ChartContent(
         )
     }
     PriceChart(points, frame, enabled, index, if (inspected) null else brief, onInspect = inspect,
-        modifier = Modifier.fillMaxWidth().height(height), onReset = reset)
+        modifier = Modifier.fillMaxWidth().height(height)
+            .then(if (quote.previous) Modifier else Modifier.startupDraw(StartupStep.CHART)), onReset = reset)
 }
 
 // Balance short, bounded rows using the actual pane

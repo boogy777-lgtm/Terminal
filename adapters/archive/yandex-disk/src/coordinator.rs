@@ -2,7 +2,7 @@ use crate::codec::{self, sql_write, SealedSegment};
 use crate::wire::{self, Manifest, Page, PageRef};
 use rusqlite::{blob::ZeroBlob, params, Connection, OptionalExtension};
 use sha2::{Digest as _, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
@@ -17,6 +17,7 @@ pub use retention::LocalHistory;
 
 const DISCOVERY_PAGE: u32 = 16;
 const MAX_PENDING: u64 = 240 * 1024 * 1024;
+const PAGE_CACHE_ENTRIES: usize = 4;
 const JOURNAL_ID: i32 = 0x5441_4a31; // TAJ1
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -200,9 +201,10 @@ impl ArchiveWorker {
         if total > MAX_PENDING {
             return Err(Error::Limit);
         }
-        let latest = self.discover(store, None, false, budget)?;
+        let mut cache = PageCache::default();
+        let latest = self.discover(store, None, false, &mut cache, budget)?;
         let (generation, mut pages) = if let Some((latest, _)) = latest {
-            check_revisions(store, &latest, &checked, budget)?;
+            check_revisions(store, &latest, &checked, &mut cache, budget)?;
             (
                 latest.generation.checked_add(1).ok_or(Error::Limit)?,
                 latest.pages,
@@ -362,11 +364,13 @@ impl ArchiveWorker {
     ) -> Result<Option<Published>> {
         window.validate()?;
         sink.check_archive(&self.id)?;
-        let Some((manifest, bytes)) = self.discover(store, Some((series, window)), true, budget)?
+        let mut cache = PageCache::default();
+        let Some((manifest, bytes)) =
+            self.discover(store, Some((series, window)), true, &mut cache, budget)?
         else {
             return Ok(None);
         };
-        let entries = select(store, &manifest, series, window, budget)?;
+        let entries = select(store, &manifest, series, window, &mut cache, budget)?;
         if entries.is_empty() {
             return Err(Error::Missing);
         }
@@ -416,13 +420,26 @@ impl ArchiveWorker {
         meta: &SegmentMeta,
         budget: Budget<'_>,
     ) -> Result<Vec<HistoryRow>> {
-        let Some((manifest, catalog)) =
-            self.discover(store, Some((&meta.series, meta.range)), false, budget)?
+        let mut cache = PageCache::default();
+        let Some((manifest, catalog)) = self.discover(
+            store,
+            Some((&meta.series, meta.range)),
+            false,
+            &mut cache,
+            budget,
+        )?
         else {
             return Err(Error::Missing);
         };
-        if !select(store, &manifest, &meta.series, meta.range, budget)?
-            .contains(&(object, meta.clone()))
+        if !select(
+            store,
+            &manifest,
+            &meta.series,
+            meta.range,
+            &mut cache,
+            budget,
+        )?
+        .contains(&(object, meta.clone()))
         {
             return Err(Error::Missing);
         }
@@ -437,8 +454,14 @@ impl ArchiveWorker {
         let rows = codec::decode(file.path(), meta, budget)?;
         // Reobserve the exact catalogue and its required object sizes after the read-back.
         // A changed generation or a removal observed before the proof returns invalidates it.
-        let Some((_, current)) =
-            self.discover(store, Some((&meta.series, meta.range)), false, budget)?
+        // A fresh cache is essential: this is an independent remote reobservation.
+        let Some((_, current)) = self.discover(
+            store,
+            Some((&meta.series, meta.range)),
+            false,
+            &mut PageCache::default(),
+            budget,
+        )?
         else {
             return Err(Error::Missing);
         };
@@ -454,6 +477,7 @@ impl ArchiveWorker {
         store: &mut impl ArchiveStore,
         requested: Option<(&SeriesIdentity, Window)>,
         allow_fallback: bool,
+        cache: &mut PageCache,
         budget: Budget<'_>,
     ) -> Result<Option<(Manifest, Vec<u8>)>> {
         self.check_store(store)?;
@@ -501,7 +525,7 @@ impl ArchiveWorker {
                 let manifest: Manifest = wire::decode(&bytes)?;
                 manifest.check(&self.id, generation)?;
                 if let Some((series, window)) = requested {
-                    for (object, _) in select(store, &manifest, series, window, budget)? {
+                    for (object, _) in select(store, &manifest, series, window, cache, budget)? {
                         if store.size(ObjectKey::Segment(object.hash), budget)?
                             != object.encoded_bytes
                         {
@@ -560,22 +584,40 @@ fn check_pending_generation(
     Ok(())
 }
 
+// Per-operation cache of verified canonical bytes; never retain remote availability across calls.
+// Four individually limited documents bound stored payload to 4 * MAX_DOCUMENT_BYTES.
+#[derive(Default)]
+struct PageCache(VecDeque<(Digest, Vec<u8>)>);
+
 fn fetch_page(
     store: &mut impl ArchiveStore,
     reference: &PageRef,
+    cache: &mut PageCache,
     budget: Budget<'_>,
 ) -> Result<Page> {
     let object = reference.object.object(MAX_DOCUMENT_BYTES)?;
-    let mut bytes = Vec::new();
-    read_verified(
-        store,
-        ObjectKey::Index(object.hash),
-        object,
-        &mut bytes,
-        budget,
-    )?;
-    let page = wire::decode(&bytes)?;
-    if PageRef::new(&page, &bytes)? != *reference {
+    budget.check()?;
+    let bytes = if let Some(position) = cache.0.iter().position(|(hash, _)| *hash == object.hash) {
+        let item = cache.0.remove(position).ok_or(Error::Integrity)?;
+        cache.0.push_back(item);
+        &cache.0.back().ok_or(Error::Integrity)?.1
+    } else {
+        let mut bytes = Vec::new();
+        read_verified(
+            store,
+            ObjectKey::Index(object.hash),
+            object,
+            &mut bytes,
+            budget,
+        )?;
+        if cache.0.len() == PAGE_CACHE_ENTRIES {
+            cache.0.pop_front();
+        }
+        cache.0.push_back((object.hash, bytes));
+        &cache.0.back().ok_or(Error::Integrity)?.1
+    };
+    let page = wire::decode(bytes)?;
+    if PageRef::new(&page, bytes)? != *reference {
         return Err(Error::Integrity);
     }
     Ok(page)
@@ -586,6 +628,7 @@ fn select(
     manifest: &Manifest,
     series: &SeriesIdentity,
     window: Window,
+    cache: &mut PageCache,
     budget: Budget<'_>,
 ) -> Result<Vec<(ObjectRef, SegmentMeta)>> {
     let mut selected = Vec::new();
@@ -594,7 +637,7 @@ fn select(
         if !Window::try_from(reference.range)?.overlaps(window) {
             continue;
         }
-        for (object, meta) in fetch_page(store, reference, budget)?.checked()? {
+        for (object, meta) in fetch_page(store, reference, cache, budget)?.checked()? {
             if &meta.series == series && meta.range.overlaps(window) {
                 if selected.len() >= MAX_BATCH_SEGMENTS {
                     return Err(Error::Limit);
@@ -645,11 +688,12 @@ fn check_revisions(
     store: &mut impl ArchiveStore,
     latest: &Manifest,
     incoming: &[(ObjectRef, SegmentMeta)],
+    cache: &mut PageCache,
     budget: Budget<'_>,
 ) -> Result<()> {
     let mut predecessors = HashSet::new();
     for page in &latest.pages {
-        for (old_object, old) in fetch_page(store, page, budget)?.checked()? {
+        for (old_object, old) in fetch_page(store, page, cache, budget)?.checked()? {
             for (object, new) in incoming {
                 if object.hash == old_object.hash
                     || overlaps_original(&old, new)

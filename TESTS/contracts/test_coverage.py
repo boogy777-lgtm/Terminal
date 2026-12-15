@@ -107,6 +107,40 @@ class CoverageTest(unittest.TestCase):
             repeated = phrases(clause) & index
             self.assertFalse(repeated, f"{MATRIX.name}: {key} — укажите остаток вместо цитаты")
 
+    def test_closure_packages_cover_canonical_ids_in_dependency_order(self):
+        closure = DOCS / "CLOSURE.md"
+        text = closure.read_text(encoding="utf-8-sig")
+        external = re.findall(r"^\|[ \t]*(X\d+)[ \t]*\|", text, re.MULTILINE)
+        self.assertEqual(len(external), len(set(external)), closure.name)
+        rows = re.findall(r"^\|[ \t]*C\d{2}.*$", text, re.MULTILINE)
+        self.assertTrue(rows, f"{closure.name}: нет пакетов")
+        seen = set()
+        requirements, scenarios = [], []
+
+        def ids(field):
+            self.assertTrue(field, f"{closure.name}: пустой список вместо —")
+            return [] if field == "—" else field.split()
+
+        for line in rows:
+            with self.subTest(file=closure.name, row=line):
+                self.assertTrue(line.endswith("|"), line)
+                fields = [field.strip() for field in line[1:-1].split("|")]
+                self.assertEqual(len(fields), 6, line)
+                package, prerequisites, conditions, reqs, ats, result = fields
+                self.assertRegex(package, r"^C\d{2}$")
+                self.assertNotIn(package, seen)
+                self.assertTrue(set(ids(prerequisites)) <= seen, line)
+                self.assertTrue(set(ids(conditions)) <= set(external), line)
+                reqs, ats = ids(reqs), ids(ats)
+                self.assertTrue(reqs or ats, line)
+                self.assertTrue(result and result != "—", line)
+                requirements.extend(reqs)
+                scenarios.extend(ats)
+                seen.add(package)
+
+        self.assertCountEqual(requirements, [key for key, _ in self.requirements], closure.name)
+        self.assertCountEqual(scenarios, [key for key, _ in self.scenarios], closure.name)
+
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result

@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
 terminal-application = { path = "../terminal-application" }
 terminal-domain = { path = "../terminal-domain" }
+terminal-graph = { path = "../terminal-graph" }
 yata = { version = "=0.7.0", default-features = false, features = ["period_type_u32"] }

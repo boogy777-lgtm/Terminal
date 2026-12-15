@@ -30,7 +30,7 @@ import uniffi.terminal_ffi.SnapshotQualityV1
 internal val ownerIcon = glyph("Server", "M3 3H21V11H3ZM3 13H21V21H3ZM6 6V8H9V6ZM6 16V18H9V16Z")
 
 @Composable
-internal fun OwnerDialog(model: TerminalViewModel, close: () -> Unit) {
+internal fun OwnerDialog(model: TerminalSession, close: () -> Unit) {
     val feed = model.owner
     var port by rememberSaveable { mutableStateOf("7087") }
     // The draft must never enter a saved-state Bundle.

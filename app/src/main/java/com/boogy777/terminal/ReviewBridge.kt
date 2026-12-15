@@ -35,7 +35,9 @@ internal object ReviewBridge {
             try {
                 currentCoroutineContext().ensureActive()
                 val generation = nextGeneration.incrementAndGet().toULong()
-                val job = subscription.submit(generation, source, bars, periods)
+                val ticket = currentCoroutineContext()[LoadTicketContext]?.ticket
+                val job = if (ticket == null) subscription.submit(generation, source, bars, periods)
+                    else subscription.submitAdmitted(generation, source, bars, periods, ticket)
                 submitted = job
                 check(job.generation == generation)
                 while (true) {

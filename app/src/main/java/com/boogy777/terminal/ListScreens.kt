@@ -27,7 +27,7 @@ internal sealed class ListPage(val title: String, val parent: ListPage?) {
 
 @Composable
 internal fun ListScreens(
-    page: ListPage, model: TerminalViewModel, demo: Boolean, back: () -> Unit,
+    page: ListPage, model: TerminalSession, demo: Boolean, back: () -> Unit,
 ) {
     val book = model.book
     var deletion by remember { mutableStateOf<SavedList?>(null) }
@@ -106,7 +106,7 @@ internal fun ListScreens(
 }
 
 @Composable
-internal fun EmptyListPage(model: TerminalViewModel) {
+internal fun EmptyListPage(model: TerminalSession) {
     Column(gutters.fillMaxSize(), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally) {
         Heading(model.book.active.name)

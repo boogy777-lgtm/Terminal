@@ -1,14 +1,23 @@
 use crate::*;
 
-// Stable diagnostic fingerprint, not a signature or a trust mechanism.
-// Length-prefixed text, explicitly tagged values and little-endian integers
-// keep the contract independent of std hashers and target pointer width.
-struct Fingerprint(u64);
+// The fingerprint is diagnostic, not a trust mechanism. The full canonical
+// bytes are retained separately for exact in-process checkpoint compatibility.
+// Length-prefixed text, tagged values and little-endian integers make both
+// independent of std hashers and target pointer width.
+struct Fingerprint {
+    hash: u64,
+    length: Option<usize>,
+    identity: Option<Vec<u8>>,
+}
 
 impl Fingerprint {
     fn bytes(&mut self, bytes: &[u8]) {
+        self.length = self.length.and_then(|n| n.checked_add(bytes.len()));
+        if let Some(identity) = &mut self.identity {
+            identity.extend_from_slice(bytes);
+        }
         for &byte in bytes {
-            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+            self.hash = (self.hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
         }
     }
 
@@ -90,9 +99,14 @@ impl Fingerprint {
 pub(crate) fn fingerprint<'a>(
     spec: &GraphSpec<'_>,
     definitions: impl Iterator<Item = (&'a ModuleManifest, &'a NodeContract)>,
-) -> u64 {
-    let mut hash = Fingerprint(0xcbf29ce484222325);
-    hash.text("terminal-graph/v1");
+    identity: Option<Vec<u8>>,
+) -> (u64, Option<usize>, Option<Vec<u8>>) {
+    let mut hash = Fingerprint {
+        hash: 0xcbf29ce484222325,
+        length: Some(0),
+        identity,
+    };
+    hash.text("terminal-graph/v2");
     hash.int(spec.triggers.len() as u64);
     for trigger in spec.triggers {
         hash.text(trigger.id);
@@ -113,6 +127,15 @@ pub(crate) fn fingerprint<'a>(
     }
     hash.int(spec.nodes.len() as u64);
     for (node, (manifest, contract)) in spec.nodes.iter().zip(definitions) {
+        let NodeContract {
+            inputs,
+            outputs,
+            timing,
+            warmup_events,
+            storage_bytes,
+            scratch_words,
+            max_events,
+        } = contract;
         hash.text(node.id);
         hash.text(manifest.module.id);
         hash.int(manifest.module.version.into());
@@ -124,16 +147,18 @@ pub(crate) fn fingerprint<'a>(
             hash.text(capability);
         }
         hash.text(node.trigger.unwrap_or_default());
-        match contract.timing {
+        match *timing {
             Timing::Instant => hash.int(0),
             Timing::Delay { initial } => {
                 hash.int(1);
                 hash.value(initial);
             }
         }
-        hash.int(contract.warmup_events as u64);
-        hash.int(contract.max_events as u64);
-        for ports in [&contract.inputs, &contract.outputs] {
+        hash.int(*warmup_events as u64);
+        hash.int(*storage_bytes as u64);
+        hash.int(*scratch_words as u64);
+        hash.int(*max_events as u64);
+        for ports in [inputs, outputs] {
             hash.int(ports.len() as u64);
             for port in ports {
                 hash.text(port.name);
@@ -172,5 +197,5 @@ pub(crate) fn fingerprint<'a>(
     for &source in spec.outputs {
         hash.source(source);
     }
-    hash.0
+    (hash.hash, hash.length, hash.identity)
 }

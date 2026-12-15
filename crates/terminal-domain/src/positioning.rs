@@ -3,6 +3,15 @@
 use crate::identity::{IdentityError, Label, TradingDate};
 use std::fmt;
 
+/// Earliest defensible observation in UTC seconds. A late retrieval can never
+/// backdate a historical row to the end of the provider's delay.
+pub fn availability(published_at: i64, received_at: i64, delay_seconds: i64) -> Option<i64> {
+    if delay_seconds < 0 {
+        return None;
+    }
+    Some(published_at.checked_add(delay_seconds)?.max(received_at))
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Family(Label);
 

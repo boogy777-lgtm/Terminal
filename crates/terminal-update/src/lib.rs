@@ -5,6 +5,7 @@ mod install;
 mod manifest;
 mod policy;
 mod staging;
+pub mod weights;
 
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};

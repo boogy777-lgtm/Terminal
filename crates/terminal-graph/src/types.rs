@@ -208,6 +208,106 @@ pub struct StepContext {
     pub mode: Mode,
 }
 
+/// Identity of a graph evaluation within one caller-owned input stream.
+///
+/// The owner must use a stable generation and monotonically increasing,
+/// nonzero sequence for that stream. Different streams require an external
+/// namespace. A failed attempt can be retried with the same identity; the
+/// identity alone does not assert that the attempt committed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct EvaluationId {
+    pub generation: u64,
+    pub sequence: u64,
+}
+
+impl StepContext {
+    pub fn evaluation_id(self) -> EvaluationId {
+        EvaluationId {
+            generation: self.generation,
+            sequence: self.sequence,
+        }
+    }
+}
+
+/// Controlled seed shared by every invocation in one plan run.
+/// Version 1 identifies the seed contract, not a particular random algorithm.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RunSeed {
+    pub version: u32,
+    pub value: u64,
+}
+
+impl Default for RunSeed {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            value: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SeedError {
+    UnsupportedVersion(u32),
+    AlreadyStarted,
+}
+
+impl fmt::Display for SeedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "graph seed rejected: {self:?}")
+    }
+}
+
+impl Error for SeedError {}
+
+/// Numeric plugin diagnostics; interpretation belongs to the module.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CheckpointFault {
+    Unsupported,
+    Invalid { code: u32 },
+}
+
+impl fmt::Display for CheckpointFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "checkpoint fault: {self:?}")
+    }
+}
+
+impl Error for CheckpointFault {}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CheckpointError {
+    Unsupported {
+        node: NodeId,
+    },
+    Kernel {
+        node: NodeId,
+        fault: CheckpointFault,
+    },
+    Incompatible,
+    Budget {
+        required: usize,
+        limit: usize,
+    },
+    SizeOverflow,
+    Allocation,
+}
+
+impl fmt::Display for CheckpointError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "graph checkpoint rejected: {self:?}")
+    }
+}
+
+impl Error for CheckpointError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Kernel { fault, .. } => Some(fault),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Event {
     pub node: NodeId,
@@ -234,8 +334,38 @@ impl fmt::Display for KernelFault {
 
 impl Error for KernelFault {}
 
+/// Failures observed while staging a trusted kernel. An unwind is reported
+/// before its original panic payload is resumed to the caller.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NodeFault {
+    Kernel(KernelFault),
+    Unwind,
+}
+
+/// Dependency status is structural: a dependent can still hold its last
+/// committed output, and this status does not mean it ran in the failed step.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NodeDiagnostic {
+    Healthy,
+    Failed {
+        context: StepContext,
+        fault: NodeFault,
+    },
+    Dependent {
+        node: NodeId,
+        context: StepContext,
+        fault: NodeFault,
+    },
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StepError {
+    /// Positional evaluation is unavailable for an explicitly bound plan.
+    BoundInputsRequired,
+    /// A handle is foreign, stale, duplicated, or not at this trigger's slot.
+    InvalidSeriesHandle {
+        index: usize,
+    },
     WrongGeneration {
         expected: u64,
         actual: u64,

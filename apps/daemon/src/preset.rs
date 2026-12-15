@@ -1,18 +1,15 @@
-use crate::Failure;
-use clap::Args;
-use serde::{
-    de::{value::MapAccessDeserializer, MapAccess, Visitor},
-    Deserialize, Deserializer, Serialize,
+use crate::{
+    input::{read_limited, Object},
+    Failure,
 };
+use clap::Args;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{btree_map::Entry, BTreeMap},
-    fmt,
-    fs::File,
-    io::{Read, Write},
-    marker::PhantomData,
+    io::Write,
     path::{Path, PathBuf},
 };
-use terminal_config::{resolve_documents, ResolvedInstance};
+use terminal_config::{resolve_documents, PackageCatalog, ResolvedInstance};
 use terminal_domain::{
     multiscale::{TimedBar, MAX_INPUT_BARS},
     Bar,
@@ -28,6 +25,10 @@ pub(crate) struct Options {
     /// A tit/v1 configuration document; repeat to share templates and lock pins.
     #[arg(long, required = true)]
     config: Vec<PathBuf>,
+    /// Declarative template package; repeat in dependency order, before its users.
+    /// With packages, --config documents must contain instances only.
+    #[arg(long)]
+    package: Vec<PathBuf>,
     /// Exact ID of the instance to inspect or replay.
     #[arg(long)]
     instance: String,
@@ -40,30 +41,39 @@ pub(crate) struct Options {
 }
 
 pub(crate) fn resolve_instance(paths: &[PathBuf], id: &str) -> Result<ResolvedInstance, Failure> {
-    if paths.len() > MAX_CONFIG_DOCUMENTS {
-        return Err(
-            format!("expected at most {MAX_CONFIG_DOCUMENTS} configuration documents").into(),
-        );
-    }
     let mut remaining = CONFIG_BYTES;
-    let mut documents = Vec::with_capacity(paths.len());
-    for path in paths {
-        let bytes = read_limited(
-            path,
-            remaining,
-            "configuration documents exceed 1 MiB in total",
-        )?;
-        remaining -= bytes.len();
-        documents.push(String::from_utf8(bytes).map_err(|error| {
-            format!("invalid configuration UTF-8 at {}: {error}", path.display())
-        })?);
-    }
+    let documents = read_documents(paths, &mut remaining)?;
     let resolved = if paths.is_empty() {
         resolve_documents([include_str!("../../../instances/default.json")])
     } else {
         resolve_documents(documents.iter().map(String::as_str))
     }
     .map_err(|error| error.to_string())?;
+    select_instance(resolved, id)
+}
+
+fn read_documents(paths: &[PathBuf], remaining: &mut usize) -> Result<Vec<String>, Failure> {
+    if paths.len() > MAX_CONFIG_DOCUMENTS {
+        return Err(
+            format!("expected at most {MAX_CONFIG_DOCUMENTS} configuration documents").into(),
+        );
+    }
+    let mut documents = Vec::with_capacity(paths.len());
+    for path in paths {
+        let bytes = read_limited(
+            path,
+            *remaining,
+            "configuration documents exceed 1 MiB in total",
+        )?;
+        *remaining -= bytes.len();
+        documents.push(String::from_utf8(bytes).map_err(|error| {
+            format!("invalid configuration UTF-8 at {}: {error}", path.display())
+        })?);
+    }
+    Ok(documents)
+}
+
+fn select_instance(resolved: Vec<ResolvedInstance>, id: &str) -> Result<ResolvedInstance, Failure> {
     resolved
         .into_iter()
         .find(|instance| instance.id == id)
@@ -71,7 +81,24 @@ pub(crate) fn resolve_instance(paths: &[PathBuf], id: &str) -> Result<ResolvedIn
 }
 
 pub(crate) fn run(options: Options) -> Result<(), Failure> {
-    let config = resolve_instance(&options.config, &options.instance)?;
+    let (config, _catalog) = if options.package.is_empty() {
+        (resolve_instance(&options.config, &options.instance)?, None)
+    } else {
+        if options.config.len() + options.package.len() > MAX_CONFIG_DOCUMENTS {
+            return Err(
+                format!("expected at most {MAX_CONFIG_DOCUMENTS} configuration documents").into(),
+            );
+        }
+        let mut remaining = CONFIG_BYTES;
+        let packages = read_documents(&options.package, &mut remaining)?;
+        let documents = read_documents(&options.config, &mut remaining)?;
+        let mut catalog = PackageCatalog::new();
+        for (index, package) in packages.iter().enumerate() {
+            catalog.install(&format!("package.{index}"), package)?;
+        }
+        let resolved = catalog.resolve(documents.iter().map(String::as_str))?;
+        (select_instance(resolved, &options.instance)?, Some(catalog))
+    };
     let Some(history) = options.history else {
         return print::<()>(&config, None);
     };
@@ -94,41 +121,6 @@ fn print<T: Serialize>(config: &ResolvedInstance, matrix: Option<&T>) -> Result<
     stdout.write_all(b"\n")?;
     stdout.flush()?;
     Ok(())
-}
-
-fn read_limited(path: &Path, limit: usize, overflow: &str) -> Result<Vec<u8>, Failure> {
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    if bytes.len() > limit {
-        return Err(format!("{}: {overflow}", path.display()).into());
-    }
-    Ok(bytes)
-}
-
-// Derived struct visitors also accept positional sequences. Require a JSON object at each
-// record boundary while retaining Serde's duplicate/unknown field checks.
-struct Object<T>(T);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct ObjectVisitor<T>(PhantomData<T>);
-
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
-            type Value = Object<T>;
-
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a JSON object")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
-            }
-        }
-
-        deserializer.deserialize_map(ObjectVisitor(PhantomData))
-    }
 }
 
 #[derive(Deserialize)]

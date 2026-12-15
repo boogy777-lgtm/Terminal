@@ -7,7 +7,7 @@ use std::fmt;
 use terminal_analytics::macro_context::SeriesKey;
 
 use crate::evaluation::{Fold, Plan, Report, WalkForward};
-use crate::hypotheses::{Definition, MacroRule};
+use crate::hypotheses::{Definition, MacroRule, PositioningRule};
 use crate::{Dataset, Error, Scope};
 
 /// Unique within one owner; IDs are never reassigned by that owner.
@@ -265,8 +265,13 @@ fn identifier_bytes(data: &Dataset) -> Option<usize> {
         regime,
         definition,
     } = scope;
-    let factor = match definition {
-        Definition::EmaTest(_) => None,
+    let bytes = [revision, timeframe, calendar_revision, regime]
+        .map(String::capacity)
+        .into_iter()
+        .chain(series_key_bytes(target))
+        .try_fold(0, usize::checked_add)?;
+    match definition {
+        Definition::EmaTest(_) => Some(bytes),
         Definition::MacroLeadLag(MacroRule {
             factor,
             factor_change: _,
@@ -276,14 +281,20 @@ fn identifier_bytes(data: &Dataset) -> Option<usize> {
             target_span: _,
             threshold: _,
             inverse: _,
-        }) => Some(series_key_bytes(factor)),
-    };
-    [revision, timeframe, calendar_revision, regime]
-        .map(String::capacity)
-        .into_iter()
-        .chain(series_key_bytes(target))
-        .chain(factor.into_iter().flatten())
-        .try_fold(0, usize::checked_add)
+        }) => series_key_bytes(factor)
+            .into_iter()
+            .try_fold(bytes, usize::checked_add),
+        Definition::Positioning(PositioningRule {
+            family,
+            cohort: _,
+            lookback_seconds: _,
+            max_age_seconds: _,
+            target_span: _,
+            target_change: _,
+            threshold: _,
+            inverse: _,
+        }) => bytes.checked_add(family.as_str().len()),
+    }
 }
 
 fn series_key_bytes(key: &SeriesKey) -> [usize; 3] {

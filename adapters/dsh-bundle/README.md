@@ -1,7 +1,7 @@
 # Terminal Analyst — DeepSeek Harness
 
 The launcher runs `dsh --profile trading` with an isolated DSH home.
-This standalone stdio SDK profile registers only `market_snapshot`. It does
+By default this standalone stdio SDK profile registers only `market_snapshot`. It does
 not extend `sdk`, `sdk-minimal`, or `web`: none of their shell, code execution,
 file, network, MCP, plugin management, or other model tools are inherited.
 There is no order or configuration mutation route. Treat the local SDK caller
@@ -57,16 +57,57 @@ npm --prefix adapters/dsh-host run test:dsh
 `test:dsh` starts the pinned upstream DSH process and uses a scripted local
 model and loopback snapshot server. It checks the advertised roster, rejects
 extra tool arguments, asserts the exact snapshot in the model's tool-result
-history, and tests fabricated order/config calls. It does not contact a model
-provider or require genuine credentials.
+history, and tests fabricated order/config calls. Two sessions must reach the
+model concurrently without sharing conversation history; a third turn exercises
+an explicit model failure. `npm test` also unloads the real Cordis plugin while
+a snapshot request is in flight, checking cancellation and unregistration. The
+model and loopback service are test doubles at the transport boundary; no model
+provider or genuine credentials are required.
 
 To run the same exercise through the real Rust API, set
 `TERMINAL_DSH_USE_DAEMON=1` and point the Terminal environment at a **static**
 demo daemon (do not use `--demo-tick-ms`). Then run `test:dsh`. The test compares
 the tool result to the Rust snapshot and checks that Rust still serves it after
-DSH exits. This does not cover continuous analysis progression, embedded
-lifecycle, GUI/export parity, or diff/resync (AT-24/29). The optional DSH Web
-sidebar is not in this slice.
+DSH exits. For a synthetic streaming owner, set
+`TERMINAL_DSH_USE_DAEMON=stream` and start it with `--demo-tick-ms 50`; the test
+checks sequence progression after DSH exits and compares configuration revision
+and series through concurrent sessions and model failure. These tests do not
+cover embedded lifecycle, GUI/export parity, or diff/resync (AT-24/29). The
+optional DSH Web sidebar is not in this slice.
+
+## Optional remote dashboard handoff
+
+The default remains snapshot-only. To opt in, configure all of
+`TERMINAL_UI_RUNTIME`, `TERMINAL_UI_CLIENT`, and `TERMINAL_UI_OPEN_TOKEN`
+privately in the launch environment, in addition to the trusted
+`TERMINAL_ENDPOINT` and the read token. Runtime and client are public IDs
+matching `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`. The open token must be distinct
+from the read token and contain 32–128 printable non-space ASCII characters.
+The endpoint must be a literal `http://127.0.0.1:PORT` origin. Invalid or
+incomplete configuration does not register the tool. Restart DSH after
+changing configuration. The launcher explicitly removes
+`TERMINAL_UI_CLIENTS` and `TERMINAL_UI_CLIENT_TOKEN` from the DSH process;
+keep these registration credentials with their actual owner.
+
+The only additional model tool is `ui_open(view, request_id)`. Its view is
+`summary`, `indicators`, or `source`, and its ID uses the same public-ID
+grammar. Reuse an ID only for a retry of the same view. The host chooses the
+runtime and client; workspace is always `remote.snapshot`. The transport is
+`POST /v1/ui/open` with the separate open bearer and a bounded JSON body; it
+does not follow redirects. `DISPATCHED` means handoff, **not** that a client
+painted the view. `NO_CLIENT`, `CONFLICT`, and `FULL` are explicit outcomes.
+The tool cannot select another runtime, workspace, or client. A browser-local
+DSH layout is not a native workspace contract.
+
+For a real daemon UI smoke, start a UI-capable Rust daemon and, for the
+`DISPATCHED` case, register the selected remote GPUI client. Set the normal
+endpoint/read/open/runtime/client environment and set
+`TERMINAL_DSH_UI_USE_DAEMON=1` plus
+`TERMINAL_DSH_UI_EXPECT_STATUS=DISPATCHED` (or `NO_CLIENT` when the selected
+client is absent). Run `npm --prefix adapters/dsh-host run test:dsh`. The
+scripted local model calls the real pinned DSH tool, then repeats the same
+request ID against the daemon; the operator should separately verify actual
+client rendering. This helper does not register a client or prove a paint.
 
 ## Upstream compatibility
 

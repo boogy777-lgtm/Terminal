@@ -129,6 +129,12 @@ struct Remote {
     statuses: Vec<Error>,
     gets: Vec<ObjectKey>,
     after_get: Option<(ObjectKey, GetHook)>,
+    fail_after_partial_segment: bool,
+    segment_starts: Vec<Vec<u8>>,
+    max_read_buffer: usize,
+    fail_after_partial_get: bool,
+    segment_get_starts: Vec<Vec<u8>>,
+    max_write_buffer: usize,
 }
 
 impl Remote {
@@ -146,6 +152,12 @@ impl Remote {
             statuses: vec![],
             gets: vec![],
             after_get: None,
+            fail_after_partial_segment: false,
+            segment_starts: vec![],
+            max_read_buffer: 0,
+            fail_after_partial_get: false,
+            segment_get_starts: vec![],
+            max_write_buffer: 0,
         }
     }
 }
@@ -172,7 +184,31 @@ impl ArchiveStore for Remote {
             return Ok(Put::AlreadyExists);
         }
         let mut bytes = vec![];
-        input.read_to_end(&mut bytes).unwrap();
+        if matches!(key, ObjectKey::Segment(_)) {
+            let mut chunk = [0; BUFFER_BYTES];
+            loop {
+                let cap = if self.fail_after_partial_segment {
+                    1024
+                } else {
+                    chunk.len()
+                };
+                self.max_read_buffer = self.max_read_buffer.max(cap);
+                let count = input.read(&mut chunk[..cap]).unwrap();
+                if count == 0 {
+                    break;
+                }
+                if bytes.is_empty() {
+                    self.segment_starts.push(chunk[..count.min(16)].to_vec());
+                }
+                if self.fail_after_partial_segment {
+                    self.fail_after_partial_segment = false;
+                    return Err(Error::HrefExpired);
+                }
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+        } else {
+            input.read_to_end(&mut bytes).unwrap();
+        }
         assert_eq!(bytes.len() as u64, size);
         if let Some(conflicting) = self.conflicting_upload.take() {
             self.objects.insert(key, conflicting);
@@ -208,7 +244,23 @@ impl ArchiveStore for Remote {
         if bytes.len() as u64 > limit {
             return Err(Error::Limit);
         }
-        output.write_all(bytes).map_err(|_| Error::LocalIo)?;
+        if matches!(key, ObjectKey::Segment(_)) {
+            self.segment_get_starts
+                .push(bytes[..bytes.len().min(16)].to_vec());
+            if self.fail_after_partial_get {
+                self.fail_after_partial_get = false;
+                let part = &bytes[..bytes.len().min(1024)];
+                self.max_write_buffer = self.max_write_buffer.max(part.len());
+                output.write_all(part).map_err(|_| Error::LocalIo)?;
+                return Err(Error::Transient);
+            }
+            for chunk in bytes.chunks(BUFFER_BYTES) {
+                self.max_write_buffer = self.max_write_buffer.max(chunk.len());
+                output.write_all(chunk).map_err(|_| Error::LocalIo)?;
+            }
+        } else {
+            output.write_all(bytes).map_err(|_| Error::LocalIo)?;
+        }
         let len = bytes.len() as u64;
         if self
             .after_get
@@ -626,6 +678,9 @@ fn typed_transport_failures_and_cancel_preserve_job_and_account_isolation() {
         remote.statuses.push(error);
         assert_eq!(worker.publish(&mut remote, &GRANT, budget), Err(error));
         assert_eq!(worker.status().unwrap().pending_job, Some(job));
+        drop(worker);
+        worker = self::worker(&directory);
+        assert_eq!(worker.status().unwrap().pending_job, Some(job));
     }
     cancelled.store(true, std::sync::atomic::Ordering::Release);
     assert_eq!(
@@ -633,6 +688,9 @@ fn typed_transport_failures_and_cancel_preserve_job_and_account_isolation() {
         Err(Error::Cancelled)
     );
     cancelled.store(false, std::sync::atomic::Ordering::Release);
+    drop(worker);
+    worker = self::worker(&directory);
+    assert_eq!(worker.status().unwrap().pending_job, Some(job));
     remote.id.account = component("other-account");
     assert_eq!(
         worker.publish(&mut remote, &GRANT, budget),
@@ -648,6 +706,298 @@ fn typed_transport_failures_and_cancel_preserve_job_and_account_isolation() {
     ));
     remote.id = identity();
     assert_eq!(worker.publish(&mut remote, &GRANT, budget), Ok(Some(job)));
+}
+
+#[test]
+fn non_range_partial_upload_restarts_from_durable_blob_with_bounded_reads() {
+    use sha2::{Digest as _, Sha256};
+    let directory = tempfile::tempdir().unwrap();
+    let cancelled = AtomicBool::new(false);
+    let budget = budget(&cancelled);
+    let mut remote = Remote::new();
+    let mut worker = worker(&directory);
+    let segment = sealed(&directory, &metadata(0, 10), 123, budget);
+    let object = segment.object();
+    assert!(object.encoded_bytes > 1024);
+    let job = worker
+        .prepare(&mut remote, &GRANT, vec![segment], budget)
+        .unwrap();
+    remote.fail_after_partial_segment = true;
+    assert_eq!(
+        worker.publish(&mut remote, &GRANT, budget),
+        Err(Error::HrefExpired)
+    );
+    assert_eq!(worker.status().unwrap().pending_job, Some(job));
+    assert!(!remote
+        .objects
+        .contains_key(&ObjectKey::Segment(object.hash)));
+    drop(worker);
+    let mut worker = self::worker(&directory);
+    assert_eq!(worker.status().unwrap().pending_job, Some(job));
+    assert_eq!(worker.publish(&mut remote, &GRANT, budget), Ok(Some(job)));
+    assert_eq!(remote.segment_starts.len(), 2);
+    assert_eq!(remote.segment_starts[0], b"SQLite format 3\0");
+    assert_eq!(remote.segment_starts[1], remote.segment_starts[0]);
+    assert_eq!(remote.max_read_buffer, BUFFER_BYTES);
+    let uploaded = &remote.objects[&ObjectKey::Segment(object.hash)];
+    assert_eq!(uploaded.len() as u64, object.encoded_bytes);
+    assert_eq!(Digest(Sha256::digest(uploaded).into()), object.hash);
+}
+
+#[test]
+fn non_range_interrupted_readback_restarts_without_reupload_or_losing_job() {
+    let directory = tempfile::tempdir().unwrap();
+    let cancelled = AtomicBool::new(false);
+    let budget = budget(&cancelled);
+    let mut remote = Remote::new();
+    let mut worker = worker(&directory);
+    let segment = sealed(&directory, &metadata(0, 10), 123, budget);
+    let object = segment.object();
+    let job = worker
+        .prepare(&mut remote, &GRANT, vec![segment], budget)
+        .unwrap();
+    remote.fail_after_partial_get = true;
+    assert_eq!(
+        worker.publish(&mut remote, &GRANT, budget),
+        Err(Error::Transient)
+    );
+    assert_eq!(worker.status().unwrap().pending_job, Some(job));
+    assert!(remote
+        .objects
+        .contains_key(&ObjectKey::Segment(object.hash)));
+    drop(worker);
+    let mut worker = self::worker(&directory);
+    assert_eq!(worker.publish(&mut remote, &GRANT, budget), Ok(Some(job)));
+    assert_eq!(remote.segment_get_starts.len(), 2);
+    assert_eq!(remote.segment_get_starts[0], b"SQLite format 3\0");
+    assert_eq!(remote.segment_get_starts[1], remote.segment_get_starts[0]);
+    assert!(remote.max_write_buffer <= BUFFER_BYTES);
+    assert_eq!(
+        remote
+            .puts
+            .iter()
+            .filter(|key| **key == ObjectKey::Segment(object.hash))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn full_catalog_pages_round_trip_with_bounded_cache_and_metadata() {
+    let directory = tempfile::tempdir().unwrap();
+    let cancelled = AtomicBool::new(false);
+    let budget = budget(&cancelled);
+    let mut remote = Remote::new();
+    let mut worker = worker(&directory);
+    let mut expected = Vec::new();
+    let mut last = None;
+    for i in 0..8 {
+        let mut meta = metadata(i * 10, i * 10 + 10);
+        meta.gaps = vec![Window {
+            from_ms: i * 10 + 5,
+            to_ms: i * 10 + 6,
+        }];
+        let (object, job) = append(&directory, &mut worker, &mut remote, &meta, 100 + i, budget);
+        expected.push((object, meta));
+        last = Some(job);
+        if i == 2 {
+            remote.gets.clear();
+            worker
+                .restore(
+                    &mut remote,
+                    &series(),
+                    Window {
+                        from_ms: 0,
+                        to_ms: 30,
+                    },
+                    &mut Sink::default(),
+                    budget,
+                )
+                .unwrap();
+            assert_eq!(
+                remote
+                    .gets
+                    .iter()
+                    .filter(|key| matches!(key, ObjectKey::Index(_)))
+                    .count(),
+                3
+            );
+        }
+    }
+    let last = last.unwrap();
+    let root = &remote.objects[&ObjectKey::Manifest {
+        generation: last.generation,
+        hash: last.hash,
+    }];
+    let json: serde_json::Value = serde_json::from_slice(root).unwrap();
+    assert_eq!(json["schema"], 1);
+    assert_eq!(json["codec"], "sqlite-history-v1");
+    assert_eq!(json["account"], identity().account.as_str());
+    assert_eq!(json["dataset"], identity().dataset.as_str());
+    assert_eq!(json["pages"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        json["time_semantics"],
+        "utc-epoch-ms:event/received/available-null-unknown"
+    );
+    remote.gets.clear();
+    let mut sink = Sink::default();
+    assert_eq!(
+        worker.restore(
+            &mut remote,
+            &series(),
+            Window {
+                from_ms: 0,
+                to_ms: 80
+            },
+            &mut sink,
+            budget
+        ),
+        Ok(Some(last))
+    );
+    assert_eq!(sink.0.len(), expected.len());
+    for ((object, meta, rows), (expected_object, expected_meta)) in sink.0.iter().zip(expected) {
+        assert_eq!((*object, meta), (expected_object, &expected_meta));
+        assert_eq!(rows[0].available_ms, None);
+        assert_eq!(rows[1].available_ms, Some(rows[1].event_ms));
+    }
+    let page_reads = remote
+        .gets
+        .iter()
+        .filter(|key| matches!(key, ObjectKey::Index(_)))
+        .count();
+    assert_eq!(page_reads, 16); // two sweeps of eight pages, four-entry LRU
+}
+
+#[test]
+fn segment_interval_and_record_limits_hold_on_streaming_seal() {
+    struct Generated {
+        next: u32,
+        count: u32,
+    }
+    impl HistorySnapshot for Generated {
+        fn next_row(&mut self) -> Result<Option<HistoryRow>> {
+            if self.next == self.count {
+                return Ok(None);
+            }
+            let event_ms = i64::from(self.next);
+            self.next += 1;
+            Ok(Some(HistoryRow {
+                event_ms,
+                received_ms: event_ms + 1,
+                available_ms: None,
+                scaled_value: event_ms,
+            }))
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let cancelled = AtomicBool::new(false);
+    let budget = budget(&cancelled);
+    let mut meta = metadata(0, MAX_SEGMENT_SPAN_MS);
+    meta.records = MAX_RECORDS;
+    assert!(seal(
+        directory.path(),
+        &GRANT,
+        &meta,
+        &mut Generated {
+            next: 0,
+            count: MAX_RECORDS
+        },
+        budget
+    )
+    .is_ok());
+    assert!(matches!(
+        seal(
+            directory.path(),
+            &GRANT,
+            &meta,
+            &mut Generated {
+                next: 0,
+                count: MAX_RECORDS + 1
+            },
+            budget
+        ),
+        Err(Error::InvalidMetadata)
+    ));
+    meta.records = MAX_RECORDS + 1;
+    assert!(matches!(
+        seal(
+            directory.path(),
+            &GRANT,
+            &meta,
+            &mut Generated { next: 0, count: 0 },
+            budget
+        ),
+        Err(Error::InvalidMetadata)
+    ));
+    meta.records = 1;
+    meta.range.to_ms = MAX_SEGMENT_SPAN_MS + 1;
+    assert!(matches!(
+        seal(
+            directory.path(),
+            &GRANT,
+            &meta,
+            &mut Generated { next: 0, count: 1 },
+            budget
+        ),
+        Err(Error::InvalidMetadata)
+    ));
+    meta.range = Window {
+        from_ms: i64::MIN,
+        to_ms: i64::MAX,
+    };
+    assert!(matches!(
+        seal(
+            directory.path(),
+            &GRANT,
+            &meta,
+            &mut Generated { next: 0, count: 1 },
+            budget
+        ),
+        Err(Error::InvalidMetadata)
+    ));
+    meta.range = Window {
+        from_ms: 0,
+        to_ms: 1,
+    };
+    let mut at_end = Generated { next: 1, count: 2 };
+    assert!(matches!(
+        seal(directory.path(), &GRANT, &meta, &mut at_end, budget),
+        Err(Error::InvalidMetadata)
+    ));
+}
+
+#[test]
+fn identical_sealed_batches_have_deterministic_index_and_manifest_hashes() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let cancelled = AtomicBool::new(false);
+    let budget = budget(&cancelled);
+    let mut left_remote = Remote::new();
+    let mut right_remote = Remote::new();
+    let left = vec![
+        sealed(&a, &metadata(0, 10), 100, budget),
+        sealed(&a, &metadata(10, 20), 200, budget),
+    ];
+    let right = vec![
+        sealed(&b, &metadata(10, 20), 200, budget),
+        sealed(&b, &metadata(0, 10), 100, budget),
+    ];
+    let mut left_worker = worker(&a);
+    let mut right_worker = worker(&b);
+    let left_job = left_worker
+        .prepare(&mut left_remote, &GRANT, left, budget)
+        .unwrap();
+    let right_job = right_worker
+        .prepare(&mut right_remote, &GRANT, right, budget)
+        .unwrap();
+    assert_eq!(left_job, right_job);
+    left_worker
+        .publish(&mut left_remote, &GRANT, budget)
+        .unwrap();
+    right_worker
+        .publish(&mut right_remote, &GRANT, budget)
+        .unwrap();
+    assert_eq!(left_remote.objects, right_remote.objects);
 }
 
 #[test]

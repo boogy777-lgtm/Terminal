@@ -30,6 +30,7 @@ ALLOWED = {
     "ffi": CORE | {"protocol", "runtime"},
     "provider-moex": CORE | {"data"},
     "provider-finam": CORE | {"data"},
+    "provider-tradingview": CORE | {"data"},
     "archive-yandex": CORE,
     "update-github": {"update"},
     "runtime-api": CORE | {"protocol", "runtime"},
@@ -41,6 +42,7 @@ LOCATIONS = {
     "archive-yandex": "adapters/archive/yandex-disk",
     "provider-moex": "adapters/providers/moex",
     "provider-finam": "adapters/providers/finam",
+    "provider-tradingview": "adapters/providers/tradingview",
     "update-github": "adapters/updates/github",
     "runtime-api": "adapters/runtime-api",
 }

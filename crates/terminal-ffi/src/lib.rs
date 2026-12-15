@@ -5,12 +5,16 @@ use terminal_domain::{check_bar_count, Bar, SeriesError};
 
 uniffi::setup_scaffolding!();
 
+mod admission;
 mod alerts;
+mod positioning;
 mod review;
 mod snapshot;
 mod subscriptions;
 mod workspace;
+pub use admission::*;
 pub use alerts::*;
+pub use positioning::*;
 pub use review::{
     analyze_reviewed_v1, BiasV1, BriefV1, ObservationKindV1, ObservationV1, RangePositionV1,
     ReviewedSeriesV1,

@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::{collections::HashSet, fmt};
 use terminal_domain::{
     identity::TradingDate,
-    positioning::{Cohort, Family, Position, PositionError, PositionRow},
+    positioning::{availability, Cohort, Family, Position, PositionError, PositionRow},
 };
 
 const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -376,10 +376,8 @@ pub fn parse(input: &[u8], access: Access, received_at: i64) -> Result<Page, Err
                     row_error(i, "trade_session_date", format!("invalid date: {e:?}"))
                 })?)
             };
-        let available_at = published_at
-            .checked_add(access.delay_seconds())
-            .ok_or_else(|| row_error(i, "systime", "availability timestamp overflow"))?
-            .max(received_at);
+        let available_at = availability(published_at, received_at, access.delay_seconds())
+            .ok_or_else(|| row_error(i, "systime", "availability timestamp overflow"))?;
         rows.push(PositionRow {
             family,
             cohort,

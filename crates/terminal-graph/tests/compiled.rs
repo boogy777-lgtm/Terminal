@@ -350,6 +350,818 @@ fn registry() -> Registry {
 const BUDGET: Admission = Admission::new(64 * 1024);
 
 #[test]
+fn cycles_and_unresolved_cross_plan_references_are_rejected() {
+    let mut registry = registry();
+    registry.register(DelayFactory).unwrap();
+    let a = Source::Node {
+        id: "a",
+        port: "checked",
+    };
+    let b = Source::Node {
+        id: "b",
+        port: "checked",
+    };
+    let a_binding = [Binding {
+        port: "input",
+        source: b,
+    }];
+    let b_binding = [Binding {
+        port: "input",
+        source: a,
+    }];
+    let nodes = [
+        NodeSpec {
+            id: "a",
+            ..sink(&a_binding)
+        },
+        NodeSpec {
+            id: "b",
+            ..sink(&b_binding)
+        },
+    ];
+    let fault = error(&registry, &graph(&nodes, &[]), BUDGET);
+    assert_eq!(fault.kind, CompileErrorKind::InstantCycle);
+    assert!(["nodes.a.bindings", "nodes.b.bindings"].contains(&fault.path.as_str()));
+
+    // A name in a different plan cannot resolve as a local graph dependency.
+    let foreign = [Binding {
+        port: "input",
+        source: Source::Node {
+            id: "other-plan/node",
+            port: "checked",
+        },
+    }];
+    let nodes = [sink(&foreign)];
+    assert_eq!(
+        error(&registry, &graph(&nodes, &[]), BUDGET),
+        CompileError {
+            path: "nodes.sink.bindings.input".into(),
+            kind: CompileErrorKind::UnknownBinding
+        }
+    );
+
+    let delay_output = Source::Node {
+        id: "delay",
+        port: "previous",
+    };
+    let delay_binding = [Binding {
+        port: "next",
+        source: delay_output,
+    }];
+    let delay_parameters = [
+        Parameter {
+            name: "type",
+            value: Param::Port(MEAN),
+        },
+        Parameter {
+            name: "initial",
+            value: Param::Value(Value::F64(4.0)),
+        },
+    ];
+    let delay = NodeSpec {
+        id: "delay",
+        module: DelayFactory::MODULE,
+        bindings: &delay_binding,
+        parameters: &delay_parameters,
+        trigger: Some("clock"),
+    };
+    let nodes = [delay];
+    let mut plan = compile(&registry, &graph(&nodes, &[delay_output]), BUDGET).unwrap();
+    for sequence in 1..=3 {
+        let timer = StepContext {
+            trigger: TriggerId(1),
+            ..context(sequence)
+        };
+        assert_eq!(plan.step(timer, &[], 0).unwrap().values, &[Value::F64(4.0)]);
+    }
+
+    for initial in [Value::Missing, Value::I64(4), Value::F64(f64::NAN)] {
+        let parameters = [
+            Parameter {
+                name: "type",
+                value: Param::Port(MEAN),
+            },
+            Parameter {
+                name: "initial",
+                value: Param::Value(initial),
+            },
+        ];
+        let invalid = [NodeSpec {
+            parameters: &parameters,
+            ..nodes[0]
+        }];
+        assert!(compile(&registry, &graph(&invalid, &[]), BUDGET).is_err());
+    }
+}
+
+#[test]
+fn same_module_instances_warm_up_and_update_independently() {
+    let registry = registry();
+    let inputs = [
+        INPUTS[0],
+        InputSpec {
+            id: "other",
+            trigger: "clock",
+            ty: COUNT,
+        },
+    ];
+    let other_binding = [Binding {
+        port: "input",
+        source: Source::Input("other"),
+    }];
+    let nodes = [
+        NodeSpec {
+            id: "first",
+            ..ring(WINDOW3)
+        },
+        NodeSpec {
+            id: "second",
+            bindings: &other_binding,
+            ..ring(WINDOW3)
+        },
+    ];
+    let outputs = [
+        Source::Node {
+            id: "first",
+            port: "mean",
+        },
+        Source::Node {
+            id: "second",
+            port: "mean",
+        },
+    ];
+    let spec = GraphSpec {
+        inputs: &inputs,
+        ..graph(&nodes, &outputs)
+    };
+    let mut plan = compile(&registry, &spec, BUDGET).unwrap();
+    assert_eq!(plan.node_warmup(NodeId(0)), Some(3));
+    assert_eq!(plan.node_warmup(NodeId(1)), Some(3));
+    for (sequence, value) in [(1, 3), (2, 6), (3, 9)] {
+        let snapshot = plan
+            .step(context(sequence), &[Value::I64(value)], 1)
+            .unwrap();
+        assert_eq!(snapshot.values[1], Value::Missing);
+        assert_eq!(snapshot.events.len(), 1);
+        assert_eq!(snapshot.events[0].node, NodeId(0));
+    }
+    assert_eq!(plan.snapshot().values, &[Value::F64(6.0), Value::Missing]);
+    for (sequence, value) in [(4, 30), (5, 60), (6, 90)] {
+        let timer = StepContext {
+            trigger: TriggerId(1),
+            ..context(sequence)
+        };
+        let snapshot = plan.step(timer, &[Value::I64(value)], 1).unwrap();
+        assert_eq!(snapshot.values[0], Value::F64(6.0));
+        assert_eq!(snapshot.events.len(), 1);
+        assert_eq!(snapshot.events[0].node, NodeId(1));
+    }
+    assert_eq!(plan.snapshot().values, &[Value::F64(6.0), Value::F64(60.0)]);
+}
+
+struct FingerprintFactory {
+    build: &'static str,
+    state_version: u32,
+    extra_warmup: usize,
+}
+
+impl Factory for FingerprintFactory {
+    fn manifest(&self) -> ModuleManifest {
+        ModuleManifest {
+            build: self.build,
+            state_version: self.state_version,
+            ..RollingFactory::new(1).manifest()
+        }
+    }
+
+    fn describe(&self, parameters: &[Parameter<'_>]) -> Result<NodeContract, String> {
+        let mut contract = RollingFactory::new(1).describe(parameters)?;
+        contract.warmup_events += self.extra_warmup;
+        Ok(contract)
+    }
+
+    fn prepare(&self, parameters: &[Parameter<'_>]) -> Result<PreparedKernel, String> {
+        RollingFactory::new(1).prepare(parameters)
+    }
+}
+
+#[test]
+fn diagnostic_fingerprint_changes_with_independent_identity_dimensions() {
+    let registry = registry();
+    let nodes = [ring(WINDOW3)];
+    let outputs = [RING_OUT];
+    let spec = graph(&nodes, &outputs);
+    let hash = |registry: &Registry, spec: &GraphSpec<'_>| {
+        compile(registry, spec, BUDGET).unwrap().plan_hash()
+    };
+    let baseline = hash(&registry, &spec);
+    assert_eq!(baseline, hash(&registry, &spec));
+    // Generation is runtime ownership, not graph definition.
+    assert_eq!(
+        baseline,
+        hash(
+            &registry,
+            &GraphSpec {
+                generation: 8,
+                ..spec
+            }
+        )
+    );
+
+    let triggers = [
+        TRIGGERS[0],
+        TriggerSpec {
+            kind: TriggerKind::News,
+            ..TRIGGERS[1]
+        },
+    ];
+    assert_ne!(
+        baseline,
+        hash(
+            &registry,
+            &GraphSpec {
+                triggers: &triggers,
+                ..spec
+            }
+        )
+    );
+    let inputs = [InputSpec {
+        trigger: "clock",
+        ..INPUTS[0]
+    }];
+    assert_ne!(
+        baseline,
+        hash(
+            &registry,
+            &GraphSpec {
+                inputs: &inputs,
+                ..spec
+            }
+        )
+    );
+    let changed = [NodeSpec {
+        trigger: Some("clock"),
+        ..ring(WINDOW3)
+    }];
+    assert_ne!(baseline, hash(&registry, &graph(&changed, &outputs)));
+    let parameters = [Parameter {
+        name: "window",
+        value: Param::Int(2),
+    }];
+    let changed = [ring(&parameters)];
+    assert_ne!(baseline, hash(&registry, &graph(&changed, &outputs)));
+    let changed = [NodeSpec {
+        module: ModuleRef { version: 2, ..RING },
+        ..ring(WINDOW3)
+    }];
+    assert_ne!(baseline, hash(&registry, &graph(&changed, &outputs)));
+    let changed = [NodeSpec {
+        id: "other",
+        ..ring(WINDOW3)
+    }];
+    let other_output = [Source::Node {
+        id: "other",
+        port: "mean",
+    }];
+    assert_ne!(baseline, hash(&registry, &graph(&changed, &other_output)));
+    assert_ne!(
+        baseline,
+        hash(&registry, &graph(&nodes, &[Source::Input("source")]))
+    );
+
+    // Same manifest and wiring, different admitted execution contract.
+    for factory in [
+        RollingFactory {
+            scratch_words: 2,
+            ..RollingFactory::new(1)
+        },
+        RollingFactory {
+            spare_values: 1,
+            ..RollingFactory::new(1)
+        },
+    ] {
+        let mut other = Registry::new();
+        other.register(factory).unwrap();
+        assert_ne!(baseline, hash(&other, &spec));
+    }
+    for factory in [
+        FingerprintFactory {
+            build: "test.fixture.ring.changed",
+            state_version: 1,
+            extra_warmup: 0,
+        },
+        FingerprintFactory {
+            build: "test.fixture.ring.v1",
+            state_version: 2,
+            extra_warmup: 0,
+        },
+        FingerprintFactory {
+            build: "test.fixture.ring.v1",
+            state_version: 1,
+            extra_warmup: 1,
+        },
+    ] {
+        let mut other = Registry::new();
+        other.register(factory).unwrap();
+        assert_ne!(baseline, hash(&other, &spec));
+    }
+    let inputs = [
+        INPUTS[0],
+        InputSpec {
+            id: "alternate",
+            ..INPUTS[0]
+        },
+    ];
+    let binding = [Binding {
+        port: "input",
+        source: Source::Input("alternate"),
+    }];
+    let rerouted = [NodeSpec {
+        bindings: &binding,
+        ..ring(WINDOW3)
+    }];
+    assert_ne!(
+        hash(
+            &registry,
+            &GraphSpec {
+                inputs: &inputs,
+                ..graph(&nodes, &outputs)
+            }
+        ),
+        hash(
+            &registry,
+            &GraphSpec {
+                inputs: &inputs,
+                ..graph(&rerouted, &outputs)
+            }
+        )
+    );
+}
+
+#[test]
+fn delay_fingerprint_distinguishes_clock_and_initial_value() {
+    let mut registry = registry();
+    registry.register(DelayFactory).unwrap();
+    let binding = [Binding {
+        port: "next",
+        source: Source::Input("source"),
+    }];
+    let parameters = |initial| {
+        [
+            Parameter {
+                name: "type",
+                value: Param::Port(COUNT),
+            },
+            Parameter {
+                name: "initial",
+                value: Param::Value(Value::I64(initial)),
+            },
+        ]
+    };
+    let hash = |initial, clock| {
+        let parameters = parameters(initial);
+        let nodes = [NodeSpec {
+            id: "delay",
+            module: DelayFactory::MODULE,
+            parameters: &parameters,
+            bindings: &binding,
+            trigger: Some(clock),
+        }];
+        compile(&registry, &graph(&nodes, &[]), BUDGET)
+            .unwrap()
+            .plan_hash()
+    };
+    assert_ne!(hash(1, "sample"), hash(2, "sample"));
+    assert_ne!(hash(1, "sample"), hash(1, "clock"));
+}
+
+struct Join;
+const JOIN: ModuleRef<'static> = ModuleRef {
+    id: "external.join",
+    version: 1,
+};
+impl Factory for Join {
+    fn manifest(&self) -> ModuleManifest {
+        ModuleManifest {
+            module: JOIN,
+            api_version: MODULE_API_VERSION,
+            state_version: 1,
+            build: "test.fixture.join.v1",
+            capabilities: &[],
+        }
+    }
+
+    fn describe(&self, _: &[Parameter<'_>]) -> Result<NodeContract, String> {
+        Ok(NodeContract {
+            inputs: vec![
+                Port {
+                    name: "left",
+                    ty: MEAN,
+                },
+                Port {
+                    name: "right",
+                    ty: MEAN,
+                },
+            ],
+            outputs: vec![Port {
+                name: "sum",
+                ty: MEAN,
+            }],
+            timing: Timing::Instant,
+            warmup_events: 0,
+            storage_bytes: PreparedKernel::inline_storage_bytes::<Self>(),
+            scratch_words: 0,
+            max_events: 1,
+        })
+    }
+
+    fn prepare(&self, _: &[Parameter<'_>]) -> Result<PreparedKernel, String> {
+        PreparedKernel::new(Self, 0)
+    }
+}
+impl Kernel for Join {
+    type State = u64;
+    type Change = u64;
+
+    fn process(
+        &self,
+        count: &u64,
+        context: &StepContext,
+        io: &mut KernelIo<'_>,
+    ) -> Result<u64, KernelFault> {
+        let value = match (io.input(0)?, io.input(1)?) {
+            (Value::F64(left), Value::F64(right)) => Value::F64(left + right),
+            _ => Value::Missing,
+        };
+        io.output(0, value)?;
+        io.emit(30, context.sequence as i64)?;
+        Ok(*count + 1)
+    }
+
+    fn commit(&self, count: &mut u64, change: u64) {
+        *count = change;
+    }
+
+    fn retained_heap_bytes(&self, _: &u64) -> Option<usize> {
+        Some(0)
+    }
+}
+
+#[test]
+fn diamond_step_is_once_topological_atomic_and_retryable() {
+    let mut registry = registry();
+    registry.register(Join).unwrap();
+    let width_one = [Parameter {
+        name: "window",
+        value: Param::Int(1),
+    }];
+    let from_ring = [Binding {
+        port: "input",
+        source: RING_OUT,
+    }];
+    let join_bindings = [
+        Binding {
+            port: "left",
+            source: Source::Node {
+                id: "left",
+                port: "checked",
+            },
+        },
+        Binding {
+            port: "right",
+            source: Source::Node {
+                id: "right",
+                port: "checked",
+            },
+        },
+    ];
+    // Deliberately reverse the dependency order.
+    let nodes = [
+        NodeSpec {
+            id: "join",
+            module: JOIN,
+            parameters: &[],
+            bindings: &join_bindings,
+            trigger: None,
+        },
+        NodeSpec {
+            id: "right",
+            ..sink(&from_ring)
+        },
+        NodeSpec {
+            id: "left",
+            ..sink(&from_ring)
+        },
+        ring(&width_one),
+    ];
+    let outputs = [
+        Source::Node {
+            id: "join",
+            port: "sum",
+        },
+        RING_OUT,
+        Source::Input("source"),
+    ];
+    let spec = graph(&nodes, &outputs);
+    let mut plan = compile(&registry, &spec, BUDGET).unwrap();
+    let mut reference = compile(&registry, &spec, BUDGET).unwrap();
+    assert!(matches!(
+        plan.checkpoint(usize::MAX),
+        Err(CheckpointError::Unsupported { node: NodeId(0) })
+    ));
+    assert_eq!(plan.required_event_capacity(TriggerId(0)), Some(4));
+    assert_eq!(plan.required_event_capacity(TriggerId(1)), Some(0));
+    assert_eq!(plan.required_event_capacity(TriggerId(2)), None);
+    let first = context(1);
+    let initial = plan.step(first, &[Value::I64(5)], 4).unwrap();
+    assert_eq!(initial.context, Some(first));
+    assert_eq!(initial.evaluation_id(), Some(first.evaluation_id()));
+    assert_eq!(
+        initial.values,
+        &[Value::F64(10.0), Value::F64(5.0), Value::I64(5)]
+    );
+    assert_eq!(
+        initial
+            .events
+            .iter()
+            .map(|event| event.node)
+            .collect::<Vec<_>>(),
+        [NodeId(3), NodeId(1), NodeId(2), NodeId(0)]
+    );
+    assert_eq!(initial.events[3].detail, 1);
+    reference.step(first, &[Value::I64(5)], 4).unwrap();
+    let before_events = plan.snapshot().events.to_vec();
+    assert_eq!(
+        plan.step(context(2), &[Value::I64(9)], 3),
+        Err(StepError::Backpressure {
+            available: 3,
+            required: 4
+        })
+    );
+    assert_eq!(plan.snapshot().context, Some(first));
+    assert_eq!(plan.snapshot().events, &before_events);
+    let failing = StepContext {
+        revision: 2,
+        ..context(2)
+    };
+    assert_eq!(
+        plan.step(failing, &[Value::I64(9)], 4),
+        Err(StepError::Kernel {
+            node: NodeId(1),
+            fault: KernelFault::Rejected {
+                code: 22,
+                detail: 1
+            }
+        })
+    );
+    assert_eq!(
+        plan.snapshot(),
+        Snapshot {
+            context: Some(first),
+            values: &[Value::F64(10.0), Value::F64(5.0), Value::I64(5)],
+            events: &before_events,
+        }
+    );
+    let retry = context(2);
+    assert_eq!(failing.evaluation_id(), retry.evaluation_id());
+    assert_eq!(
+        plan.step(retry, &[Value::I64(9)], 4).unwrap(),
+        reference.step(retry, &[Value::I64(9)], 4).unwrap()
+    );
+    let snapshot = plan.snapshot();
+    assert_eq!(snapshot.context, Some(retry));
+    assert_eq!(
+        snapshot.values,
+        &[Value::F64(18.0), Value::F64(9.0), Value::I64(9)]
+    );
+    assert_eq!(
+        snapshot
+            .events
+            .iter()
+            .map(|event| event.node)
+            .collect::<Vec<_>>(),
+        [NodeId(3), NodeId(1), NodeId(2), NodeId(0)]
+    );
+    assert_eq!(
+        snapshot
+            .events
+            .iter()
+            .map(|event| event.detail)
+            .collect::<Vec<_>>(),
+        [9, 2, 2, 2]
+    );
+    let committed = plan.snapshot().events.to_vec();
+    let duplicate = StepError::InvalidSequence {
+        previous: Some(2),
+        incoming: 2,
+    };
+    assert_eq!(
+        plan.step(retry, &[Value::I64(9)], 4),
+        Err(duplicate.clone())
+    );
+    assert_eq!(
+        plan.step(retry, &[Value::I64(99)], 4),
+        Err(duplicate.clone())
+    );
+    assert_eq!(
+        plan.step(
+            StepContext {
+                trigger: TriggerId(1),
+                ..retry
+            },
+            &[],
+            4
+        ),
+        Err(duplicate)
+    );
+    assert_eq!(plan.snapshot().events, committed);
+    let next = plan.step(context(3), &[Value::I64(9)], 4).unwrap();
+    assert_ne!(next.evaluation_id(), Some(retry.evaluation_id()));
+    assert_eq!(
+        next.events
+            .iter()
+            .map(|event| event.detail)
+            .collect::<Vec<_>>(),
+        [9, 3, 3, 3]
+    );
+}
+
+#[test]
+fn committed_cause_survives_checkpoint_without_replaying_delay_effect() {
+    let mut registry = registry();
+    registry.register(DelayFactory).unwrap();
+    let bindings = [Binding {
+        port: "next",
+        source: Source::Input("source"),
+    }];
+    let parameters = [
+        Parameter {
+            name: "type",
+            value: Param::Port(COUNT),
+        },
+        Parameter {
+            name: "initial",
+            value: Param::Value(Value::I64(0)),
+        },
+    ];
+    let nodes = [NodeSpec {
+        id: "delay",
+        module: DelayFactory::MODULE,
+        parameters: &parameters,
+        bindings: &bindings,
+        trigger: Some("sample"),
+    }];
+    let outputs = [Source::Node {
+        id: "delay",
+        port: "previous",
+    }];
+    let spec = graph(&nodes, &outputs);
+    let mut plan = compile(&registry, &spec, BUDGET).unwrap();
+    let first = context(1);
+    assert_eq!(plan.snapshot().evaluation_id(), None);
+    assert_eq!(
+        plan.step(first, &[Value::I64(7)], 0).unwrap().values,
+        &[Value::I64(0)]
+    );
+    let checkpoint = plan.checkpoint(usize::MAX).unwrap();
+    let mut restored = compile(&registry, &spec, BUDGET).unwrap();
+    restored.restore(&checkpoint).unwrap();
+    assert_eq!(
+        restored.snapshot().evaluation_id(),
+        Some(first.evaluation_id())
+    );
+    for input in [7, 99] {
+        assert_eq!(
+            restored.step(first, &[Value::I64(input)], 0),
+            Err(StepError::InvalidSequence {
+                previous: Some(1),
+                incoming: 1
+            })
+        );
+    }
+    let second = restored.step(context(2), &[Value::I64(7)], 0).unwrap();
+    assert_eq!(second.values, &[Value::I64(7)]);
+    assert_eq!(second.evaluation_id(), Some(context(2).evaluation_id()));
+}
+
+#[test]
+fn failed_feedback_step_does_not_capture_delay_or_publish_partial_outputs() {
+    let mut registry = registry();
+    registry.register(DelayFactory).unwrap();
+    registry.register(Join).unwrap();
+    let delayed = Source::Node {
+        id: "delay",
+        port: "previous",
+    };
+    let sum = Source::Node {
+        id: "join",
+        port: "sum",
+    };
+    let delay_bindings = [Binding {
+        port: "next",
+        source: sum,
+    }];
+    let parameters = [
+        Parameter {
+            name: "type",
+            value: Param::Port(MEAN),
+        },
+        Parameter {
+            name: "initial",
+            value: Param::Value(Value::F64(4.0)),
+        },
+    ];
+    let join_bindings = [
+        Binding {
+            port: "left",
+            source: delayed,
+        },
+        Binding {
+            port: "right",
+            source: delayed,
+        },
+    ];
+    let guard_binding = [Binding {
+        port: "input",
+        source: sum,
+    }];
+    let nodes = [
+        sink(&guard_binding),
+        NodeSpec {
+            id: "join",
+            module: JOIN,
+            parameters: &[],
+            bindings: &join_bindings,
+            trigger: None,
+        },
+        NodeSpec {
+            id: "delay",
+            module: DelayFactory::MODULE,
+            parameters: &parameters,
+            bindings: &delay_bindings,
+            trigger: Some("clock"),
+        },
+    ];
+    let outputs = [delayed, sum, GUARD_OUT];
+    let spec = graph(&nodes, &outputs);
+    let mut plan = compile(&registry, &spec, BUDGET).unwrap();
+    let mut reference = compile(&registry, &spec, BUDGET).unwrap();
+    let timer = |sequence| StepContext {
+        trigger: TriggerId(1),
+        ..context(sequence)
+    };
+    assert_eq!(
+        plan.step(timer(1), &[], 2).unwrap().values,
+        &[Value::F64(4.0), Value::F64(8.0), Value::F64(8.0)]
+    );
+    reference.step(timer(1), &[], 2).unwrap();
+    // Both join inputs alias the same delay output. Neither that alias nor a
+    // duplicate cause may make the delay capture the value a second time.
+    assert_eq!(
+        plan.step(timer(1), &[], 2),
+        Err(StepError::InvalidSequence {
+            previous: Some(1),
+            incoming: 1
+        })
+    );
+    let events = plan.snapshot().events.to_vec();
+    let rejected = StepContext {
+        revision: 2,
+        ..timer(2)
+    };
+    assert!(matches!(
+        plan.step(rejected, &[], 2),
+        Err(StepError::Kernel {
+            node: NodeId(0),
+            fault: KernelFault::Rejected {
+                code: 22,
+                detail: 1
+            }
+        })
+    ));
+    assert_eq!(
+        plan.snapshot(),
+        Snapshot {
+            context: Some(timer(1)),
+            values: &[Value::F64(4.0), Value::F64(8.0), Value::F64(8.0)],
+            events: &events,
+        }
+    );
+    assert_eq!(
+        plan.step(timer(2), &[], 2).unwrap(),
+        reference.step(timer(2), &[], 2).unwrap()
+    );
+    assert_eq!(
+        plan.snapshot().values,
+        &[Value::F64(8.0), Value::F64(16.0), Value::F64(16.0)]
+    );
+    assert_eq!(
+        plan.step(timer(3), &[], 2).unwrap().values,
+        &[Value::F64(16.0), Value::F64(32.0), Value::F64(32.0)]
+    );
+}
+
+#[test]
 fn external_factory_reconfiguration_and_affected_schedules() {
     let registry = registry();
     // Reverse topological order: the guarded sink appears before its producer.

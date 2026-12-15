@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
@@ -112,14 +113,14 @@ class BridgeLifecycleTest {
                 val capacity = facade.limits().maxSubscriptions.toInt()
                 val retired = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     val original = scenario.owner()
-                    scenario.onActivity { original.model.select(next) }
+                    scenario.onActivity { original.session.select(next) }
                     scenario.recreate()
                     val retained = scenario.owner()
                     assertSame("Recreation allocated a second ViewModel", original.model, retained.model)
                     assertSame(original.job, retained.job)
                     assertTrue(retained.job.isActive)
-                    assertHourlyReplay(awaitHourly(retained.model.market, next), next)
-                    scenario.onActivity { retained.model.refresh() }
+                    assertHourlyReplay(awaitHourly(retained.session.market, next), next)
+                    scenario.onActivity { retained.session.refresh() }
                     retained
                 }
                 withTimeout(DEADLINE_MS) { retired.job.join() }
@@ -131,7 +132,7 @@ class BridgeLifecycleTest {
                     assertNotSame(retired.model, fresh.model)
                     assertNotSame(retired.job, fresh.job)
                     assertTrue(fresh.job.isActive)
-                    assertHourlyReplay(awaitHourly(fresh.model.market, next), next)
+                    assertHourlyReplay(awaitHourly(fresh.session.market, next), next)
                     fresh
                 }
                 withTimeout(DEADLINE_MS) { relaunched.job.join() }
@@ -177,15 +178,17 @@ class BridgeLifecycleTest {
         }
     }
 
-    private data class Owner(val model: TerminalViewModel, val job: Job)
+    private data class Owner(val model: TerminalViewModel, val session: TerminalSession, val job: Job)
 
-    private fun ActivityScenario<MainActivity>.owner(): Owner {
-        lateinit var owner: Owner
+    private suspend fun ActivityScenario<MainActivity>.owner(): Owner {
+        lateinit var model: TerminalViewModel
+        lateinit var job: Job
         onActivity { activity ->
-            val model = ViewModelProvider(activity)[TerminalViewModel::class.java]
-            owner = Owner(model, requireNotNull(model.viewModelScope.coroutineContext[Job]))
+            model = ViewModelProvider(activity)[TerminalViewModel::class.java]
+            job = requireNotNull(model.viewModelScope.coroutineContext[Job])
         }
-        return owner
+        val session = withTimeout(DEADLINE_MS) { model.session.filterNotNull().first() }
+        return Owner(model, session, job)
     }
 
     private suspend fun withDemoWatchlist(watchlist: List<Instrument>, test: suspend () -> Unit) {

@@ -30,6 +30,8 @@ data/
 runtime-data/
 user-data/
 update-staging/
+*.gguf
+.weights.*
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

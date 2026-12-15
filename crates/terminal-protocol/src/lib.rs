@@ -1,5 +1,6 @@
 //! JSON boundary for exact prices, cursors and revisions. No transport here.
 pub mod alerts;
+pub mod navigation;
 pub mod workspace;
 
 use serde::{Deserialize, Serialize};

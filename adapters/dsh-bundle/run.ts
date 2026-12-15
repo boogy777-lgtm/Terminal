@@ -43,9 +43,14 @@ async function run(): Promise<void> {
       }])),
     ]);
 
+    const childEnv: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: "1" };
+    // These are client-registration credentials, not model tool capabilities.
+    for (const key of Object.keys(childEnv)) {
+      if (["TERMINAL_UI_CLIENTS", "TERMINAL_UI_CLIENT_TOKEN"].includes(key.toUpperCase())) delete childEnv[key];
+    }
     const child = spawn(process.execPath, [dshBin, "--profile", profile, ...args], {
       cwd: home,
-      env: { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: "1" },
+      env: childEnv,
       stdio: "inherit",
     });
     const interrupt = () => child.kill("SIGINT");

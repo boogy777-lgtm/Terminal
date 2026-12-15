@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -39,8 +38,8 @@ class LinkedReviewTest {
 
     private fun tab(title: String) = ui.onNode(hasText(title) and isSelectable())
 
-    private fun withChartModel(test: (TerminalViewModel, InitialState) -> Unit) {
-        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TerminalViewModel::class.java] }
+    private fun withChartModel(test: (TerminalSession, InitialState) -> Unit) {
+        val model = ui.awaitSession()
         val initial = ui.runOnIdle {
             InitialState(model.market.value.selected, model.market.value.demo, model.page,
                 model.frame, model.matrix, model.months)
@@ -59,7 +58,7 @@ class LinkedReviewTest {
     }
 
     private fun showTerminal(
-        model: TerminalViewModel,
+        model: TerminalSession,
         destination: Destination,
         content: @Composable () -> Unit,
     ) {
@@ -111,7 +110,7 @@ class LinkedReviewTest {
         )
     }
 
-    private fun assertLinkedBar(model: TerminalViewModel, fixture: ReviewFixture) {
+    private fun assertLinkedBar(model: TerminalSession, fixture: ReviewFixture) {
         tab("Свеча").assertIsSelected()
         ui.onNodeWithText("15м · ${fixture.linked.timestamp("m15")}").assertExists()
         ui.onNodeWithText(price(fixture.linked.close.toDouble())).assertExists()

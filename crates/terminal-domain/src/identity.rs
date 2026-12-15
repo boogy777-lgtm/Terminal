@@ -1,4 +1,6 @@
 //! Portable instrument and series identity. No wire format or provider names.
+pub mod catalog;
+
 use std::{cmp::Ordering, fmt, str::FromStr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

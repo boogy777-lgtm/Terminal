@@ -6533,8 +6533,10 @@ dependencies = [
 name = "terminal-analytics"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "terminal-application",
  "terminal-domain",
+ "terminal-graph",
  "yata",
 ]
 

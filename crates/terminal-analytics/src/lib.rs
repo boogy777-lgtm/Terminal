@@ -3,6 +3,8 @@
 pub mod events;
 pub mod macro_context;
 pub mod positioning;
+pub mod positioning_graph;
+pub mod risk;
 pub mod shock;
 mod structure;
 

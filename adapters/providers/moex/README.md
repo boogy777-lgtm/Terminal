@@ -1,5 +1,7 @@
 # MOEX ISS and FUTOI adapter
 
+При поиске по SECID учитываются время листинга, engine, market и board. Совпадение имени не объединяет адреса; неоднозначность возвращается до обращения к сети. Исторический запрос должен целиком помещаться в один непротиворечивый интервал листинга. При смене доски или символа границы нужно разрешить отдельно; заявленный диапазон доступности ограничен сроком действия маппинга.
+
 Адаптер `moex.iss`: MOX-01…05, POS-01…07 и PRV-01…08 в [спецификации](../../../docs/Trading_Terminal_Specification.md). [Аудит первичных контрактов](../../../docs/research/Finam_MOEX_Positioning_Audit.md) и [пример positioning](../../../configs/examples/positioning.yaml).
 
 Для цены/справочника используется HTTPS/JSON ISS, engine/market/board/SECID и проверяемые metadata/pages/candleborders. FUTOI является отдельным dataset с собственными credentials, entitlement и доступностью: authorized apim обновляется каждые 5 минут; unauthorized iss имеет задержку 15 дней. Finam account не даёт автоматически этот доступ.

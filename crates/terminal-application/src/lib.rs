@@ -4,6 +4,7 @@ pub mod crossing;
 pub mod fixture;
 pub mod frames;
 pub mod journal;
+pub mod navigation;
 pub mod snapshot;
 
 mod multiscale;

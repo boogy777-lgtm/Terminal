@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import uniffi.terminal_ffi.PointV2
 
 @Composable
-internal fun TerminalScreen(market: Market, model: TerminalViewModel) {
+internal fun TerminalScreen(market: Market, model: TerminalSession) {
     var chooseSource by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val listPage = model.listPage
@@ -69,7 +69,7 @@ internal fun TerminalScreen(market: Market, model: TerminalViewModel) {
     }
     BackHandler(enabled = (listPage != null || page != Destination.OVERVIEW) && !chooseSource) { back() }
     Scaffold(
-        modifier = Modifier.imePadding(),
+        modifier = Modifier.imePadding().startupDraw(StartupStep.SHELL),
         containerColor = ink.background, contentColor = ink.text,
         bottomBar = { BottomDestinations(page, ::navigate) },
         topBar = {
@@ -217,7 +217,7 @@ private fun SourceButton(demo: Boolean, click: () -> Unit) {
 
 @Composable
 private fun Watchlist(
-    market: Market, model: TerminalViewModel, modifier: Modifier, header: @Composable () -> Unit = {},
+    market: Market, model: TerminalSession, modifier: Modifier, header: @Composable () -> Unit = {},
 ) {
     val favorites = model.favorites
     val list = remember(market.watchlist, favorites) {

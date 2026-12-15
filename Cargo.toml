@@ -16,6 +16,7 @@ members = [
     "adapters/runtime-api",
     "adapters/providers/finam",
     "adapters/providers/moex",
+    "adapters/providers/tradingview",
     "adapters/updates/github",
     "adapters/archive/yandex-disk",
 ]

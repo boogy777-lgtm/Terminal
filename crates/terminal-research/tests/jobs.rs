@@ -198,6 +198,27 @@ fn input_quotas_bound_examples_folds_nested_identifiers_and_work() {
     let mut jobs = ResearchJobs::new(LIMITS);
     assert_quota(jobs.submit(data, plan(&FOLDS)), Quota::IdentifierBytes);
     assert_eq!(jobs.advance(), None);
+
+    let mut positioning = aligned();
+    positioning.scope.definition =
+        Definition::Positioning(terminal_research::hypotheses::PositioningRule {
+            family: terminal_domain::positioning::Family::new(
+                &"F".repeat(LIMITS.max_identifier_bytes_per_job),
+            )
+            .unwrap(),
+            cohort: terminal_domain::positioning::Cohort::LegalEntity,
+            lookback_seconds: 300,
+            max_age_seconds: 360,
+            target_span: 300,
+            target_change: terminal_analytics::macro_context::Change::Absolute,
+            threshold: 0.0,
+            inverse: false,
+        });
+    assert_quota(
+        jobs.submit(positioning, plan(&FOLDS)),
+        Quota::IdentifierBytes,
+    );
+    assert_eq!(jobs.advance(), None);
 }
 
 #[test]

@@ -9,5 +9,5 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["plugin.ts", "../dsh-client/*.ts", "../dsh-bundle/*.ts"]
+  "include": ["*.ts", "../dsh-client/*.ts", "../dsh-bundle/*.ts"]
 }

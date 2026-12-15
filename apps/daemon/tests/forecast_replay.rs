@@ -441,6 +441,22 @@ fn only_observed_current_closes_publish_and_temporal_inputs_cannot_leak() {
     let on_time = feature(&snapshot, at, known_at);
     let mut foreign_scope = scope.clone();
     foreign_scope.target.series.push_str(":other");
+    let mut research_only = scope.clone();
+    research_only.definition =
+        Definition::Positioning(terminal_research::hypotheses::PositioningRule {
+            family: terminal_domain::positioning::Family::new("Si").unwrap(),
+            cohort: terminal_domain::positioning::Cohort::PhysicalPerson,
+            lookback_seconds: 300,
+            max_age_seconds: 360,
+            target_span: 300,
+            target_change: terminal_analytics::macro_context::Change::Absolute,
+            threshold: 0.0,
+            inverse: false,
+        });
+    assert!(matches!(
+        runtime.publish_forecast(request(&snapshot, &research_only, None, None)),
+        Err(Error::Invalid("research-only hypothesis"))
+    ));
     for (view, expected, model, feature) in [
         (&*backfill, &scope, Some(&trained), on_time),
         (&foreign_snapshot, &scope, Some(&trained), on_time),

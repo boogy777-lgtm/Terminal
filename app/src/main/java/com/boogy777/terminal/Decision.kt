@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import uniffi.terminal_ffi.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -174,7 +175,7 @@ internal fun Overview(market: Market, daily: Quote, chart: () -> Unit, scenarios
         return
     }
     val point = daily.points.last()
-    Sheet(gutters) {
+    Sheet(gutters.startupDraw(StartupStep.ANALYTICS)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1.6f)) {
                 Heading(market.selected.name)
@@ -246,19 +247,32 @@ private class Scenario(
 
 @Composable
 internal fun ChartContext(
-    market: Market, model: TerminalViewModel, selected: PointV2?, reset: () -> Unit, scenarios: () -> Unit,
+    market: Market, model: TerminalSession, selected: PointV2?, reset: () -> Unit, scenarios: () -> Unit,
 ) {
     val frame = model.frame
     val quote = market.study(frame) ?: Quote()
-    var candle by rememberSaveable(frame) { mutableStateOf(false) }
-    val index = if (model.matrix) 1 else if (selected != null || candle) 2 else 0
-    LineTabs(listOf("Контекст", "Матрица EMA", "Свеча"), index, gutters) {
-        candle = it == 2
-        if (it == 0 && selected != null) reset()
+    val item = market.selected
+    val hasPositions = item.kind == InstrumentKind.FUTURE
+    var tab by rememberSaveable(frame, item.key, market.demo) { mutableIntStateOf(0) }
+    val index = when {
+        model.matrix -> 1
+        selected != null -> 2
+        tab == 3 && !hasPositions -> 0
+        else -> tab
+    }
+    val tabs = listOf("Контекст", "Матрица EMA", "Свеча")
+    LineTabs(if (hasPositions) tabs + "Позиции" else tabs, index, gutters) {
+        tab = if (it == 1) 0 else it
+        if (it != 2 && selected != null) reset()
         if (it == 1) model.openMatrix() else if (model.matrix) model.openChart(frame)
     }
     when (index) {
         1 -> EmaMatrix(market, frame, model::openChart)
+        3 -> key(item.key, market.demo) {
+            val feed = remember { model.positions(item, market.demo) }
+            val state by feed.collectAsStateWithLifecycle(PositionState.Loading)
+            PositionPanel(item, state, model::retryPositions)
+        }
         2 -> Sheet(gutters) {
             val point = selected ?: quote.points.lastOrNull()
             if (point == null) Unavailable(quote, model::refresh) else {
@@ -275,10 +289,17 @@ internal fun ChartContext(
         else -> {
             TimeComparison(market, gutters, frame)
             val brief = quote.usableBrief
-            if (brief == null) Sheet(gutters) { Unavailable(quote, model::refresh) }
-            else {
+            if (brief == null) Sheet(gutters) {
+                if (quote.previous) {
+                    // The chart already shows the source error, cursor and age.
+                    Caption("Условия не проверены: нужны актуальные свечи.")
+                    if (quote.error != null) {
+                        OutlinedButton(onClick = model::refresh) { Text("Повторить загрузку") }
+                    }
+                } else Unavailable(quote, model::refresh)
+            } else {
                 val scenario = Scenario(brief, brief.firstSide, market.selected, frame)
-                Sheet(gutters.clip(panelShape).clickable(onClick = scenarios)) {
+                Sheet(gutters.startupDraw(StartupStep.ANALYTICS).clip(panelShape).clickable(onClick = scenarios)) {
                     ScenarioHeading(scenario)
                     Caption(scenario.trigger, color = ink.text)
                     Caption(if (scenario.confirmed) "Отмена: ${scenario.invalidation.replaceFirstChar { it.lowercase() }}"

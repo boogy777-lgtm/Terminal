@@ -1,23 +1,27 @@
-//! Single-scope, full-snapshot loopback reader. Never constructs a local runtime.
+//! Independent, single-scope loopback clients. Never constructs a local runtime.
 use serde::Deserialize;
 use std::{
     env, fmt,
-    io::{Read, Write},
-    net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream},
-    sync::Mutex,
+    io::{ErrorKind, Read, Write},
+    net::{Ipv4Addr, SocketAddr, TcpStream},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
-use terminal_application::snapshot::Snapshot;
+use terminal_application::{
+    navigation::{Id, View, WORKSPACE},
+    snapshot::Snapshot,
+};
 use terminal_protocol::MAX_RESPONSE;
 
 const HEADER_LIMIT: usize = 8192;
-const DEADLINE: Duration = Duration::from_secs(2);
+const MAX_DELIVERY: usize = 4096;
 
 /// No server-controlled text, endpoint or credentials in diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
     Endpoint,
     Token,
+    UiConfig,
     Offline,
     Unauthorized,
     Unavailable,
@@ -32,6 +36,7 @@ impl fmt::Display for Failure {
         out.write_str(match self {
             Self::Endpoint => "TERMINAL_ENDPOINT: нужен http://127.0.0.1:<порт>",
             Self::Token => "TERMINAL_READ_TOKEN: нужны 32–128 печатных ASCII-символов без пробелов",
+            Self::UiConfig => "Проверьте TERMINAL_UI_RUNTIME, TERMINAL_UI_CLIENT и отдельный TERMINAL_UI_CLIENT_TOKEN",
             Self::Offline => "Нет связи с демоном или истёк срок запроса",
             Self::Unauthorized => "Нет доступа к чтению",
             Self::Unavailable => "Снимок пока не опубликован",
@@ -44,17 +49,30 @@ impl fmt::Display for Failure {
 }
 impl std::error::Error for Failure {}
 
-#[derive(Default)]
-struct Flight {
-    cancelled: bool,
-    socket: Option<TcpStream>,
+#[derive(PartialEq, Eq)]
+enum Flight {
+    Idle,
+    Active,
+    Cancelled,
 }
 
-pub struct Reader {
+struct Transport {
     address: SocketAddr,
     token: String,
     flight: Mutex<Flight>,
+    wake: Condvar,
 }
+
+enum Request<'a> {
+    Snapshot,
+    Wait(&'a str),
+}
+
+fn valid_token(token: &str) -> bool {
+    (32..=128).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_graphic())
+}
+
+pub struct Reader(Transport);
 
 impl Reader {
     pub fn from_env() -> Result<Self, Failure> {
@@ -73,60 +91,226 @@ impl Reader {
                     .filter(|p| *p != 0 && p.to_string() == s)
             })
             .ok_or(Failure::Endpoint)?;
-        if !(32..=128).contains(&token.len()) || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        if !valid_token(&token) {
             return Err(Failure::Token);
         }
-        Ok(Self {
-            address: (Ipv4Addr::LOCALHOST, port).into(),
+        Ok(Self(Transport::new(
+            (Ipv4Addr::LOCALHOST, port).into(),
             token,
-            flight: Mutex::default(),
-        })
+        )))
     }
 
     pub fn cancel(&self) {
-        let mut flight = self.flight.lock().unwrap();
-        flight.cancelled = true;
-        if let Some(socket) = flight.socket.take() {
-            let _ = socket.shutdown(Shutdown::Both);
+        self.0.cancel();
+    }
+
+    pub fn fetch(&self) -> Result<Publication, Failure> {
+        self.0.exchange(Request::Snapshot, Publication::decode)
+    }
+}
+
+/// Dropping the owner interrupts even a worker already blocked in `wait`.
+pub struct UiClient(Arc<UiWaiter>);
+
+pub struct UiWaiter {
+    transport: Transport,
+    runtime: Id,
+    client: Id,
+    body: String,
+}
+
+impl UiClient {
+    pub fn from_env(reader: &Reader) -> Result<Option<Self>, Failure> {
+        let [Some(runtime), Some(client), Some(token)] = [
+            "TERMINAL_UI_RUNTIME",
+            "TERMINAL_UI_CLIENT",
+            "TERMINAL_UI_CLIENT_TOKEN",
+        ]
+        .map(env::var_os) else {
+            return Ok(None);
+        };
+        Self::new(
+            reader,
+            runtime.into_string().map_err(|_| Failure::UiConfig)?,
+            client.into_string().map_err(|_| Failure::UiConfig)?,
+            token.into_string().map_err(|_| Failure::UiConfig)?,
+        )
+        .map(Some)
+    }
+
+    pub fn new(
+        reader: &Reader,
+        runtime: String,
+        client: String,
+        token: String,
+    ) -> Result<Self, Failure> {
+        if !valid_token(&token) || token == reader.0.token {
+            return Err(Failure::UiConfig);
+        }
+        let runtime = Id::new(runtime).ok_or(Failure::UiConfig)?;
+        let client = Id::new(client).ok_or(Failure::UiConfig)?;
+        let body = serde_json::json!({
+            "runtime": runtime.as_str(), "workspace": WORKSPACE, "client": client.as_str()
+        })
+        .to_string();
+        Ok(Self(Arc::new(UiWaiter {
+            transport: Transport::new(reader.0.address, token),
+            runtime,
+            client,
+            body,
+        })))
+    }
+
+    pub fn waiter(&self) -> Arc<UiWaiter> {
+        self.0.clone()
+    }
+}
+
+impl Drop for UiClient {
+    fn drop(&mut self) {
+        self.0.transport.cancel();
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Idle,
+    Busy,
+    Open { view: View, request_id: Id },
+}
+
+pub const VIEWS: [View; 3] = [View::Summary, View::Indicators, View::Source];
+
+pub fn view_name(view: View) -> &'static str {
+    match view {
+        View::Summary => "summary",
+        View::Indicators => "indicators",
+        View::Source => "source",
+    }
+}
+
+impl UiWaiter {
+    pub fn wait(&self) -> Result<Delivery, Failure> {
+        self.transport
+            .exchange(Request::Wait(&self.body), |bytes| self.decode(bytes))
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Result<Delivery, Failure> {
+        // Empty struct variants (not units) reject additional fields too.
+        #[derive(Deserialize)]
+        #[serde(tag = "status", rename_all = "UPPERCASE", deny_unknown_fields)]
+        enum Reply {
+            Idle {},
+            Busy {},
+            Open {
+                runtime: String,
+                workspace: String,
+                client: String,
+                view: String,
+                request_id: String,
+            },
+        }
+        match serde_json::from_slice(bytes).map_err(|_| Failure::Protocol)? {
+            Reply::Idle {} => Ok(Delivery::Idle),
+            Reply::Busy {} => Ok(Delivery::Busy),
+            Reply::Open {
+                runtime,
+                workspace,
+                client,
+                view,
+                request_id,
+            } if runtime == self.runtime.as_str()
+                && workspace == WORKSPACE
+                && client == self.client.as_str()
+                && !request_id.contains(&self.transport.token) =>
+            {
+                Ok(Delivery::Open {
+                    view: VIEWS
+                        .into_iter()
+                        .find(|&v| view_name(v) == view)
+                        .ok_or(Failure::Protocol)?,
+                    request_id: Id::new(request_id).ok_or(Failure::Protocol)?,
+                })
+            }
+            _ => Err(Failure::Protocol),
+        }
+    }
+}
+
+impl Transport {
+    fn new(address: SocketAddr, token: String) -> Self {
+        Self {
+            address,
+            token,
+            flight: Mutex::new(Flight::Idle),
+            wake: Condvar::new(),
         }
     }
 
+    fn cancel(&self) {
+        *self.flight.lock().unwrap() = Flight::Cancelled;
+        self.wake.notify_one();
+    }
+
     /// Run on a worker. Numeric IPv4 only: no DNS, proxies, redirects or ambient credentials.
-    pub fn fetch(&self) -> Result<Publication, Failure> {
-        if self.flight.lock().unwrap().cancelled {
-            return Err(Failure::Cancelled);
-        }
-        let deadline = Instant::now() + DEADLINE;
-        let mut socket = TcpStream::connect_timeout(&self.address, Duration::from_millis(500))
-            .map_err(|_| Failure::Offline)?;
+    fn exchange<T>(
+        &self,
+        request: Request<'_>,
+        decode: impl FnOnce(&[u8]) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
         {
             let mut flight = self.flight.lock().unwrap();
-            if flight.cancelled || flight.socket.is_some() {
+            if *flight != Flight::Idle {
                 return Err(Failure::Cancelled);
             }
-            flight.socket = Some(socket.try_clone().map_err(|_| Failure::Offline)?);
+            *flight = Flight::Active;
         }
-        let result = self.request(&mut socket, deadline);
+        let (route, tail, seconds, limit) = match request {
+            Request::Snapshot => ("GET /v1/snapshot", "\r\n".into(), 2, MAX_RESPONSE),
+            Request::Wait(body) => (
+                "POST /v1/ui/wait",
+                format!(
+                    "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                ),
+                3,
+                MAX_DELIVERY,
+            ),
+        };
+        let deadline = Instant::now() + Duration::from_secs(seconds);
+        let request = format!(
+            "{route} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nAccept: application/json\r\nConnection: close\r\n{tail}",
+            self.address, self.token
+        );
+        let result = self.request(request.as_bytes(), deadline, limit, decode);
         let mut flight = self.flight.lock().unwrap();
-        flight.socket.take();
-        if flight.cancelled {
+        if *flight == Flight::Cancelled {
             Err(Failure::Cancelled)
         } else {
+            *flight = Flight::Idle;
             result
         }
     }
 
-    fn request(&self, socket: &mut TcpStream, deadline: Instant) -> Result<Publication, Failure> {
-        let request = format!(
-            "GET /v1/snapshot HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
-            self.address, self.token
-        );
+    fn request<T>(
+        &self,
+        request: &[u8],
+        deadline: Instant,
+        limit: usize,
+        decode: impl FnOnce(&[u8]) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        let mut socket = TcpStream::connect_timeout(&self.address, Duration::from_millis(500))
+            .map_err(|_| Failure::Offline)?;
+        if *self.flight.lock().unwrap() == Flight::Cancelled {
+            return Err(Failure::Cancelled);
+        }
         socket
             .set_write_timeout(Some(Duration::from_millis(500)))
             .map_err(|_| Failure::Offline)?;
-        socket
-            .write_all(request.as_bytes())
-            .map_err(|_| Failure::Offline)?;
+        socket.write_all(request).map_err(|_| Failure::Offline)?;
+        // Winsock shutdown does not reliably interrupt an outstanding recv.
+        // Wait on a cancellable condition instead of blocking inside recv.
+        socket.set_nonblocking(true).map_err(|_| Failure::Offline)?;
         let mut bytes = Vec::with_capacity(4096);
         let mut buf = [0; 4096];
         let mut frame = None;
@@ -134,15 +318,29 @@ impl Reader {
             let remaining = deadline
                 .checked_duration_since(Instant::now())
                 .ok_or(Failure::Offline)?;
-            socket
-                .set_read_timeout(Some(remaining))
-                .map_err(|_| Failure::Offline)?;
-            let n = socket.read(&mut buf).map_err(|_| Failure::Offline)?;
-            if n == 0 {
+            let n = match socket.read(&mut buf) {
+                Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    let (flight, _) = self
+                        .wake
+                        .wait_timeout_while(
+                            self.flight.lock().unwrap(),
+                            remaining.min(Duration::from_millis(20)),
+                            |state| *state == Flight::Active,
+                        )
+                        .unwrap();
+                    if *flight == Flight::Cancelled {
+                        return Err(Failure::Cancelled);
+                    }
+                    continue;
+                }
+                Err(_) => return Err(Failure::Offline),
+            };
+            if n == 0 || Instant::now() >= deadline {
                 return Err(Failure::Offline);
             }
             let search = bytes.len().saturating_sub(3);
-            if bytes.len() + n > HEADER_LIMIT + MAX_RESPONSE {
+            if bytes.len() + n > HEADER_LIMIT + limit {
                 return Err(Failure::Limit);
             }
             bytes.extend_from_slice(&buf[..n]);
@@ -152,7 +350,7 @@ impl Reader {
                     if start > HEADER_LIMIT {
                         return Err(Failure::Limit);
                     }
-                    frame = Some((start, content_length(&bytes[..start - 4])?));
+                    frame = Some((start, content_length(&bytes[..start - 4], limit)?));
                 } else if bytes.len() >= HEADER_LIMIT {
                     return Err(Failure::Limit);
                 }
@@ -162,7 +360,7 @@ impl Reader {
                     return Err(Failure::Http);
                 }
                 if bytes.len() == start + length {
-                    return Publication::decode(&bytes[start..]);
+                    return decode(&bytes[start..]);
                 }
             }
         }
@@ -171,7 +369,7 @@ impl Reader {
 
 /// The daemon sends a single Hyper `Full` response with an exact Content-Length.
 /// Reject alternate framing, encodings and all non-200 responses.
-fn content_length(headers: &[u8]) -> Result<usize, Failure> {
+fn content_length(headers: &[u8], limit: usize) -> Result<usize, Failure> {
     let mut lines = std::str::from_utf8(headers)
         .map_err(|_| Failure::Http)?
         .split("\r\n");
@@ -199,7 +397,7 @@ fn content_length(headers: &[u8]) -> Result<usize, Failure> {
                     return Err(Failure::Http);
                 }
                 let n = value.parse::<usize>().map_err(|_| Failure::Http)?;
-                if n > MAX_RESPONSE {
+                if n > limit {
                     return Err(Failure::Limit);
                 }
                 length = Some(n);

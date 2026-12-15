@@ -1,6 +1,7 @@
 package com.boogy777.terminal
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -12,8 +13,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -28,8 +29,8 @@ class DecisionUiTest {
 
     private fun tab(title: String) = ui.onNode(hasText(title) and isSelectable())
 
-    private fun withChartModel(test: (TerminalViewModel) -> Unit) {
-        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TerminalViewModel::class.java] }
+    private fun withChartModel(test: (TerminalSession) -> Unit) {
+        val model = ui.awaitSession()
         val item = model.market.value.selected
         val demo = model.market.value.demo
         val page = model.page
@@ -47,6 +48,60 @@ class DecisionUiTest {
                 if (matrix) model.openMatrix()
                 model.navigate(page)
             }
+        }
+    }
+
+    @Test
+    fun positioningFollowsTheFutureAndNeverReplacesThePriceSeries() = withChartModel { model ->
+        val original = model.book
+        val si = Instrument("SiZ6", "Доллар США", InstrumentKind.FUTURE)
+        val ri = Instrument("RIH7", "Индекс РТС", InstrumentKind.FUTURE)
+        val fixture = SavedList("position-test", "Участники", listOf(si, ri, instruments.first()))
+        try {
+            ui.runOnIdle {
+                model.switchSource(true)
+                model.updateLists(original.save(fixture).display(fixture.id))
+                model.select(si)
+                model.openChart("d1")
+            }
+            fun open(family: String) {
+                tab("Позиции").performScrollTo().performClick()
+                val title = "Семейство $family · все активные серии"
+                ui.waitUntil(15_000) { ui.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+            }
+            open("Si")
+            ui.onNodeWithText("Цена · SiZ6").assertExists()
+            ui.onNodeWithText("Демо-данные").assertExists()
+            ui.onNodeWithText("Контракты").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Лица по направлениям").performScrollTo().assertIsDisplayed()
+            ui.onNode((hasText("Изменение") or hasText("Δ нетто")) and isSelectable())
+                .performScrollTo().performClick().assertIsSelected()
+            ui.onNodeWithContentDescription("Следующее наблюдение").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Предыдущее наблюдение").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("Следующее наблюдение").assertIsEnabled()
+            tab("Дисбаланс").performScrollTo().performClick().assertIsSelected()
+            ui.onNodeWithText("Позиции · %", substring = true).assertExists()
+            if (InstrumentationRegistry.getArguments().getString("positionPreview") == "true") {
+                ui.onNodeWithText("Лица по направлениям").performScrollTo().assertIsDisplayed()
+                ui.onNodeWithText("Позиции участников").performScrollTo().assertIsDisplayed()
+                ui.waitForIdle()
+                val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+                ui.activity.cacheDir.resolve("position-demo.png").outputStream().use {
+                    check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                image.recycle()
+            }
+            ui.runOnIdle { model.select(ri) }
+            open("RI")
+            ui.onNodeWithText("Цена · RIH7").assertExists()
+            ui.onNodeWithText("Семейство Si", substring = true).assertDoesNotExist()
+            ui.runOnIdle { model.select(instruments.first()) }
+            tab("Позиции").assertDoesNotExist()
+            ui.onNodeWithText("Позиции участников").assertDoesNotExist()
+            assertEquals("d1", model.frame)
+        } finally {
+            ui.runOnIdle { model.updateLists(original) }
         }
     }
 

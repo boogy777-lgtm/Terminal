@@ -2,7 +2,7 @@
 //! alone determines finality; staging never enters the daily projection.
 
 use crate::{
-    computation, persistence, storage, ClosedBar, Error, Event, Runtime, BATCH, MAX_RECORD_BYTES,
+    computation, persistence, storage, ClosedBar, Error, Event, Runtime, MAX_RECORD_BYTES,
 };
 use std::cmp::Ordering;
 use terminal_application::journal::{Finality, RecoveryJournal};
@@ -104,12 +104,13 @@ impl<J: RecoveryJournal> Runtime<J> {
     /// Return the most recent staged observation if no final for its exact date
     /// is durable. A later closed date does not resolve an earlier missing one.
     pub fn pending_forming(&self) -> Result<Option<FormingBar>, Error> {
+        if self.recovery_required {
+            return Err(Error::Closed);
+        }
         let (_, Some(latest)) = self.forming_tail(&self.forming_stream())? else {
             return Ok(None);
         };
-        if self.state.lookup(&latest.bar.date).is_ok()
-            || (self.recovery_required && self.final_in_unapplied_tail(&latest.bar.date)?)
-        {
+        if self.state.lookup(&latest.bar.date).is_ok() {
             return Ok(None);
         }
         Ok(Some(latest))
@@ -171,32 +172,5 @@ impl<J: RecoveryJournal> Runtime<J> {
                 available_at,
             }),
         ))
-    }
-
-    fn final_in_unapplied_tail(&self, date: &str) -> Result<bool, Error> {
-        // A final may have survived a failed apply/publish. In this case only
-        // the unapplied suffix of the closed stream needs to be examined.
-        let event_id = format!("daily:{date}");
-        let mut after = self.state.seq;
-        let mut page = Vec::with_capacity(BATCH);
-        loop {
-            self.journal
-                .read_events_into(&self.key.stream, after, BATCH, &mut page)
-                .map_err(storage)?;
-            let Some(last) = page.last() else {
-                return Ok(false);
-            };
-            if last.record.sequence <= after {
-                return Err(Error::Invalid("closed journal tail order"));
-            }
-            if page.iter().any(|entry| {
-                entry.metadata.as_ref().is_some_and(|meta| {
-                    meta.finality == Finality::Final && meta.event_id == event_id
-                })
-            }) {
-                return Ok(true);
-            }
-            after = last.record.sequence;
-        }
     }
 }

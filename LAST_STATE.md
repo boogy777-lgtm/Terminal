@@ -1,13 +1,13 @@
-rev:88
-round:9
+rev:103
+round:12
 phase:BUILD
-status:awaiting_user
+status:verified
 root:.
 source:https://github.com/boogy777-lgtm/workflow-playbook/tree/main@187af7951f51703126b1baa0a6f3b430162070f1
 storage:git:https://github.com/boogy777-lgtm/Terminal
-base:sha256:5a13d5f372d34322b9cc3861d4d9b1797ee8a86da572fdd7689e3e83b3c14edd
-cursor:P0/positioning
+base:sha256:b0da573c990a77b3d20c918f515e2179f2a00394190563b7c96e88442177c437
+cursor:P0/LOCAL50
 inflight:-
-last:Android 1.7.0 pre-release v1.7.0 and SHA verified. Spec 0.7 V135: FUTOI dated public ISS and metrics tested, 35/254 requirements, 73/100 AT. Rust 298 passed plus HTTPS, 30 contracts, fmt, Clippy and core guard passed.
-next:Review release and historical Si report. Next: explicit catalog/price binding, Graph integration and native positioning widget (AT-94).
-block:MOEX latest=1 returned ERROR_MESSAGE. Authorized APIM not verified. First Finam scenario remains plan-only by user instruction.
+last:V179: 85/254 MET (+50 over 07bdd1e, 0 lost), 82/100 AT. Workspace 529, Desktop 22/20, Android 55 JVM and 43 API35, Python 32. GPUI retest passed.
+next:Verify exact outgoing payload and history for the local 85 milestone. Continue with C05 isolation and C04 production identity, C07 active cancellation and C08 native chat.
+block:X1..X9, Finam plan-only. Local commits every 50; no push. Next milestone 135.

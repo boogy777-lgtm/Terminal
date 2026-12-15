@@ -1,11 +1,15 @@
 #![forbid(unsafe_code)]
 
 mod filesystem;
+#[cfg(test)]
+mod github_tests;
+mod recovery;
+pub mod weights;
 
 use std::collections::HashSet;
 use std::io::Read;
 use std::num::NonZeroU64;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use terminal_update::{
@@ -17,6 +21,7 @@ use ureq::{Agent, Body};
 use url::Url;
 
 pub use filesystem::{FilesystemStage, VerifiedFile};
+pub use recovery::{FileRecoveryProfile, ProfileData, ProfilePhase};
 
 const REPO_API: &str = "https://api.github.com/repos/boogy777-lgtm/Terminal";
 const PAGE_SIZE: usize = 20;
@@ -84,10 +89,102 @@ impl GithubDownloader {
                 && (primary_limit || retry_after.is_some()))
         {
             return Err(UpdateError::RateLimited {
-                retry_after_seconds: retry_after.and_then(|v| v.to_str().ok()?.parse().ok()),
+                retry_after_seconds: retry_after
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|value| retry_after_seconds(value, SystemTime::now())),
             });
         }
+        if github_api && response.status() == StatusCode::FORBIDDEN {
+            // Secondary throttling may have neither Retry-After nor a zero
+            // primary quota. Read a bounded error document without exposing it.
+            let mut bytes = Vec::new();
+            response
+                .into_body()
+                .into_reader()
+                .take(8193)
+                .read_to_end(&mut bytes)?;
+            check_cancelled(cancel)?;
+            if bytes.len() <= 8192
+                && serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .ok()
+                    .and_then(|value| value.get("message")?.as_str().map(str::to_ascii_lowercase))
+                    .is_some_and(|message| {
+                        message.contains("secondary rate limit")
+                            || message.contains("api rate limit exceeded")
+                    })
+            {
+                return Err(UpdateError::RateLimited {
+                    retry_after_seconds: None,
+                });
+            }
+            return Err(UpdateError::Transport("GitHub HTTP 403".into()));
+        }
         Ok(response)
+    }
+}
+
+// GitHub normally sends delta-seconds. Also accept the current HTTP-date
+// format, rounding up so a fractional second never causes an early retry.
+fn retry_after_seconds(value: &str, now: SystemTime) -> Option<u64> {
+    let value = value.trim();
+    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        return value.parse().ok();
+    }
+    let b = value.as_bytes();
+    if b.len() != 29
+        || ![b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat", b"Sun"]
+            .iter()
+            .any(|weekday| *weekday == &b[..3])
+        || &b[3..5] != b", "
+        || b[7] != b' '
+        || b[11] != b' '
+        || b[16] != b' '
+        || b[19] != b':'
+        || b[22] != b':'
+        || &b[25..] != b" GMT"
+    {
+        return None;
+    }
+    let number = |bytes: &[u8]| -> Option<u64> {
+        if bytes.iter().all(u8::is_ascii_digit) {
+            std::str::from_utf8(bytes).ok()?.parse().ok()
+        } else {
+            None
+        }
+    };
+    let day = number(&b[5..7])?;
+    let month = [
+        b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov",
+        b"Dec",
+    ]
+    .iter()
+    .position(|m| *m == &b[8..11])?;
+    let year = number(&b[12..16])?;
+    let hour = number(&b[17..19])?;
+    let minute = number(&b[20..22])?;
+    let second = number(&b[23..25])?;
+    let leap = |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
+    let mut months = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if leap(year) {
+        months[1] = 29;
+    }
+    if year < 1970 || day == 0 || day > months[month] || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let days = (1970..year)
+        .map(|y| if leap(y) { 366 } else { 365 })
+        .sum::<u64>()
+        + months[..month].iter().sum::<u64>()
+        + day
+        - 1;
+    let deadline = UNIX_EPOCH.checked_add(Duration::from_secs(
+        days * 86_400 + hour * 3_600 + minute * 60 + second,
+    ))?;
+    match deadline.duration_since(now) {
+        Ok(remaining) => remaining
+            .as_secs()
+            .checked_add(u64::from(remaining.subsec_nanos() != 0)),
+        Err(_) => Some(0),
     }
 }
 
@@ -293,7 +390,13 @@ fn read_pages(
             "{REPO_API}/releases?per_page={PAGE_SIZE}&page={}",
             index + 1
         );
-        let etag = pages.get(index).and_then(|page| page.etag.as_ref());
+        // A 304 need not repeat Link metadata. A formerly last page can acquire
+        // a next page without changing its body, so re-fetch the terminal page
+        // unconditionally rather than treating an old absence of Link as current.
+        let etag = pages
+            .get(index)
+            .filter(|page| page.has_next)
+            .and_then(|page| page.etag.as_ref());
         let response = fetch(&url, etag)?;
         if response.status() == StatusCode::NOT_MODIFIED {
             if etag.is_none() {
@@ -405,14 +508,18 @@ mod tests {
         );
         let mut tags = Vec::new();
         let cached = read_pages(&mut cache, &(), |_, etag| {
-            tags.push(etag.unwrap().to_str().unwrap().to_owned());
-            Ok(Response::builder()
-                .status(304)
-                .body(Body::builder().data(Vec::new()))
-                .unwrap())
+            tags.push(etag.map(|value| value.to_str().unwrap().to_owned()));
+            Ok(if etag.is_some() {
+                Response::builder()
+                    .status(304)
+                    .body(Body::builder().data(Vec::new()))
+                    .unwrap()
+            } else {
+                page("v1.0.0", false)
+            })
         })
         .unwrap();
-        assert_eq!(tags, ["\"v2.0.0\"", "\"v1.0.0\""]);
+        assert_eq!(tags, [Some("\"v2.0.0\"".into()), None]);
         assert_eq!(
             cached.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(),
             ["v2.0.0", "v1.0.0"]

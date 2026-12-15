@@ -1,0 +1,13 @@
+[package]
+name = "terminal-provider-tradingview"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+terminal-data = { path = "../../../crates/terminal-data" }
+terminal-domain = { path = "../../../crates/terminal-domain" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

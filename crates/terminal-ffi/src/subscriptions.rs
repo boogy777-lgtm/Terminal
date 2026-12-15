@@ -1,17 +1,25 @@
 //! Pull-only review subscriptions. Coalescing here affects display snapshots,
 //! not the observations calculated by the application.
+use crate::admission::{LoadTicketV1, WorkerLease};
 use crate::{BarV2, ReviewedSeriesV1};
 use std::collections::VecDeque;
 use std::fmt;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::thread;
+use std::time::{Duration, Instant};
 use terminal_domain::multiscale::{check_input_count, validate_periods, Source, TimedBar};
 
 const WORKERS: u32 = 2;
 const MAX_QUEUED: usize = 8;
 const MAX_SUBSCRIPTIONS: usize = 16;
 const MAX_BATCH_SERIES: u32 = 3;
+// The Android bridge polls at 25ms; limit first batches to 10/s per executor.
+const PUBLICATION_INTERVAL: Duration = Duration::from_millis(100);
+// A reader that stops polling must not hold up the other readers.
+const PUBLICATION_WAITER_IDLE: Duration = Duration::from_millis(250);
+// The expiry thread sleeps until the earliest actual deadline, not on a timer.
+const SNAPSHOT_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct ReviewJobV1 {
@@ -118,6 +126,45 @@ impl ReviewSubscriptionV1 {
         bars: Vec<BarV2>,
         periods: Vec<i32>,
     ) -> Result<ReviewJobV1, ReviewSubscriptionErrorV1> {
+        self.submit_inner(generation, source, bars, periods, None)
+    }
+
+    /// Submit only after admission. The reservation belongs to this work until
+    /// the queue removes it or the worker physically finishes, even if cancelled.
+    pub fn submit_admitted(
+        self: Arc<Self>,
+        generation: u64,
+        source: String,
+        bars: Vec<BarV2>,
+        periods: Vec<i32>,
+        ticket: Arc<LoadTicketV1>,
+    ) -> Result<ReviewJobV1, ReviewSubscriptionErrorV1> {
+        let lease = ticket
+            .claim()
+            .ok_or_else(|| ReviewSubscriptionErrorV1::InvalidRequest {
+                reason: "ticket not admitted, retired, or already assigned".into(),
+            })?;
+        self.submit_inner(generation, source, bars, periods, Some(lease))
+    }
+
+    /// Consumes up to `max_series` complete series (clamped to 1..=3).
+    /// A mismatched job/generation never consumes any part of the current snapshot.
+    /// First batches share a 100ms executor-wide cadence; additional batches
+    /// of that job drain immediately. Unread snapshots expire after 60 seconds.
+    pub fn next_batch(&self, job: ReviewJobV1, max_series: u32) -> ReviewBatchV1 {
+        self.next_batch_inner(job, max_series)
+    }
+}
+
+impl ReviewSubscriptionV1 {
+    fn submit_inner(
+        self: Arc<Self>,
+        generation: u64,
+        source: String,
+        bars: Vec<BarV2>,
+        periods: Vec<i32>,
+        lease: Option<WorkerLease>,
+    ) -> Result<ReviewJobV1, ReviewSubscriptionErrorV1> {
         let mut state = self.state.lock().unwrap();
         let slot = state.as_mut().ok_or(ReviewSubscriptionErrorV1::Stopped)?;
         let input = ReviewInput::checked(source, bars, periods)?;
@@ -129,14 +176,21 @@ impl ReviewSubscriptionV1 {
             owner: Arc::downgrade(&self),
             job,
             input,
+            lease,
         })?;
+        self.pool.reaper.remove(&self);
+        if let Some((old, _)) = &slot.current {
+            self.pool.publication.remove(old.id);
+        }
         slot.current = Some((job, Outcome::Pending));
         Ok(job)
     }
 
-    /// Consumes up to `max_series` complete series (clamped to 1..=3).
-    /// A mismatched job/generation never consumes any part of the current snapshot.
-    pub fn next_batch(&self, job: ReviewJobV1, max_series: u32) -> ReviewBatchV1 {
+    fn next_batch_inner(&self, job: ReviewJobV1, max_series: u32) -> ReviewBatchV1 {
+        self.next_batch_at(job, max_series, Instant::now())
+    }
+
+    fn next_batch_at(&self, job: ReviewJobV1, max_series: u32, now: Instant) -> ReviewBatchV1 {
         use ReviewUpdateV1 as Update;
         let mut state = self.state.lock().unwrap();
         let Some(slot) = state.as_mut() else {
@@ -151,11 +205,27 @@ impl ReviewSubscriptionV1 {
                 update: Update::Superseded,
             };
         };
+        if outcome.expire(self.pool.snapshot_ttl, now) {
+            self.pool.reaper.remove(self);
+            self.pool.publication.remove(current.id);
+        }
         let update = if *current == job {
             match outcome {
                 Outcome::Pending => Update::Pending,
                 Outcome::Running => Update::Running,
-                Outcome::Ready(ready) => {
+                Outcome::Ready { started: false, .. }
+                    if !self.pool.publication.acquire(current.id, now) =>
+                {
+                    Update::Pending
+                }
+                Outcome::Ready {
+                    series: ready,
+                    started,
+                    ..
+                } => {
+                    if !*started {
+                        *started = true;
+                    }
                     let count = ready
                         .len()
                         .min(max_series.clamp(1, MAX_BATCH_SERIES) as usize);
@@ -163,6 +233,7 @@ impl ReviewSubscriptionV1 {
                     let has_more = !ready.is_empty();
                     if !has_more {
                         *outcome = Outcome::Consumed;
+                        self.pool.reaper.remove(self);
                     }
                     Update::Batch { series, has_more }
                 }
@@ -180,7 +251,10 @@ impl ReviewSubscriptionV1 {
             update,
         }
     }
+}
 
+#[uniffi::export]
+impl ReviewSubscriptionV1 {
     /// Cancels pending or undelivered work for this exact job and generation.
     pub fn cancel(&self, job: ReviewJobV1) {
         let mut state = self.state.lock().unwrap();
@@ -188,19 +262,25 @@ impl ReviewSubscriptionV1 {
             if *current == job
                 && matches!(
                     outcome,
-                    Outcome::Pending | Outcome::Running | Outcome::Ready(_)
+                    Outcome::Pending | Outcome::Running | Outcome::Ready { .. }
                 )
             {
                 *outcome = Outcome::Cancelled;
                 self.pool.queue.remove(self);
+                self.pool.reaper.remove(self);
+                self.pool.publication.remove(current.id);
             }
         }
     }
 
     pub fn stop(&self) {
         let mut state = self.state.lock().unwrap();
-        if state.take().is_some() {
+        if let Some(slot) = state.take() {
             self.pool.queue.remove(self);
+            self.pool.reaper.remove(self);
+            if let Some((job, _)) = slot.current {
+                self.pool.publication.remove(job.id);
+            }
             self.pool.subscriptions.fetch_sub(1, Ordering::Relaxed);
         }
     }
@@ -230,10 +310,26 @@ struct Slot {
 enum Outcome {
     Pending,
     Running,
-    Ready(VecDeque<ReviewedSeriesV1>),
+    Ready {
+        series: VecDeque<ReviewedSeriesV1>,
+        published: Instant,
+        started: bool,
+    },
     Failed(String),
     Cancelled,
     Consumed,
+}
+
+impl Outcome {
+    fn expire(&mut self, ttl: Duration, now: Instant) -> bool {
+        if matches!(self, Self::Ready { published, .. } if now.saturating_duration_since(*published) >= ttl)
+        {
+            *self = Self::Consumed;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 struct ReviewInput {
@@ -268,6 +364,7 @@ struct Work {
     owner: Weak<ReviewSubscriptionV1>,
     job: ReviewJobV1,
     input: ReviewInput,
+    lease: Option<WorkerLease>,
 }
 
 impl Work {
@@ -282,14 +379,34 @@ impl Work {
         })
     }
 
-    fn finish(&self, result: Outcome) {
-        self.transition(|outcome| {
-            if matches!(outcome, Outcome::Running) {
-                *outcome = result;
-                true
+    fn finish(&mut self, result: Outcome) {
+        let lease = self.lease.take();
+        let Some(handle) = self.owner.upgrade() else {
+            return;
+        };
+        handle.transition(self.job, |outcome| {
+            let published = if matches!(outcome, Outcome::Running) {
+                if lease.as_ref().is_none_or(WorkerLease::is_live) {
+                    if let Outcome::Ready { published, .. } = &result {
+                        handle.pool.reaper.schedule(
+                            self.owner.clone(),
+                            self.job,
+                            *published + handle.pool.snapshot_ttl,
+                        );
+                    }
+                    *outcome = result;
+                    true
+                } else {
+                    *outcome = Outcome::Cancelled;
+                    false
+                }
             } else {
                 false
-            }
+            };
+            // Keep the reservation until completion is recorded, before releasing
+            // the subscription lock so polling cannot race ticket.finish(true).
+            drop(lease);
+            published
         });
     }
 
@@ -302,6 +419,15 @@ impl Work {
     fn run(mut self) {
         if !self.start() {
             return;
+        }
+        #[cfg(test)]
+        if let Some(gate) = self
+            .owner
+            .upgrade()
+            .and_then(|owner| owner.pool.test_gate.lock().unwrap().clone())
+        {
+            gate.started.send(self.job).unwrap();
+            gate.resume.lock().unwrap().recv().unwrap();
         }
         let running = |work: &Work| work.transition(|outcome| matches!(outcome, Outcome::Running));
         let mut bars: Vec<TimedBar> = Vec::with_capacity(self.input.bars.len());
@@ -323,11 +449,14 @@ impl Work {
         );
         if running(&self) {
             let outcome = match result {
-                Ok(series) => {
-                    Outcome::Ready(series.into_iter().map(ReviewedSeriesV1::from).collect())
-                }
+                Ok(series) => Outcome::Ready {
+                    series: series.into_iter().map(ReviewedSeriesV1::from).collect(),
+                    published: Instant::now(),
+                    started: false,
+                },
                 Err(error) => Outcome::Failed(error.to_string()),
             };
+            drop(bars);
             self.finish(outcome);
         }
     }
@@ -337,28 +466,54 @@ struct Pool {
     queue: Arc<Queue>,
     subscriptions: AtomicUsize,
     next_id: AtomicU64,
+    reaper: Arc<Reaper>,
+    publication: Publication,
+    snapshot_ttl: Duration,
+    #[cfg(test)]
+    test_gate: Mutex<Option<Arc<TestGate>>>,
 }
 
 impl Pool {
     fn new() -> Arc<Self> {
+        Self::with_ttl(SNAPSHOT_TTL)
+    }
+
+    fn with_ttl(snapshot_ttl: Duration) -> Arc<Self> {
         Arc::new(Self {
             queue: Arc::new(Queue::default()),
             subscriptions: AtomicUsize::new(0),
             next_id: AtomicU64::new(1),
+            reaper: Arc::new(Reaper::default()),
+            publication: Publication::default(),
+            snapshot_ttl,
+            #[cfg(test)]
+            test_gate: Mutex::new(None),
         })
     }
 
     fn start() -> Option<Arc<Self>> {
         let pool = Self::new();
+        pool.start_threads().then_some(pool)
+    }
+
+    fn start_threads(self: &Arc<Self>) -> bool {
+        let reaper = self.reaper.clone();
+        if thread::Builder::new()
+            .name("terminal-review-reaper".into())
+            .spawn(move || reaper.run())
+            .is_err()
+        {
+            return false;
+        }
         let mut started = false;
         for index in 0..WORKERS {
-            let queue = pool.queue.clone();
+            let queue = self.queue.clone();
             started |= thread::Builder::new()
                 .name(format!("terminal-review-{index}"))
                 .spawn(move || queue.run())
                 .is_ok();
         }
-        started.then_some(pool)
+        started
     }
 
     fn subscribe(self: &Arc<Self>) -> Result<Arc<ReviewSubscriptionV1>, ReviewSubscriptionErrorV1> {
@@ -381,14 +536,161 @@ impl Pool {
 }
 
 #[derive(Default)]
+struct Publication {
+    state: Mutex<PublicationState>,
+}
+
+#[derive(Default)]
+struct PublicationState {
+    next: Option<Instant>,
+    waiting: VecDeque<(u64, Instant)>,
+}
+
+impl Publication {
+    fn acquire(&self, id: u64, now: Instant) -> bool {
+        let mut state = self.state.lock().unwrap();
+        state
+            .waiting
+            .retain(|(_, seen)| now.saturating_duration_since(*seen) < PUBLICATION_WAITER_IDLE);
+        if let Some((_, seen)) = state.waiting.iter_mut().find(|(waiting, _)| *waiting == id) {
+            *seen = now;
+        } else {
+            state.waiting.push_back((id, now));
+        }
+        if state
+            .waiting
+            .front()
+            .is_some_and(|(waiting, _)| *waiting == id)
+            && state.next.is_none_or(|next| now >= next)
+        {
+            state.waiting.pop_front();
+            state.next = Some(now + PUBLICATION_INTERVAL);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn remove(&self, id: u64) {
+        self.state
+            .lock()
+            .unwrap()
+            .waiting
+            .retain(|(waiting, _)| *waiting != id);
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.reaper.shutdown();
+        self.queue.shutdown();
+    }
+}
+
+#[derive(Default)]
+struct Reaper {
+    state: Mutex<ReaperState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct ReaperState {
+    entries: Vec<Expiry>,
+    stopped: bool,
+}
+
+struct Expiry {
+    owner: Weak<ReviewSubscriptionV1>,
+    job: ReviewJobV1,
+    deadline: Instant,
+}
+
+impl Reaper {
+    fn schedule(&self, owner: Weak<ReviewSubscriptionV1>, job: ReviewJobV1, deadline: Instant) {
+        let mut state = self.state.lock().unwrap();
+        state.entries.retain(|entry| !entry.owner.ptr_eq(&owner));
+        state.entries.push(Expiry {
+            owner,
+            job,
+            deadline,
+        });
+        self.changed.notify_one();
+    }
+
+    fn remove(&self, owner: &ReviewSubscriptionV1) {
+        let mut state = self.state.lock().unwrap();
+        let before = state.entries.len();
+        state
+            .entries
+            .retain(|entry| !std::ptr::eq(entry.owner.as_ptr(), owner));
+        if state.entries.len() != before {
+            self.changed.notify_one();
+        }
+    }
+
+    fn shutdown(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.stopped = true;
+        state.entries.clear();
+        self.changed.notify_one();
+    }
+
+    fn run(&self) {
+        loop {
+            let entry = {
+                let mut state = self.state.lock().unwrap();
+                loop {
+                    if state.stopped {
+                        return;
+                    }
+                    let Some((index, deadline)) = state
+                        .entries
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, entry)| entry.deadline)
+                        .map(|(index, entry)| (index, entry.deadline))
+                    else {
+                        state = self.changed.wait(state).unwrap();
+                        continue;
+                    };
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        break state.entries.swap_remove(index);
+                    }
+                    state = self.changed.wait_timeout(state, remaining).unwrap().0;
+                }
+            };
+            // Never take a subscriber lock under the reaper lock: submission,
+            // cancellation and stop take them in the opposite order.
+            if let Some(handle) = entry.owner.upgrade() {
+                let ttl = handle.pool.snapshot_ttl;
+                if handle.transition(entry.job, |outcome| outcome.expire(ttl, Instant::now())) {
+                    handle.pool.publication.remove(entry.job.id);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+struct TestGate {
+    started: std::sync::mpsc::Sender<ReviewJobV1>,
+    resume: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+#[derive(Default)]
 struct Queue {
     jobs: Mutex<VecDeque<Work>>,
     available: Condvar,
+    stopped: AtomicBool,
 }
 
 impl Queue {
     fn enqueue(&self, work: Work) -> Result<(), ReviewSubscriptionErrorV1> {
         let mut jobs = self.jobs.lock().unwrap();
+        if self.stopped.load(Ordering::Relaxed) {
+            return Err(ReviewSubscriptionErrorV1::Stopped);
+        }
         if let Some(index) = jobs
             .iter()
             .position(|pending| pending.owner.ptr_eq(&work.owner))
@@ -411,15 +713,25 @@ impl Queue {
             .retain(|work| !std::ptr::eq(work.owner.as_ptr(), owner));
     }
 
-    fn run(&self) -> ! {
+    fn shutdown(&self) {
+        let mut jobs = self.jobs.lock().unwrap();
+        self.stopped.store(true, Ordering::Relaxed);
+        jobs.clear();
+        self.available.notify_all();
+    }
+
+    fn run(&self) {
         loop {
             let work = {
                 let jobs = self.jobs.lock().unwrap();
                 let mut jobs = self
                     .available
-                    .wait_while(jobs, |jobs| jobs.is_empty())
+                    .wait_while(jobs, |jobs| {
+                        jobs.is_empty() && !self.stopped.load(Ordering::Relaxed)
+                    })
                     .unwrap();
-                jobs.pop_front().unwrap()
+                let Some(work) = jobs.pop_front() else { return };
+                work
             };
             // Never take a subscriber lock while holding the queue lock.
             work.run();
@@ -428,8 +740,24 @@ impl Queue {
 }
 
 #[cfg(test)]
+#[path = "subscriptions_slow_tests.rs"]
+mod slow_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::admission::{Admission, LoadClassV1};
+
+    fn wait_until(mut predicate: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !predicate() {
+            assert!(
+                Instant::now() < deadline,
+                "executor did not progress within 10s"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
 
     fn submit(
         subscription: &Arc<ReviewSubscriptionV1>,
@@ -438,6 +766,249 @@ mod tests {
         subscription
             .clone()
             .submit(generation, "h1".into(), Vec::new(), vec![21, 50])
+    }
+
+    #[test]
+    fn admitted_worker_keeps_charge_until_cancelled_work_really_returns() {
+        let admission = Admission::new();
+        let ticket = admission
+            .request(LoadClassV1::Study, "review".into())
+            .unwrap();
+        let other = admission
+            .request(LoadClassV1::Study, "other".into())
+            .unwrap();
+        assert!(ticket.admitted() && other.admitted());
+        let pool = Pool::new();
+        let subscription = pool.subscribe().unwrap();
+        let job = subscription
+            .clone()
+            .submit_admitted(1, "h1".into(), Vec::new(), vec![21], ticket.clone())
+            .unwrap();
+        assert!(subscription
+            .clone()
+            .submit_admitted(2, "h1".into(), Vec::new(), vec![21], ticket.clone(),)
+            .is_err());
+        let work = pool.queue.jobs.lock().unwrap().pop_front().unwrap();
+        let mut slot = subscription.state.lock().unwrap();
+        slot.as_mut().unwrap().current = Some((job, Outcome::Cancelled));
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            ready_tx.send(()).unwrap();
+            work.run();
+        });
+        ready_rx.recv().unwrap();
+        assert!(!ticket.finish(false));
+        let selected = admission
+            .request(LoadClassV1::Selected, "waiting".into())
+            .unwrap();
+        assert!(!selected.admitted());
+        assert_eq!(admission.memory_used(), 96 * 1024 * 1024);
+        drop(slot);
+        worker.join().unwrap();
+        assert!(selected.admitted());
+        assert!(!ticket.finish(true));
+        assert!(selected.finish(true) && other.finish(true));
+        assert_eq!(admission.memory_used(), 0);
+    }
+
+    // ENG-10 / round 11: offline locked workspace dependencies, native Rust test.
+    // Before-run budgets: 16 publications, 260 bars, 3 series/snapshot,
+    // one retained snapshot, <=3 series/batch, <=600 points/series,
+    // 120ms TTL; one additional publication checks batch release.
+    // Timings are observations, not real-time scheduling guarantees.
+    #[test]
+    fn stalled_reader_profile_uses_executor_and_releases_snapshots() {
+        const PUBLICATIONS: u32 = 16;
+        const TTL: Duration = Duration::from_millis(120);
+        let pool = Pool::with_ttl(TTL);
+        assert!(pool.start_threads());
+        let handle = pool.subscribe().unwrap();
+        let profile_start = Instant::now();
+        let mut previous = None;
+        let mut previous_published = None;
+        let mut retained_peak = 0;
+        let mut series_peak = 0;
+        let mut points_peak = 0;
+        let mut replacement_ages = Vec::new();
+
+        for generation in 0..PUBLICATIONS {
+            let bars = terminal_application::fixture::daily(generation, 260)
+                .into_iter()
+                .map(BarV2::from)
+                .collect();
+            let job = handle
+                .clone()
+                .submit(u64::from(generation), "h1".into(), bars, vec![9, 21, 50])
+                .unwrap();
+            if let Some(published) = previous_published {
+                replacement_ages.push(Instant::now().duration_since(published));
+            }
+            if let Some(old) = previous {
+                assert_eq!(
+                    handle.next_batch(old, u32::MAX).update,
+                    ReviewUpdateV1::Superseded
+                );
+            }
+            wait_until(|| {
+                let state = handle.state.lock().unwrap();
+                matches!(state.as_ref().unwrap().current.as_ref(),
+                    Some((current, Outcome::Ready { .. })) if *current == job)
+            });
+            let state = handle.state.lock().unwrap();
+            let Some((
+                current,
+                Outcome::Ready {
+                    series, published, ..
+                },
+            )) = state.as_ref().unwrap().current.as_ref()
+            else {
+                panic!("worker did not publish the expected snapshot");
+            };
+            assert_eq!(*current, job);
+            retained_peak = retained_peak.max(1);
+            series_peak = series_peak.max(series.len());
+            assert_eq!(series.len(), 3);
+            for item in series {
+                points_peak = points_peak.max(item.points.len());
+                assert!(item.points.len() <= 600);
+            }
+            previous_published = Some(*published);
+            previous = Some(job);
+        }
+
+        let last = previous.unwrap();
+        let published = {
+            let state = handle.state.lock().unwrap();
+            let Some((_, Outcome::Ready { published, .. })) =
+                state.as_ref().unwrap().current.as_ref()
+            else {
+                panic!("last snapshot missing")
+            };
+            *published
+        };
+        // Do not call next_batch: the independent reaper must release an idle reader.
+        wait_until(|| {
+            let state = handle.state.lock().unwrap();
+            matches!(
+                state.as_ref().unwrap().current.as_ref(),
+                Some((_, Outcome::Consumed))
+            )
+        });
+        let expiry_age = published.elapsed();
+        assert!(expiry_age >= TTL);
+        assert_eq!(
+            handle.next_batch(last, u32::MAX).update,
+            ReviewUpdateV1::Consumed
+        );
+        assert_eq!((retained_peak, series_peak), (1, 3));
+        assert_eq!(replacement_ages.len(), PUBLICATIONS as usize - 1);
+        assert!(pool.queue.jobs.lock().unwrap().len() <= MAX_QUEUED);
+        println!(
+            "FFI-SLOW budget completions={PUBLICATIONS} bars=260 retained<=1 series<=3 batch<=3 points/series<=600 ttl={TTL:?}; observed completions={PUBLICATIONS} replacement_releases={} peak_retained={retained_peak} peak_series={series_peak} peak_points={points_peak} expiry_releases=1 expiry_age={expiry_age:?} run={:?} replacement_age_max={:?}",
+            replacement_ages.len(),
+            profile_start.elapsed(), replacement_ages.into_iter().max().unwrap()
+        );
+        let bars = terminal_application::fixture::daily(100, 260)
+            .into_iter()
+            .map(BarV2::from)
+            .collect();
+        let batch_job = handle
+            .clone()
+            .submit(100, "h1".into(), bars, vec![9, 21, 50])
+            .unwrap();
+        wait_until(|| {
+            let state = handle.state.lock().unwrap();
+            matches!(state.as_ref().unwrap().current.as_ref(),
+                Some((current, Outcome::Ready { .. })) if *current == batch_job)
+        });
+        for (requested, expected, more) in [(0, 1, true), (u32::MAX, 2, false)] {
+            let ReviewUpdateV1::Batch { series, has_more } =
+                handle.next_batch(batch_job, requested).update
+            else {
+                panic!("expected bounded batch")
+            };
+            assert_eq!(series.len(), expected);
+            assert!(series.len() <= MAX_BATCH_SERIES as usize);
+            assert_eq!(has_more, more);
+        }
+        assert_eq!(
+            handle.next_batch(batch_job, 1).update,
+            ReviewUpdateV1::Consumed
+        );
+        handle.stop();
+    }
+
+    #[test]
+    fn real_worker_cancelled_admission_stays_charged_until_return_and_cannot_publish() {
+        let pool = Pool::new();
+        assert!(pool.start_threads());
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (resume_tx, resume_rx) = std::sync::mpsc::channel();
+        *pool.test_gate.lock().unwrap() = Some(Arc::new(TestGate {
+            started: started_tx,
+            resume: Mutex::new(resume_rx),
+        }));
+        let admission = Admission::new();
+        let ticket = admission
+            .request(LoadClassV1::Study, "review".into())
+            .unwrap();
+        let other = admission
+            .request(LoadClassV1::Study, "other".into())
+            .unwrap();
+        assert!(ticket.admitted() && other.admitted());
+        let handle = pool.subscribe().unwrap();
+        let old = handle
+            .clone()
+            .submit_admitted(1, "h1".into(), Vec::new(), vec![21], ticket.clone())
+            .unwrap();
+        assert_eq!(
+            started_rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            old
+        );
+        handle.cancel(old);
+        assert_eq!(handle.next_batch(old, 1).update, ReviewUpdateV1::Cancelled);
+        assert!(!ticket.finish(false));
+        let waiting = admission
+            .request(LoadClassV1::Selected, "waiting".into())
+            .unwrap();
+        assert!(!waiting.admitted());
+        assert_eq!(admission.memory_used(), 96 * 1024 * 1024);
+        *pool.test_gate.lock().unwrap() = None;
+        let new = submit(&handle, 2).unwrap();
+        wait_until(|| {
+            let state = handle.state.lock().unwrap();
+            matches!(state.as_ref().unwrap().current.as_ref(),
+                Some((current, Outcome::Ready { .. })) if *current == new)
+        });
+        resume_tx.send(()).unwrap();
+        wait_until(|| waiting.admitted());
+        assert_eq!(handle.next_batch(old, 1).update, ReviewUpdateV1::Superseded);
+        assert!(matches!(
+            handle.next_batch(new, 1).update,
+            ReviewUpdateV1::Batch { .. }
+        ));
+        assert!(!ticket.finish(true));
+        assert!(waiting.finish(true) && other.finish(true));
+        assert_eq!(admission.memory_used(), 0);
+    }
+
+    #[test]
+    fn cancelled_queued_review_releases_its_owned_reservation() {
+        let admission = Admission::new();
+        let ticket = admission
+            .request(LoadClassV1::Study, "review".into())
+            .unwrap();
+        assert!(ticket.admitted());
+        let pool = Pool::new();
+        let subscription = pool.subscribe().unwrap();
+        let job = subscription
+            .clone()
+            .submit_admitted(1, "h1".into(), Vec::new(), vec![21], ticket.clone())
+            .unwrap();
+        assert!(!ticket.finish(false));
+        assert_eq!(admission.memory_used(), 48 * 1024 * 1024);
+        subscription.cancel(job);
+        assert_eq!(admission.memory_used(), 0);
     }
 
     #[test]
@@ -478,7 +1049,7 @@ mod tests {
         let failure = || Outcome::Failed("late result".into());
 
         let old_job = submit(&handle, 4).unwrap();
-        let old = pop();
+        let mut old = pop();
         assert!(old.start());
         let new_job = submit(&handle, 5).unwrap();
         old.finish(failure());
@@ -486,7 +1057,7 @@ mod tests {
             handle.next_batch(old_job, 1).update,
             ReviewUpdateV1::Superseded
         );
-        let new_work = pop();
+        let mut new_work = pop();
         assert!(new_work.start());
         handle.cancel(new_job);
         new_work.finish(failure());
@@ -496,7 +1067,7 @@ mod tests {
         );
 
         let last_job = submit(&handle, 6).unwrap();
-        let last = pop();
+        let mut last = pop();
         assert!(last.start());
         handle.stop();
         handle.stop();
@@ -510,7 +1081,7 @@ mod tests {
 
         let dropped = pool.subscribe().unwrap();
         submit(&dropped, 8).unwrap();
-        let in_flight = pop();
+        let mut in_flight = pop();
         assert!(in_flight.start());
         submit(&dropped, 9).unwrap();
         drop(dropped);

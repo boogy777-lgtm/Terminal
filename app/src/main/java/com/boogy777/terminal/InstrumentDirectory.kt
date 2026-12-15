@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import uniffi.terminal_ffi.LoadClassV1
 
 // A partially unavailable exchange must not prevent searching the other board.
 internal class InstrumentDirectory(private val resources: Resources) {
@@ -25,8 +26,8 @@ internal class InstrumentDirectory(private val resources: Resources) {
         if (demo) return
         val (stock, contracts) = withContext(Dispatchers.IO) {
             val data = MarketData()
-            val a = async { fetch { data.loadCatalog() } }
-            val b = async { fetch { data.loadFutures() } }
+            val a = async { fetch { NativeLoads.run(LoadClassV1.BACKGROUND, "catalog:shares") { data.loadCatalog() } } }
+            val b = async { fetch { NativeLoads.run(LoadClassV1.BACKGROUND, "catalog:futures") { data.loadFutures() } } }
             a.await() to b.await()
         }
         entries = (stock ?: shares) + (contracts ?: futures)

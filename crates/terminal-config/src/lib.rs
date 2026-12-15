@@ -2,8 +2,10 @@
 
 mod format;
 mod layer;
+mod package;
 
 pub use format::{Definition, Lockfile, PriceBasis, SCHEMA_VERSION};
+pub use package::{PackageCatalog, PackageHandle};
 
 use format::{Document, Instance, Template};
 use layer::{apply_operations, check_operations, module_hash, State};
@@ -68,6 +70,9 @@ pub struct ResolvedInstance {
     regions: BTreeMap<String, ResolvedRegion>,
     provenance: BTreeMap<String, ValueSource>,
     lockfile: Lockfile,
+    // Runtime-only ownership; not part of configuration semantics or serialization.
+    #[serde(skip)]
+    leases: package::Leases,
 }
 
 impl ResolvedInstance {
@@ -578,6 +583,7 @@ fn resolve_instance(
         regions: state.regions,
         provenance: state.provenance,
         lockfile,
+        leases: package::Leases::default(),
     };
     resolved.semantic_hash = effective_hash(&resolved)?;
     Ok(resolved)

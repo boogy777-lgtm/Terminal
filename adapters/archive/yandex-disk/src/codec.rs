@@ -43,6 +43,17 @@ fn valid_row(meta: &SegmentMeta, row: HistoryRow, previous: Option<i64>) -> bool
             .is_none_or(|gap| !gap.contains(row.event_ms))
 }
 
+fn check_decoded_rows(records: u64) -> Result<()> {
+    if records
+        .checked_mul(std::mem::size_of::<HistoryRow>() as u64)
+        .is_none_or(|bytes| bytes > MAX_DECODED_BYTES)
+    {
+        Err(Error::Limit)
+    } else {
+        Ok(())
+    }
+}
+
 /// Read from a consistent history-only snapshot. The application never copies live SQLite files.
 /// Use an application-private staging directory, not a shared sync folder.
 pub fn seal(
@@ -55,6 +66,7 @@ pub fn seal(
     budget.check()?;
     require_export(policy, &meta.series)?;
     meta.validate()?;
+    check_decoded_rows(u64::from(meta.records))?;
     let metadata = Meta::from(meta);
     let metadata_bytes = wire::encode(&metadata)?;
     let file = NamedTempFile::new_in(directory).map_err(|_| Error::LocalIo)?;
@@ -141,9 +153,7 @@ pub(crate) fn decode(
 ) -> Result<Vec<HistoryRow>> {
     budget.check()?;
     expected.validate()?;
-    if u64::from(expected.records) * std::mem::size_of::<HistoryRow>() as u64 > MAX_DECODED_BYTES {
-        return Err(Error::Limit);
-    }
+    check_decoded_rows(u64::from(expected.records))?;
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::Integrity)?;
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-512;")
@@ -230,5 +240,37 @@ pub(crate) fn sql_write(error: rusqlite::Error) -> Error {
             Error::Busy
         }
         _ => Error::LocalIo,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn encoded_and_decoded_limits_are_checked_at_and_above_boundary() {
+        let cancelled = AtomicBool::new(false);
+        let budget = Budget {
+            deadline: Instant::now() + Duration::from_secs(10),
+            cancelled: &cancelled,
+        };
+        let max_rows = MAX_DECODED_BYTES / std::mem::size_of::<HistoryRow>() as u64;
+        assert_eq!(check_decoded_rows(max_rows), Ok(()));
+        assert_eq!(check_decoded_rows(max_rows + 1), Err(Error::Limit));
+        assert_eq!(check_decoded_rows(u64::MAX), Err(Error::Limit));
+        let mut exact = io::repeat(42).take(MAX_SEGMENT_BYTES);
+        assert_eq!(
+            stream(&mut exact, &mut io::sink(), MAX_SEGMENT_BYTES, budget)
+                .unwrap()
+                .encoded_bytes,
+            MAX_SEGMENT_BYTES
+        );
+        let mut oversized = io::repeat(42).take(MAX_SEGMENT_BYTES + 1);
+        assert_eq!(
+            stream(&mut oversized, &mut io::sink(), MAX_SEGMENT_BYTES, budget),
+            Err(Error::Limit)
+        );
     }
 }
