@@ -105,8 +105,8 @@ internal fun PreviousQuoteCaption(quote: Quote) {
     Caption("Свечи по $cursor · сохранено $age назад")
 }
 
-// The cursor's identity also scopes the viewport. An event starts a new session;
-// taking over its cursor must not restart a long press or discard an ongoing pan.
+// The cursor's identity also scopes the viewport. Taking over a linked cursor
+// must not restart a long press or discard an ongoing pan.
 private class ChartCursor(initial: Int = -1) {
     var index by mutableIntStateOf(initial)
 }
@@ -122,26 +122,27 @@ internal fun ChartPanel(
     val frame = model.frame
     val quote = market.study(frame) ?: Quote()
     val months = if (frame == "d1") model.months else 0
-    val window = remember(quote.points, months) {
+    val link = model.focus?.takeIf { it.matches(market, frame) }
+    val window = remember(quote.points, months, link) {
         val last = quote.points.lastOrNull()?.bar?.date
         if (last == null || months == 0) quote.points else {
-            val first = LocalDate.parse(last).minusMonths(months.toLong()).toString()
-            quote.points.dropWhile { it.bar.date < first }
+            val preferred = LocalDate.parse(last).minusMonths(months.toLong()).toString()
+            if (link != null && link.time.date < preferred) quote.points
+            else quote.points.dropWhile { it.bar.date < preferred }
         }
     }
-    val focus = if (frame == "d1") model.focusDate else null
-    var manual by remember(frame, months, window, model.matrix) { mutableStateOf(ChartCursor()) }
-    val cursor = remember(window, focus, manual) {
-        if (focus == null) manual else ChartCursor(window.indexOfLast { it.bar.date == focus })
+    val linkedIndex = remember(window, link) {
+        link?.let { window.binarySearchBy(it.time) { point -> point.bar.time } }
+    }
+    var cursor by remember(frame, months, window, model.matrix, link) {
+        mutableStateOf(ChartCursor(linkedIndex?.coerceAtLeast(-1) ?: -1))
     }
     val selected = window.getOrNull(cursor.index)
     fun inspect(next: Int) {
         cursor.index = next
-        manual = cursor
-        model.clearFocus()
     }
     fun reset() {
-        manual = ChartCursor()
+        cursor = ChartCursor()
         model.clearFocus()
     }
     InstrumentStrip(market, frame, search, back, selected)
@@ -149,6 +150,10 @@ internal fun ChartPanel(
         FramePicker(frame, model::openChart)
         ChartCard {
             QuoteNotice(quote)
+            if (link != null && linkedIndex != null && linkedIndex < 0 && selected == null &&
+                !quote.pending && quote.error == null) {
+                Caption("Свеча ${link.time.timestamp(frame)} отсутствует в истории", color = ink.warning)
+            }
             if (window.isEmpty() && quote.pending) {
                 Column(Modifier.fillMaxWidth().semantics { contentDescription = "Загрузка графика" }) {
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically,
@@ -164,7 +169,7 @@ internal fun ChartPanel(
                     OutlinedButton(onClick = model::refresh) { Text("Повторить загрузку") }
                 }
             } else key(cursor) {
-                ChartContent(model, window, frame, height, quote.usableBrief, cursor.index, ::inspect, expanded) {
+                ChartContent(model, window, frame, height, quote.usableBrief, cursor.index, ::inspect, ::reset, expanded) {
                     expanded = !expanded
                 }
             }
@@ -176,7 +181,7 @@ internal fun ChartPanel(
 @Composable
 private fun ChartContent(
     model: TerminalViewModel, points: List<PointV2>, frame: String, height: Dp, brief: BriefV1?,
-    index: Int, inspect: (Int) -> Unit, expanded: Boolean, onExpand: () -> Unit,
+    index: Int, inspect: (Int) -> Unit, reset: () -> Unit, expanded: Boolean, onExpand: () -> Unit,
 ) {
     val colors = ink
     val inspected = index in points.indices
@@ -209,7 +214,7 @@ private fun ChartContent(
         )
     }
     PriceChart(points, frame, enabled, index, if (inspected) null else brief, onInspect = inspect,
-        modifier = Modifier.fillMaxWidth().height(height))
+        modifier = Modifier.fillMaxWidth().height(height), onReset = reset)
 }
 
 // Balance short, bounded rows using the actual pane
@@ -262,7 +267,7 @@ internal fun Modifier.frameTile(active: Boolean, colors: TerminalInk): Modifier 
 }
 
 @Composable
-private fun FramePicker(current: String, select: (String) -> Unit) {
+internal fun FramePicker(current: String, select: (String) -> Unit) {
     val colors = ink
     val other = current !in quickFrames
     var menu by remember { mutableStateOf(false) }
@@ -419,6 +424,19 @@ private fun DepthMenu(months: Int, select: (Int) -> Unit) {
                     open = false
                 })
             }
+        }
+    }
+}
+
+@Composable
+internal fun CandleEvidence(quote: Quote, point: PointV2, item: Instrument, frame: String) {
+    val events = quote.observationsAt(point)
+    if (events.isEmpty()) return
+    HorizontalDivider(color = ink.line)
+    for (event in events) {
+        Column {
+            Text(event.kind.title, color = ink.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Caption(event.detail(item))
         }
     }
 }

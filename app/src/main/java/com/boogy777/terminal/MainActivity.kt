@@ -103,7 +103,7 @@ internal class TerminalViewModel(application: Application) : AndroidViewModel(ap
         Destination.entries.find { it.name == prefs.getString("page", null) } ?: Destination.OVERVIEW
     )
         private set
-    var focusDate by mutableStateOf<String?>(null)
+    var focus by mutableStateOf<CandleLink?>(null)
         private set
     var frame by mutableStateOf(prefs.getString("frame", null)?.takeIf(frames::containsKey) ?: "d1")
         private set
@@ -128,12 +128,18 @@ internal class TerminalViewModel(application: Application) : AndroidViewModel(ap
 
     private fun requestVisible() {
         if (market.value.watchlist.isEmpty()) return
-        if (page == Destination.CHART) {
-            if (matrix) repository.requestAll() else repository.request(frame)
+        when (page) {
+            Destination.OVERVIEW -> requestAnalysis("d1")
+            Destination.SCENARIOS -> requestAnalysis(frame)
+            Destination.CHART -> if (matrix) repository.requestAll() else requestAnalysis(frame)
+            Destination.EVENTS -> repository.request(frame)
+            Destination.MORE -> Unit
         }
-        if (page == Destination.SCENARIOS || page == Destination.OVERVIEW || page == Destination.CHART) {
-            repository.request("h1")
-        }
+    }
+
+    private fun requestAnalysis(timeframe: String) {
+        repository.request(timeframe)
+        repository.request(comparisonFrame(timeframe))
     }
 
     fun theme(value: Appearance) {
@@ -148,7 +154,7 @@ internal class TerminalViewModel(application: Application) : AndroidViewModel(ap
         requestVisible()
     }
 
-    fun clearFocus() { focusDate = null }
+    fun clearFocus() { focus = null }
 
     fun refresh() {
         clearFocus()
@@ -213,18 +219,32 @@ internal class TerminalViewModel(application: Application) : AndroidViewModel(ap
         prefs.edit().putInt("months", value).apply()
     }
 
-    fun openChart(timeframe: String) {
+    private fun useFrame(timeframe: String) {
+        require(timeframe in frames)
         clearFocus()
         frame = timeframe
         matrix = false
-        navigate(Destination.CHART)
         prefs.edit().putString("frame", frame).putBoolean("matrix", false).apply()
     }
 
-    fun inspectDay(date: String) {
-        openChart("d1")
-        if (months != 0) interval(0)
-        focusDate = date
+    fun selectFrame(timeframe: String) {
+        if (timeframe == frame && !matrix) return
+        useFrame(timeframe)
+        requestVisible()
+    }
+
+    fun openChart(timeframe: String) {
+        useFrame(timeframe)
+        navigate(Destination.CHART)
+    }
+
+    fun inspectCandle(link: CandleLink) {
+        val current = market.value
+        if (link.demo != current.demo || link.item.key !in current.quotes) return
+        useFrame(link.frame)
+        select(link.item)
+        focus = link
+        navigate(Destination.CHART)
     }
 
     fun openMatrix() {

@@ -86,7 +86,7 @@ NFR-10: `python -B TESTS/performance/history_profiles.py --profile overlap` за
 
 Для Windows с собранным [GPUI](../apps/desktop/README.md) добавьте `--desktop` к последней команде. Она сравнит локальные расчёты и квитанцию окна GPUI со снимком владельца, файлом Android и ответом реального DSH. Модель в проверке локальная тестовая. Ключ внешнего сервиса не нужен. Ручной сетевой тест публичной истории: `cargo test --locked -p terminal-provider-moex -- --ignored`.
 
-## Android 1.4: личные списки, разбор истории и пять экранов
+## Android 1.7: интервалы, личные списки и разбор истории
 
 Из корня репозитория в [окружении сборки](../README.md#сборка-android):
 
@@ -94,6 +94,8 @@ NFR-10: `python -B TESTS/performance/history_profiles.py --profile overlap` за
 - `cargo test --workspace --locked` — календарь, порядок, границы цен и размера пакета, целостность OHLCV, прогрев EMA, изменение за день и ошибки UniFFI. Тесты находятся в `crates/*/tests`.
 - `gradlew.bat testDebugUnitTest assembleDebug` (Linux: `bash gradlew testDebugUnitTest assembleDebug`) — адаптер ISS, каталог, поиск, восстановление списка, деморяды, отмена, сбои и смена источника в `app/src/test`, затем упаковка APK.
 - `gradlew.bat connectedDebugAndroidTest` — на тестовом эмуляторе выполнить `MultiscaleTest` с упакованной библиотекой Rust, `DecisionUiTest` и `WatchlistUiTest`. Проверяются 45 EMA, общее дневное состояние, граница интервала, точность счётчика, прогрев, связь событий со свечами после усечения истории, переход к дате вне последнего окна графика, доступность пяти разделов, сохранение темы и черновика при пересоздании Activity, добавление из поиска и снятие подтверждения при сбое обновления.
+
+Переходы по времени: `DecisionUiTest#selectedIntervalDrivesNativeReviewsAndSurvivesRecreation` проверяет реальный путь через Rust и Compose. В «Сценариях» выберите 15м → «Показать на графике» → «События» → «Календарь». Коснитесь третьей с конца свечи, пересоздайте Activity и сверьте дату **и минуту** в карточке. «Назад» возвращает к календарю. В «Мои инструменты → Все» показан интервал 1Д.
 
 Проверка на чистом эмуляторе:
 

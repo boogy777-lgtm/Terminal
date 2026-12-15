@@ -154,10 +154,12 @@ internal fun PriceChart(
     brief: BriefV1?,
     onInspect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onReset: (() -> Unit)? = null,
 ) {
     val colors = ink
     val currentSelection by rememberUpdatedState(selected)
     val select by rememberUpdatedState(onInspect)
+    val resetSelection by rememberUpdatedState(onReset)
     val count = points.size
     // Both drawing and hit testing must start on the linked candle, even far back in the calendar.
     var anchor by remember(timeframe, points) { mutableIntStateOf(selected) }
@@ -165,7 +167,8 @@ internal fun PriceChart(
     fun reset() {
         anchor = -1
         viewport = null
-        select(-1)
+        val callback = resetSelection
+        if (callback != null) callback() else select(-1)
     }
     val overlays = remember(enabled) { periods.indices.filter { periods[it] in enabled }.toIntArray() }
     val density = LocalDensity.current

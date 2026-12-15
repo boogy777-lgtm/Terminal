@@ -135,12 +135,13 @@ internal fun Unavailable(quote: Quote, refresh: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TimeComparison(market: Market, modifier: Modifier) {
+private fun TimeComparison(market: Market, modifier: Modifier, frame: String) {
+    val comparedFrames = remember(frame) { listOf(frame, comparisonFrame(frame)) }
     Row(modifier.fillMaxWidth().clip(panelShape).background(ink.inset.copy(alpha = .7f))
         .border(1.dp, ink.line, panelShape).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (frame in listOf("d1", "h1")) {
-            if (frame == "h1") VerticalDivider(Modifier.height(22.dp), color = ink.line)
-            val quote = market.study(frame)
+        for ((index, comparedFrame) in comparedFrames.withIndex()) {
+            if (index > 0) VerticalDivider(Modifier.height(22.dp), color = ink.line)
+            val quote = market.study(comparedFrame)
             val bias = quote?.usableBrief?.bias
             val (icon, color) = when (bias) {
                 BiasV1.UP -> rising to ink.up
@@ -153,7 +154,7 @@ private fun TimeComparison(market: Market, modifier: Modifier) {
                 else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(icon, null, Modifier.size(17.dp), tint = color)
-                        Text(" ${frames.getValue(frame)} · ", color = color, fontSize = 14.sp,
+                        Text(" ${frames.getValue(comparedFrame)} · ", color = color, fontSize = 14.sp,
                             lineHeight = 18.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(bias?.label ?: if (quote.error != null) "Нет данных" else "Прогрев",
@@ -167,7 +168,7 @@ private fun TimeComparison(market: Market, modifier: Modifier) {
 @Composable
 internal fun Overview(market: Market, daily: Quote, chart: () -> Unit, scenarios: () -> Unit, refresh: () -> Unit) {
     val brief = daily.usableBrief
-    TimeComparison(market, gutters)
+    TimeComparison(market, gutters, "d1")
     if (brief == null) {
         Sheet(gutters) { Unavailable(daily, refresh) }
         return
@@ -221,14 +222,20 @@ private val BriefV1.firstSide get() = when (position) {
     else -> position
 }
 
-private class Scenario(val brief: BriefV1, val side: RangePositionV1, instrument: Instrument) {
+private class Scenario(
+    val brief: BriefV1,
+    val side: RangePositionV1,
+    instrument: Instrument,
+    frame: String,
+) {
     val up = side == RangePositionV1.ABOVE
     val confirmed = brief.position == side
     val level = instrument.quotePrice(if (up) brief.upper else brief.lower)
     val title = if (up) "Выход вверх" else "Выход вниз"
     val status = if (confirmed) "Подтверждён" else "Ждём подтверждения"
-    val trigger = "Закрытие дня ${if (up) "выше" else "ниже"} $level"
-    val invalidation = "Закрытие ${if (up) "на уровне или ниже" else "на уровне или выше"} $level"
+    private val candle = if (frame == "d1") "дня" else "свечи ${frames.getValue(frame)}"
+    val trigger = "Закрытие $candle ${if (up) "выше" else "ниже"} $level"
+    val invalidation = "Закрытие ${if (frame == "d1") "дня" else frames.getValue(frame)} ${if (up) "не выше" else "не ниже"} $level"
     private val move = if (up) brief.upperMovePct else brief.lowerMovePct
     val distance get() = when {
         move == 0.0 -> "Цена на границе"
@@ -242,6 +249,7 @@ internal fun ChartContext(
     market: Market, model: TerminalViewModel, selected: PointV2?, reset: () -> Unit, scenarios: () -> Unit,
 ) {
     val frame = model.frame
+    val quote = market.study(frame) ?: Quote()
     var candle by rememberSaveable(frame) { mutableStateOf(false) }
     val index = if (model.matrix) 1 else if (selected != null || candle) 2 else 0
     LineTabs(listOf("Контекст", "Матрица EMA", "Свеча"), index, gutters) {
@@ -252,9 +260,8 @@ internal fun ChartContext(
     when (index) {
         1 -> EmaMatrix(market, frame, model::openChart)
         2 -> Sheet(gutters) {
-            val quote = market.study(frame)
-            val point = selected ?: quote?.points?.lastOrNull()
-            if (point == null) Unavailable(quote ?: Quote(), model::refresh) else {
+            val point = selected ?: quote.points.lastOrNull()
+            if (point == null) Unavailable(quote, model::refresh) else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Caption("${frames.getValue(frame)} · ${point.bar.timestamp(frame)}", Modifier.weight(1f))
                     if (selected != null) {
@@ -262,22 +269,22 @@ internal fun ChartContext(
                     } else Badge("Последняя", ink.muted)
                 }
                 CandleValues(point)
+                CandleEvidence(quote, point, market.selected, frame)
             }
         }
         else -> {
-            TimeComparison(market, gutters)
-            val daily = market.quotes.getValue(market.selected.key)
-            val brief = daily.usableBrief
-            if (brief == null) Sheet(gutters) { Unavailable(daily, model::refresh) }
+            TimeComparison(market, gutters, frame)
+            val brief = quote.usableBrief
+            if (brief == null) Sheet(gutters) { Unavailable(quote, model::refresh) }
             else {
-                val scenario = Scenario(brief, brief.firstSide, market.selected)
+                val scenario = Scenario(brief, brief.firstSide, market.selected, frame)
                 Sheet(gutters.clip(panelShape).clickable(onClick = scenarios)) {
                     ScenarioHeading(scenario)
                     Caption(scenario.trigger, color = ink.text)
                     Caption(if (scenario.confirmed) "Отмена: ${scenario.invalidation.replaceFirstChar { it.lowercase() }}"
                         else scenario.distance)
                 }
-                RangeAndExplanation(daily, market.selected)
+                RangeAndExplanation(quote, market.selected, frame)
             }
         }
     }
@@ -314,53 +321,53 @@ private fun Evidence(icon: ImageVector, color: Color, title: String, text: Strin
 }
 
 @Composable
-internal fun Scenarios(market: Market, chart: (String?) -> Unit, refresh: () -> Unit) {
+internal fun Scenarios(market: Market, frame: String, chart: (CandleTime?) -> Unit, refresh: () -> Unit) {
     var history by rememberSaveable { mutableStateOf(false) }
     Segments(listOf("Активные", "История"), if (history) 1 else 0, gutters) { history = it == 1 }
-    val daily = market.quotes.getValue(market.selected.key)
-    val brief = daily.usableBrief
+    val quote = market.study(frame) ?: Quote()
+    val brief = quote.usableBrief
     if (brief == null) {
-        Sheet(gutters) { Unavailable(daily, refresh) }
-        if (daily.pending) repeat(2) { Sheet(gutters) { LoadingRows(2) } }
+        Sheet(gutters) { Unavailable(quote, refresh) }
+        if (quote.pending) repeat(2) { Sheet(gutters) { LoadingRows(2) } }
         return
     }
+    val first = brief.firstSide
+    var open by rememberSaveable(frame, first) { mutableStateOf<RangePositionV1?>(first) }
     if (history) {
-        Caption("Подтверждённые выходы за последние 20 дневных свечей", gutters)
+        Caption("Подтверждённые выходы за последние 20 свечей · ${frames.getValue(frame)}", gutters)
         val breaks = brief.events.filter { it.kind == ObservationKindV1.BREAK_HIGH || it.kind == ObservationKindV1.BREAK_LOW }
         if (breaks.isEmpty()) Sheet(gutters) { Caption("За этот период выходов не было.") }
         for (event in breaks) {
-            val bar = daily.points[event.index].bar
+            val bar = quote.points.getOrNull(event.index)?.bar ?: continue
             val up = event.kind == ObservationKindV1.BREAK_HIGH
-            Sheet(gutters.clip(panelShape).clickable { chart(bar.date) }) {
+            Sheet(gutters.clip(panelShape).clickable { chart(bar.time) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (up) rising else falling, null, Modifier.size(20.dp), tint = if (up) ink.up else ink.down)
                     Heading(if (up) "Выход вверх" else "Выход вниз", Modifier.weight(1f).padding(start = 10.dp))
-                    Caption(bar.timestamp("d1"))
+                    Caption(bar.timestamp(frame))
                 }
                 Caption("Закрытие ${market.selected.quotePrice(bar.close)} · уровень ${market.selected.quotePrice(event.reference)}")
             }
         }
         return
     }
-    val first = brief.firstSide
     val second = if (first == RangePositionV1.ABOVE) RangePositionV1.BELOW else RangePositionV1.ABOVE
-    var open by rememberSaveable(first) { mutableStateOf<RangePositionV1?>(first) }
     for (side in listOf(first, second)) {
         val expanded = open == side
-        val scenario = Scenario(brief, side, market.selected)
+        val scenario = Scenario(brief, side, market.selected, frame)
         Sheet(gutters) {
             Box(Modifier.fillMaxWidth().clickable { open = if (expanded) null else side }) {
                 ScenarioHeading(scenario, expanded, side != first)
             }
             if (expanded) {
-                TimeComparison(market, Modifier)
+                TimeComparison(market, Modifier, frame)
                 HorizontalDivider(color = ink.line)
                 if (scenario.confirmed) Evidence(tick, ink.up, "Подтверждено", scenario.trigger)
                 else Evidence(bars, ink.accent, "Сейчас",
-                    "${brief.bias.fact}.\nЦена ${brief.position.label} за 20 дней.")
+                    "${brief.bias.fact}.\nЦена ${brief.position.label} за 20 свечей · ${frames.getValue(frame)}.")
                 HorizontalDivider(color = ink.line)
                 Evidence(clock, ink.warning, if (scenario.confirmed) "Наблюдаем" else "Ожидаем",
-                    if (scenario.confirmed) "Удержание за уровнем ${scenario.level} на следующем закрытии"
+                    if (scenario.confirmed) "Удержание за уровнем ${scenario.level} на следующем закрытии свечи (${frames.getValue(frame)})"
                     else "${scenario.trigger}. ${scenario.distance}")
                 HorizontalDivider(color = ink.line)
                 Evidence(cancel, ink.down, "Условие отмены", scenario.invalidation)
@@ -375,26 +382,26 @@ internal fun Scenarios(market: Market, chart: (String?) -> Unit, refresh: () -> 
             }
         }
     }
-    RangeAndExplanation(daily, market.selected)
+    RangeAndExplanation(quote, market.selected, frame)
 }
 
 @Composable
-private fun RangeAndExplanation(daily: Quote, instrument: Instrument) {
-    val brief = daily.usableBrief ?: return
-    var show by rememberSaveable { mutableStateOf(false) }
+private fun RangeAndExplanation(quote: Quote, instrument: Instrument, frame: String) {
+    val brief = quote.usableBrief ?: return
+    var show by rememberSaveable(frame) { mutableStateOf(false) }
     Row(gutters.fillMaxWidth().background(ink.surface, panelShape).border(1.dp, ink.line, panelShape)
         .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(range, null, Modifier.size(19.dp), tint = ink.muted)
-        Caption("20 дней", Modifier.weight(1f).padding(start = 8.dp))
+        Caption("20 свечей · ${frames.getValue(frame)}", Modifier.weight(1f).padding(start = 8.dp))
         Caption("${instrument.quotePrice(brief.lower)} — ${instrument.quotePrice(brief.upper)}", color = ink.text)
     }
     Action("Объяснить", explain, { show = true }, gutters)
     if (show) AlertDialog(
         onDismissRequest = { show = false }, title = { Text("Основания сценария") },
         text = {
-            val point = daily.points.last()
+            val point = quote.points.last()
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("1Д · ${point.bar.timestamp("d1")} · ${instrument.quotePrice(point.bar.close)}", color = ink.text)
+                Text("${frames.getValue(frame)} · ${point.bar.timestamp(frame)} · ${instrument.quotePrice(point.bar.close)}", color = ink.text)
                 Text(brief.bias.fact)
                 for (period in listOf(21, 50)) {
                     Row {
@@ -402,8 +409,8 @@ private fun RangeAndExplanation(daily: Quote, instrument: Instrument) {
                         Text(point.ema[periods.indexOf(period)]?.let { instrument.quotePrice(it) } ?: "Прогрев", color = ink.text)
                     }
                 }
-                Text("Границы ${instrument.quotePrice(brief.lower)} и ${instrument.quotePrice(brief.upper)} — минимум и максимум предыдущих 20 дневных свечей.")
-                Text("Выход подтверждает закрытие за границей, а не касание. Часовой ряд даёт контекст. Это проверка условий, не прогноз.")
+                Text("Границы ${instrument.quotePrice(brief.lower)} и ${instrument.quotePrice(brief.upper)} — минимум и максимум предыдущих 20 свечей (${frames.getValue(frame)}).")
+                Text("Выход подтверждает закрытие свечи за границей, а не касание. Это проверка условий, не прогноз.")
             }
         }, confirmButton = { TextButton({ show = false }) { Text("Закрыть") } },
     )

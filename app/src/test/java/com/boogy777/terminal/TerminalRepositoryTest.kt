@@ -13,6 +13,8 @@ import org.junit.Test
 import uniffi.terminal_ffi.BarV2
 import uniffi.terminal_ffi.BiasV1
 import uniffi.terminal_ffi.BriefV1
+import uniffi.terminal_ffi.ObservationKindV1
+import uniffi.terminal_ffi.ObservationV1
 import uniffi.terminal_ffi.PointV2
 import uniffi.terminal_ffi.RangePositionV1
 import uniffi.terminal_ffi.ReviewedSeriesV1
@@ -40,6 +42,36 @@ class TerminalRepositoryTest {
         assertNull(ready.copy(pending = true).usableBrief)
         assertNull(ready.copy(error = "Ошибка данных").usableBrief)
         assertNull(ready.copy(points = emptyList()).usableBrief)
+    }
+
+    @Test
+    fun croppedChartKeepsAllObservationsOnTheirOriginalCandleOnlyWhileCurrent() {
+        val points = listOf(570, 585, 600, 615).map { point.copy(bar = point.bar.copy(minute = it)) }
+        val events = listOf(
+            ObservationV1(2, ObservationKindV1.CROSS_UP, 103.0),
+            ObservationV1(2, ObservationKindV1.VOLUME, 2.0),
+            ObservationV1(0, ObservationKindV1.BREAK_LOW, 112.0),
+        )
+        val quote = Quote(points, pending = false, brief = brief.copy(events = events))
+        val window = points.takeLast(2)
+        assertEquals(events.take(2), quote.observationsAt(window.first()))
+        assertTrue(quote.observationsAt(window.last()).isEmpty())
+        assertTrue(quote.copy(pending = true).observationsAt(window.first()).isEmpty())
+        assertTrue(quote.copy(error = "offline").observationsAt(window.first()).isEmpty())
+    }
+
+    @Test
+    fun intradayLinkCannotCrossSourceBoardOrTimeframeEvenWithTheSameTickerAndTimestamp() {
+        val future = item.copy(kind = InstrumentKind.FUTURE)
+        val day = LocalDate.parse(point.bar.date)
+        val quote = Quote(listOf(point), pending = false, brief = brief)
+        val market = Market(true, item, mapOf(item.key to quote, future.key to quote), day,
+            studies = mapOf("m15" to quote, "h1" to quote), watchlist = listOf(item, future))
+        val link = CandleLink(true, item, "m15", point.bar.time)
+        assertTrue(link.matches(market, "m15"))
+        assertFalse(link.matches(market.copy(demo = false), "m15"))
+        assertFalse(link.matches(market.copy(selected = future), "m15"))
+        assertFalse(link.matches(market, "h1"))
     }
 
     @Test

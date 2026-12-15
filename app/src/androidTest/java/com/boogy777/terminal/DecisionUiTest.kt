@@ -1,5 +1,6 @@
 package com.boogy777.terminal
 
+import android.content.Context
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +31,7 @@ class DecisionUiTest {
     private fun withChartModel(test: (TerminalViewModel) -> Unit) {
         val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TerminalViewModel::class.java] }
         val item = model.market.value.selected
+        val demo = model.market.value.demo
         val page = model.page
         val frame = model.frame
         val matrix = model.matrix
@@ -37,6 +40,7 @@ class DecisionUiTest {
             test(model)
         } finally {
             ui.runOnIdle {
+                model.switchSource(demo)
                 model.select(item)
                 model.openChart(frame)
                 model.interval(months)
@@ -67,8 +71,8 @@ class DecisionUiTest {
             model.navigate(Destination.EVENTS)
             activity.setContent {
                 TerminalTheme(Appearance.DARK) {
-                    val selected = model.market.collectAsState().value.selected
-                    TerminalScreen(Market(true, selected, quotes, day, watchlist = watchlist), model)
+                    val observed = model.market.collectAsState().value
+                    TerminalScreen(Market(observed.demo, observed.selected, quotes, day, watchlist = watchlist), model)
                 }
             }
         }
@@ -88,6 +92,33 @@ class DecisionUiTest {
     }
 
     @Test
+    fun selectedIntervalDrivesNativeReviewsAndSurvivesRecreation() = withChartModel { model ->
+        ui.runOnIdle {
+            model.switchSource(true)
+            model.openChart("d1")
+        }
+        tab("Сценарии").performClick()
+        ui.onNodeWithContentDescription("15 минут").performScrollTo().performClick()
+        ui.waitUntil(20_000) { model.market.value.study("m15")?.usableBrief != null }
+        ui.onNodeWithContentDescription("15 минут").assertIsSelected()
+        ui.onNodeWithText("Показать на графике").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Свечной график и объём, 15 минут").assertExists()
+        tab("События").performClick()
+        ui.onNodeWithContentDescription("15 минут").assertIsSelected()
+        tab("Календарь").performClick()
+        val points = checkNotNull(model.market.value.study("m15")).points
+        val bar = points[points.lastIndex - 2].bar
+        val stamp = bar.timestamp("m15")
+        ui.onNodeWithText(stamp).performScrollTo().performClick()
+        ui.activityRule.scenario.recreate()
+        tab("Свеча").assertIsSelected()
+        ui.onNodeWithText("15м · $stamp").assertExists()
+        ui.onNodeWithContentDescription("Назад").performScrollTo().performClick()
+        tab("Календарь").assertIsSelected()
+        ui.onNodeWithText(stamp).assertExists()
+    }
+
+    @Test
     fun historicalLinkMovesChartHitTestingQuoteAndCandleTogether() {
         val start = LocalDate.of(2026, 1, 1)
         val points = List(96) { index ->
@@ -95,11 +126,21 @@ class DecisionUiTest {
             val bar = BarV2(start.plusDays(index.toLong()).toString(), 0, close, close, close, close, 10)
             PointV2(bar, List(5) { null }, null)
         }
-        val item = instruments.first()
-        val market = Market(true, item, mapOf(item.ticker to Quote(points, pending = false)), start.plusDays(95))
         withChartModel { model ->
+            val item = model.market.value.selected
+            val market = Market(model.market.value.demo, item, mapOf(item.key to Quote(points, pending = false)),
+                start.plusDays(95), watchlist = listOf(item))
+            fun assertMonthlyDepth() = ui.runOnIdle {
+                assertEquals(1, model.months)
+                assertEquals(1, ui.activity.getSharedPreferences("viewer", Context.MODE_PRIVATE).getInt("months", 0))
+            }
+            ui.runOnIdle {
+                model.openChart("d1")
+                model.interval(1)
+            }
+            assertMonthlyDepth()
             ui.activityRule.scenario.onActivity { activity ->
-                model.inspectDay(points[1].bar.date)
+                model.inspectCandle(CandleLink(market.demo, item, "d1", points[1].bar.time))
                 activity.setContent {
                     TerminalTheme(Appearance.DARK) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -108,6 +149,7 @@ class DecisionUiTest {
                     }
                 }
             }
+            assertMonthlyDepth()
             tab("Свеча").assertIsSelected()
             ui.onNodeWithText("101,00 ₽").assertExists()
             ui.onNodeWithText("195,00 ₽").assertDoesNotExist()
@@ -116,9 +158,19 @@ class DecisionUiTest {
                 .performTouchInput { click(Offset(1f, center.y)) }
             ui.onNodeWithText("100,00 ₽").assertExists()
             ui.onNodeWithText("1Д · ${points.first().bar.timestamp("d1")}").assertExists()
+            assertMonthlyDepth()
             ui.onNodeWithText("К последней").performScrollTo().performClick()
             ui.onNodeWithText("195,00 ₽").assertExists()
             ui.onNodeWithText("К последней").assertDoesNotExist()
+            assertMonthlyDepth()
+            // The latest date is 6 April, so the one-month window starts on 6 March.
+            val firstMonthly = points.first { it.bar.date == "2026-03-06" }
+            ui.onNodeWithContentDescription("Свечной график и объём, 1 день")
+                .performScrollTo()
+                .performTouchInput { click(Offset(1f, center.y)) }
+            ui.onNodeWithText("164,00 ₽").assertExists()
+            ui.onNodeWithText("1Д · ${firstMonthly.bar.timestamp("d1")}").assertExists()
+            assertMonthlyDepth()
         }
     }
 
@@ -135,7 +187,7 @@ class DecisionUiTest {
                 TerminalTheme(Appearance.LIGHT) {
                     val item = instruments.first()
                     val snapshot = Market(true, item, mapOf(item.ticker to quote.value), LocalDate.parse(bar.date))
-                    Column { Scenarios(snapshot, {}, { quote.value = ready }) }
+                    Column { Scenarios(snapshot, "d1", {}, { quote.value = ready }) }
                 }
             }
         }

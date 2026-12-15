@@ -53,9 +53,10 @@ internal fun TerminalScreen(market: Market, model: TerminalViewModel) {
         origin = Destination.OVERVIEW
         model.navigate(target)
     }
-    fun dayChart(date: String?) {
+    fun openChart(item: Instrument, timeframe: String, time: CandleTime?) {
         origin = page
-        if (date == null) model.openChart("d1") else model.inspectDay(date)
+        if (time == null) model.openChart(timeframe)
+        else model.inspectCandle(CandleLink(market.demo, item, timeframe, time))
     }
     fun back() {
         when {
@@ -121,40 +122,46 @@ internal fun TerminalScreen(market: Market, model: TerminalViewModel) {
                     val overview: @Composable () -> Unit = {
                         PageTitle("Обзор") { Caption("по ${market.through.format(dateLabel)}") }
                         InstrumentStrip(market, "d1", model::search)
-                        Overview(market, market.quotes.getValue(market.selected.key), { dayChart(null) },
-                            { navigate(Destination.SCENARIOS) }, model::refresh)
+                        Overview(market, market.quotes.getValue(market.selected.key),
+                            { openChart(market.selected, "d1", null) },
+                            { model.selectFrame("d1"); navigate(Destination.SCENARIOS) }, model::refresh)
                     }
-                    val scroll = key(market.selected.key, page == Destination.CHART && model.matrix) {
-                        rememberScrollState()
+                    val content: @Composable () -> Unit = {
+                        val scroll = key(market.selected.key.takeUnless { page == Destination.EVENTS },
+                            page == Destination.CHART && model.matrix) {
+                            rememberScrollState()
+                        }
+                        Column(
+                            main.verticalScroll(scroll).padding(bottom = 22.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            when (page) {
+                                Destination.OVERVIEW -> overview()
+                                Destination.CHART -> key(market.selected.key) {
+                                    ChartPanel(model, market, chartHeight, model::search, ::back) {
+                                        navigate(Destination.SCENARIOS)
+                                    }
+                                }
+                                Destination.SCENARIOS -> {
+                                    val frame = model.frame
+                                    PageTitle("Сценарии")
+                                    InstrumentStrip(market, frame, model::search)
+                                    FramePicker(frame, model::selectFrame)
+                                    Scenarios(market, frame, { openChart(market.selected, frame, it) }, model::refresh)
+                                }
+                                Destination.EVENTS -> Events(market, model, ::openChart)
+                                Destination.MORE -> Preferences(market, model) { chooseSource = true }
+                            }
+                        }
                     }
-                    if (!wide && page == Destination.OVERVIEW) {
-                        key(market.selected.key) {
+                    // Save the scroll position together with the filters and history page.
+                    when {
+                        !wide && page == Destination.OVERVIEW -> key(market.selected.key) {
                             Watchlist(market, model, main, header = overview)
                         }
-                    } else Column(
-                        main.verticalScroll(scroll).padding(bottom = 22.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        when (page) {
-                            Destination.OVERVIEW -> overview()
-                            Destination.CHART -> key(market.selected.key) {
-                                ChartPanel(model, market, chartHeight, model::search, ::back) {
-                                    navigate(Destination.SCENARIOS)
-                                }
-                            }
-                            Destination.SCENARIOS -> returnState.SaveableStateProvider("plans:${market.selected.key}") {
-                                PageTitle("Сценарии")
-                                InstrumentStrip(market, "d1", model::search)
-                                Scenarios(market, ::dayChart, model::refresh)
-                            }
-                            Destination.EVENTS -> returnState.SaveableStateProvider("events") {
-                                Events(market, model) { item, date ->
-                                    model.select(item)
-                                    dayChart(date)
-                                }
-                            }
-                            Destination.MORE -> Preferences(market, model) { chooseSource = true }
-                        }
+                        page == Destination.SCENARIOS -> returnState.SaveableStateProvider("plans:${market.selected.key}", content)
+                        page == Destination.EVENTS -> returnState.SaveableStateProvider("events", content)
+                        else -> content()
                     }
                 }
                 if (wide) Watchlist(market, model, Modifier.weight(1f))

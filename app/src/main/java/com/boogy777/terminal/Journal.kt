@@ -43,17 +43,30 @@ private const val pageSize = 12
 private fun Modifier.journalFrame() = fillMaxWidth().clip(journalShape)
     .background(ink.surface).border(1.dp, ink.line, journalShape)
 
-private val ObservationKindV1.title get() = when (this) {
+private fun observationWindow(frame: String) = "20 свечей (${frames.getValue(frame)})"
+
+internal val ObservationKindV1.title: String get() = when (this) {
     ObservationKindV1.CROSS_UP -> "Переход выше EMA 21"
     ObservationKindV1.CROSS_DOWN -> "Переход ниже EMA 21"
-    ObservationKindV1.BREAK_HIGH -> "Пробой максимума 20 дней"
-    ObservationKindV1.BREAK_LOW -> "Пробой минимума 20 дней"
+    ObservationKindV1.BREAK_HIGH -> "Пробой максимума за 20 свечей"
+    ObservationKindV1.BREAK_LOW -> "Пробой минимума за 20 свечей"
     ObservationKindV1.VOLUME -> "Всплеск объёма"
 }
-private val eventFilters = listOf("Все типы событий") + ObservationKindV1.entries.map { it.title }
+
+internal fun ObservationV1.detail(item: Instrument): String =
+    if (kind == ObservationKindV1.VOLUME) {
+        "%.2f × среднего за 20 свечей".format(ru, reference)
+    } else {
+        "Уровень ${item.quotePrice(reference)}"
+    }
+
 private data class Entry(val item: Instrument, val bar: BarV2, val event: ObservationV1) {
-    val date get() = bar.date
+    val time = bar.time
+    val date = bar.date
 }
+
+private data class CalendarCandle(val time: CandleTime, val items: List<Instrument>)
+
 private val Market.issues get() = quotes.values.count { it.error != null } + studies.values.count { it.error != null }
 private val Market.sourceLabel get() = if (demo) "Демо" else "MOEX"
 
@@ -75,13 +88,21 @@ private fun JournalMenu(
 }
 
 @Composable
-internal fun Events(market: Market, model: TerminalViewModel, inspect: (Instrument, String) -> Unit) {
+internal fun Events(
+    market: Market,
+    model: TerminalViewModel,
+    inspect: (Instrument, String, CandleTime) -> Unit,
+) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var scope by rememberSaveable { mutableIntStateOf(0) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var errorsOnly by rememberSaveable { mutableStateOf(false) }
     val issues = market.issues
     val data = tab == 2
+    val frame = if (scope == 0) model.frame else "d1"
+    val eventFilters = remember {
+        listOf("Все типы событий") + ObservationKindV1.entries.map { it.title }
+    }
     PageTitle("События") {
         val selected = if (data) (if (errorsOnly) 1 else 0) else filter
         JournalMenu(if (data) listOf("Все статусы", "Только ошибки") else eventFilters, selected,
@@ -109,14 +130,21 @@ internal fun Events(market: Market, model: TerminalViewModel, inspect: (Instrume
             Icon(downArrow, null, Modifier.padding(start = 8.dp).size(18.dp), tint = ink.muted)
         }
     }
+    if (scope == 0) {
+        FramePicker(model.frame, model::selectFrame)
+    } else {
+        Caption("Интервал · 1Д", gutters, ink.muted)
+    }
     val quotes = market.quotes
-    val series = remember(scope, selected, favorites, quotes, list) {
-        val items = when (scope) {
-            0 -> listOf(selected)
-            1 -> list.filter { it.key in favorites }
-            else -> list
+    val selectedQuote = market.study(frame) ?: Quote()
+    val series = remember(scope, selected, favorites, quotes, list, frame, selectedQuote) {
+        when (scope) {
+            0 -> mapOf(selected to selectedQuote)
+            else -> {
+                val items = if (scope == 1) list.filter { it.key in favorites } else list
+                items.associateWith { quotes.getValue(it.key) }
+            }
         }
-        items.associateWith { quotes.getValue(it.key) }
     }
     if (series.isEmpty()) {
         Caption("В избранном пока нет инструментов. Отметьте звёздочкой бумаги в списке.", gutters)
@@ -148,15 +176,16 @@ internal fun Events(market: Market, model: TerminalViewModel, inspect: (Instrume
         }
     }
     if (missing == rows.size) return
-    val entries = remember(series, kind) {
+    val entries = remember(series, kind, frame) {
         buildList {
             for ((item, quote) in series) {
                 val brief = quote.usableBrief ?: continue
                 for (event in brief.events) if (kind == null || event.kind == kind) {
-                    add(Entry(item, quote.points[event.index].bar, event))
+                    val bar = quote.points.getOrNull(event.index)?.bar ?: continue
+                    add(Entry(item, bar, event))
                 }
             }
-        }.sortedByDescending { it.date }
+        }.sortedByDescending { it.time }
     }
     if (loading) {
         if (rows.all { it.pending }) {
@@ -166,18 +195,20 @@ internal fun Events(market: Market, model: TerminalViewModel, inspect: (Instrume
         Caption("Загружаются остальные инструменты…", gutters)
     }
     if (calendar && (kind == null || entries.isNotEmpty())) {
-        HistoryCalendar(series, entries, kind, inspect)
+        HistoryCalendar(series, entries, kind, frame, inspect)
     } else if (entries.isEmpty()) {
-        if (!loading) Caption("За последние 20 дневных свечей подходящих событий нет.", gutters)
+        if (!loading) Caption("За последние ${observationWindow(frame)} подходящих событий нет.", gutters)
     } else {
-        var count by rememberSaveable(scope, kind) { mutableIntStateOf(pageSize) }
+        var count by rememberSaveable(scope, selected.key, kind, frame) { mutableIntStateOf(pageSize) }
         for (i in 0 until minOf(count, entries.size)) {
             val entry = entries[i]
             if (i == 0 || entries[i - 1].date != entry.date) {
                 Text(remember(entry.date) { LocalDate.parse(entry.date).format(dateLabel) }, gutters,
                     color = ink.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
             }
-            EventRow(entry, market.sourceLabel) { inspect(entry.item, entry.date) }
+            key(frame, entry.time, entry.event.kind, entry.item.key) {
+                EventRow(entry, market.sourceLabel, frame) { inspect(entry.item, frame, entry.time) }
+            }
         }
         if (entries.size > count) OutlinedButton({ count += pageSize }, gutters.fillMaxWidth(), shape = journalShape) {
             Text("Ещё события")
@@ -186,7 +217,7 @@ internal fun Events(market: Market, model: TerminalViewModel, inspect: (Instrume
 }
 
 @Composable
-private fun EventRow(entry: Entry, source: String, inspect: () -> Unit) {
+private fun EventRow(entry: Entry, source: String, frame: String, inspect: () -> Unit) {
     val event = entry.event
     val volume = event.kind == ObservationKindV1.VOLUME
     val up = event.kind == ObservationKindV1.CROSS_UP || event.kind == ObservationKindV1.BREAK_HIGH
@@ -196,23 +227,21 @@ private fun EventRow(entry: Entry, source: String, inspect: () -> Unit) {
         ObservationKindV1.BREAK_LOW, ObservationKindV1.BREAK_HIGH -> "Пробой"
         ObservationKindV1.VOLUME -> "Объём"
     }
+    val time = entry.time.clockLabel(frame)?.let { " · $it" }.orEmpty()
     Row(gutters.journalFrame().clickable(role = Role.Button, onClickLabel = "Открыть свечу события", onClick = inspect)
         .heightIn(min = 80.dp).padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(when { volume -> volumeBars; up -> rise; else -> fall }, null,
             Modifier.size(32.dp).background(color.copy(alpha = .10f), journalShape).padding(5.dp), tint = color)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text("${entry.item.ticker} · Закрытие ${entry.item.quotePrice(entry.bar.close)}",
+            Text("${entry.item.ticker}$time · Закрытие ${entry.item.quotePrice(entry.bar.close)}",
                 color = ink.muted, fontSize = 12.sp, lineHeight = 15.sp)
             Text(event.kind.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 18.sp)
-            Text(remember(event, volume) {
-                if (volume) "%.2f × среднего за 20 дней".format(ru, event.reference)
-                else "Уровень ${entry.item.quotePrice(event.reference)}"
-            }, color = ink.muted, fontSize = 13.sp, lineHeight = 16.sp)
+            Text(event.detail(entry.item), color = ink.muted, fontSize = 13.sp, lineHeight = 16.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tag, Modifier.border(1.dp, color.copy(alpha = .55f), RoundedCornerShape(4.dp)).padding(5.dp, 1.dp),
                     color = color, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
-                Text("  ·  $source", color = ink.muted, fontSize = 11.sp, lineHeight = 14.sp)
+                Text("  ·  $source · ${frames.getValue(frame)}", color = ink.muted, fontSize = 11.sp, lineHeight = 14.sp)
             }
         }
         Icon(plot, "На график", Modifier.size(34.dp).border(1.dp, ink.line, journalShape).padding(7.dp), tint = ink.accent)
@@ -221,38 +250,66 @@ private fun EventRow(entry: Entry, source: String, inspect: () -> Unit) {
 
 @Composable
 private fun HistoryCalendar(
-    series: Map<Instrument, Quote>, entries: List<Entry>, kind: ObservationKindV1?, inspect: (Instrument, String) -> Unit,
+    series: Map<Instrument, Quote>,
+    entries: List<Entry>,
+    kind: ObservationKindV1?,
+    frame: String,
+    inspect: (Instrument, String, CandleTime) -> Unit,
 ) {
-    val events = remember(entries) { entries.groupBy { it.date } }
-    val days = remember(series, events, kind) {
-        val byDate = sortedMapOf<String, MutableList<Instrument>>(reverseOrder())
-        if (kind == null) {
-            for ((item, quote) in series) if (!quote.pending && quote.error == null) {
-                for (point in quote.points) byDate.getOrPut(point.bar.date) { mutableListOf() }.add(item)
+    val eventCounts = remember(entries) { entries.groupingBy { it.time }.eachCount() }
+    val single = series.entries.singleOrNull()
+    val direct = single?.takeIf { kind == null && !it.value.pending && it.value.error == null }
+    val candles = remember(series, entries, kind, frame) {
+        if (direct != null) emptyList()
+        else {
+            val byTime = sortedMapOf<CandleTime, MutableSet<Instrument>>(reverseOrder())
+            fun add(time: CandleTime, item: Instrument) {
+                byTime.getOrPut(time) { linkedSetOf() }.add(item)
             }
-        } else for ((date, matches) in events) byDate[date] = matches.map { it.item }.distinct().toMutableList()
-        byDate.entries.toList()
+            if (kind == null) {
+                for ((item, quote) in series) if (!quote.pending && quote.error == null) {
+                    for (point in quote.points) add(point.bar.time, item)
+                }
+            } else {
+                for (entry in entries) add(entry.time, entry.item)
+            }
+            byTime.map { (time, items) -> CalendarCandle(time, items.toList()) }
+        }
     }
-    var offset by rememberSaveable(series.keys, kind) { mutableIntStateOf(0) }
-    val start = offset.coerceAtMost(days.lastIndex.coerceAtLeast(0) / pageSize * pageSize)
+    val total = direct?.value?.points?.size ?: candles.size
+    var offset by rememberSaveable(series.keys, kind, frame) { mutableIntStateOf(0) }
+    val start = offset.coerceAtMost((total - 1).coerceAtLeast(0) / pageSize * pageSize)
+    val end = minOf(start + pageSize, total)
+    val visible = if (direct == null) {
+        candles.subList(start, end)
+    } else {
+        // Reviewed points preserve the source's ascending CandleTime order; read the tail first.
+        buildList {
+            for (index in start until end) {
+                val point = direct.value.points[direct.value.points.lastIndex - index]
+                add(CalendarCandle(point.bar.time, listOf(direct.key)))
+            }
+        }
+    }
     Row(gutters.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("История дневных свечей", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (frame == "d1") "История дневных свечей" else "История свечей · ${frames.getValue(frame)}",
+            Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         TextButton({ offset = start - pageSize }, enabled = start > 0) { Text("Новее") }
-        TextButton({ offset = start + pageSize }, enabled = start + pageSize < days.size) { Text("Раньше") }
+        TextButton({ offset = start + pageSize }, enabled = end < total) { Text("Раньше") }
     }
     Column(gutters.journalFrame()) {
-        for (i in start until minOf(start + pageSize, days.size)) {
-            val (date, items) = days[i]
-            val count = events[date]?.size ?: 0
-            if (i != start) HorizontalDivider(color = ink.line)
-            key(date) {
-                JournalMenu(items.map { "${it.ticker} · ${it.name}" }, -1, { inspect(items[it], date) }) { open ->
+        visible.forEachIndexed { index, candle ->
+            val count = eventCounts[candle.time] ?: 0
+            if (index > 0) HorizontalDivider(color = ink.line)
+            key(frame, candle.time) {
+                JournalMenu(candle.items.map { "${it.ticker} · ${it.name}" }, -1,
+                    { inspect(candle.items[it], frame, candle.time) }) { open ->
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                        if (items.size == 1) inspect(items.first(), date) else open()
+                        if (candle.items.size == 1) inspect(candle.items.first(), frame, candle.time) else open()
                     }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(remember(date) { LocalDate.parse(date).format(dateLabel) }, Modifier.weight(1f),
+                        Text(remember(candle.time, frame) { candle.time.timestamp(frame) }, Modifier.weight(1f),
                             fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Caption(if (items.size == 1) items.first().ticker else "Свечей: ${items.size}")
+                        Caption(if (candle.items.size == 1) candle.items.first().ticker else "Свечей: ${candle.items.size}")
                         if (count > 0) Caption("  ·  Событий: $count", color = ink.accent)
                         Icon(nextArrow, null, Modifier.padding(start = 6.dp).size(16.dp), tint = ink.muted)
                     }
@@ -427,10 +484,10 @@ internal fun Preferences(market: Market, model: TerminalViewModel, source: () ->
                         Caption("Недели и месяцы — только завершённые. При обновлении история загружается заново.")
                     }
                     Detail.RULES -> {
-                        Text("Контекст дня зависит от закрытия и взаимного положения EMA 21 и EMA 50.")
+                        Text("Контекст интервала зависит от закрытия и взаимного положения EMA 21 и EMA 50.")
                         Text("Диапазон — максимум и минимум предыдущих 20 свечей. Пробой отмечается по закрытию.",
                             Modifier.padding(vertical = 10.dp))
-                        Text("За последние 20 дневных свечей отмечаются пробои, пересечения EMA 21 и объём от 1,5 среднего за предыдущие 20 свечей.")
+                        Text("Интервал ${frames.getValue(model.frame)}: за последние 20 свечей отмечаются пробои, пересечения EMA 21 и объём от 1,5 среднего за предыдущие 20 свечей.")
                     }
                     Detail.THEME -> Column(Modifier.selectableGroup()) {
                         for (theme in Appearance.entries) {
