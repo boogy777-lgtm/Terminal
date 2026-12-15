@@ -1,0 +1,6 @@
+{
+  "name": "terminal-dsh-client",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.9.0" }
+}

@@ -1,0 +1,8 @@
+[package]
+name = "terminal-graph"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-application = { path = "../terminal-application" }
+terminal-domain = { path = "../terminal-domain" }

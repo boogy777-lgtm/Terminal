@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Terminal portable workspace v1",
+  "$comment": "No platform layout or analytical checkpoint state. The codec additionally enforces the 64 KiB JSON limit, UTF-8 byte lengths of context components, unique widget IDs within each tab, and identical Context bindings for every member of a tab's group.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "active", "tabs", "watchlist"],
+  "properties": {
+    "version": {"const": 1},
+    "id": {"$ref": "#/$defs/identifier"},
+    "active": {"type": "integer", "minimum": 0, "maximum": 11},
+    "tabs": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"$ref": "#/$defs/tab"}},
+    "watchlist": {
+      "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/context"}
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"active": {"minimum": 1}}}, "then": {"properties": {"tabs": {"minItems": 2}}}},
+    {"if": {"properties": {"active": {"minimum": 2}}}, "then": {"properties": {"tabs": {"minItems": 3}}}},
+    {"if": {"properties": {"active": {"minimum": 3}}}, "then": {"properties": {"tabs": {"minItems": 4}}}},
+    {"if": {"properties": {"active": {"minimum": 4}}}, "then": {"properties": {"tabs": {"minItems": 5}}}},
+    {"if": {"properties": {"active": {"minimum": 5}}}, "then": {"properties": {"tabs": {"minItems": 6}}}},
+    {"if": {"properties": {"active": {"minimum": 6}}}, "then": {"properties": {"tabs": {"minItems": 7}}}},
+    {"if": {"properties": {"active": {"minimum": 7}}}, "then": {"properties": {"tabs": {"minItems": 8}}}},
+    {"if": {"properties": {"active": {"minimum": 8}}}, "then": {"properties": {"tabs": {"minItems": 9}}}},
+    {"if": {"properties": {"active": {"minimum": 9}}}, "then": {"properties": {"tabs": {"minItems": 10}}}},
+    {"if": {"properties": {"active": {"minimum": 10}}}, "then": {"properties": {"tabs": {"minItems": 11}}}},
+    {"if": {"properties": {"active": {"minimum": 11}}}, "then": {"properties": {"tabs": {"minItems": 12}}}}
+  ],
+  "$defs": {
+    "identifier": {"type": "string", "minLength": 1, "not": {"pattern": "[^A-Za-z0-9._:-]"}},
+    "text": {
+      "type": "string",
+      "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"}
+    },
+    "contextPart": {"$ref": "#/$defs/text", "maxLength": 1024},
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespace", "instance", "instrument", "series", "timeframe"],
+      "properties": {
+        "namespace": {"$ref": "#/$defs/contextPart"},
+        "instance": {"$ref": "#/$defs/contextPart"},
+        "instrument": {"$ref": "#/$defs/contextPart"},
+        "series": {"$ref": "#/$defs/contextPart"},
+        "timeframe": {"$ref": "#/$defs/contextPart"}
+      }
+    },
+    "tab": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "widgets"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text", "minLength": 1, "maxLength": 24},
+        "widgets": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/widget"}}
+      }
+    },
+    "widget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "renderer", "renderer_version", "binding", "output", "time_mode"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "renderer": {"$ref": "#/$defs/identifier", "description": "Open renderer identity; preserved even when unsupported by a platform."},
+        "renderer_version": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "group": {
+          "anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}],
+          "description": "Null or omitted pins the binding; an identifier follows that group within this tab."
+        },
+        "binding": {"$ref": "#/$defs/context"},
+        "output": {"$ref": "#/$defs/identifier"},
+        "time_mode": {"$ref": "#/$defs/identifier"}
+      }
+    }
+  }
+}

@@ -9,6 +9,6 @@ DIST-08|The existing v1.0.0 debug APK is a bootstrap; matching signing key is no
 DIST-09|Desktop/headless updates quiesce the single owner, preserve a recovery boundary, validate migration and startup before admitting new LIVE input.
 DIST-10|Rollback requires compatible executable/state schemas; do not reopen migrated storage using an incompatible old program or silently drop post-update events.
 DIST-11|Client updates do not migrate a remote owner's database; check API compatibility separately and show disconnected/stale status when needed.
-DIST-12|Current android.yml builds only a debug artifact; production release workflow, updater implementation and real signing are planned P0/P4 work, not claimed complete.
+DIST-12|android.yml builds a debug artifact. terminal-update and adapters/updates/github verify policy, signed manifests and staging on fixtures. Production trust provisioning, release workflow, application wiring, OS installers and real signing remain open.
 DIST-13|After any update-related pause use the same REC recovery contract as ordinary restart; check for updates asynchronously from data recovery.
 DIST-14|Detailed normative requirements and primary references are UPD-01..UPD-10 in docs/Trading_Terminal_Specification.md.

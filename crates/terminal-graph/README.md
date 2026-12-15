@@ -1,0 +1,50 @@
+# terminal-graph
+
+The composition root registers Rust factories by exact module ID and
+implementation version, and compiles a decoded `GraphSpec`. The compiler
+checks API versions, capabilities, named bindings, scalar types, units,
+timeframes (including bar confirmation), cycles and heap admission. It
+resolves these once into dense slot tables and per-trigger schedules.
+Graph definitions can change without rebuilding; registering new Rust code
+requires rebuilding the composition root, not editing the engine.
+
+`Plan::step` accepts a generation, positive increasing sequence, trigger,
+controlled time, revision and execution mode. Inputs follow declaration
+order within the trigger. An instant node evaluates when a dependency is
+updated or its additional explicit trigger fires. A registered `Delay`
+instead publishes its previous value on its explicit clock and captures its
+next value after all instantaneous work finishes. A new event with the same
+price is still evaluated. Reading a borrowed snapshot does not run the graph.
+
+Kernels stage a fixed-size change against borrowed committed state.
+Successful steps apply all changes and expose a borrowed value/event
+snapshot; kernel faults, output overflow or sink backpressure leave the
+previous snapshot and cursor intact. The caller reserves sink capacity
+before the call and retains input until accepted. Graphs have no internal
+input queue or durable journal. Plugin callbacks are trusted Rust code:
+their preparation describes actual heap capacities, and `process`/`commit`
+must not grow them, panic or perform external side effects. Durable
+checkpoints and crash recovery are outside this crate; the same prepared
+kernels can replay from initialization into an isolated candidate.
+
+Admission includes the candidate's owned Rust heap and caller-reported
+active-plan, replay-buffer and held-snapshot bytes. Compiler temporaries,
+allocator metadata and external runtimes are not included. Candidate
+compilation cannot mutate a running plan; the owner swaps at a consistent
+step boundary after replay. `CandlePlan` is the ready-made close-to-EMA
+profile. Use `Plan` directly for multi-trigger graphs.
+
+```shell
+cargo test -p terminal-graph
+cargo run --release -p terminal-graph --example candle_profile
+```
+
+The release example measures cold compilation, two steady-state passes of
+1,000,000 prebuilt closes after warmup, and 100 prepare/activate-or-discard
+cycles. Each pass checks all outputs against direct `Ema`, checks actual Rust
+allocator calls/bytes and retained bytes, and samples step p95/p99. The
+profile-local budgets are zero steady-state Rust allocations/reallocations
+and 100 μs sampled p99; these are not device SLAs or whole-process memory
+measurements. The direct baseline includes writing reference results; graph
+throughput includes equivalence checks and sampling. I/O, FFI and UI are not
+part of the benchmark.

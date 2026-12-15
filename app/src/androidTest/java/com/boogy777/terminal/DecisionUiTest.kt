@@ -1,0 +1,175 @@
+package com.boogy777.terminal
+
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import uniffi.terminal_ffi.*
+import java.time.LocalDate
+
+// Round 6. Run on a test device: gradlew connectedDebugAndroidTest
+@RunWith(AndroidJUnit4::class)
+class DecisionUiTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun tab(title: String) = ui.onNode(hasText(title) and isSelectable())
+
+    private fun withChartModel(test: (TerminalViewModel) -> Unit) {
+        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TerminalViewModel::class.java] }
+        val item = model.market.value.selected
+        val page = model.page
+        val frame = model.frame
+        val matrix = model.matrix
+        val months = model.months
+        try {
+            test(model)
+        } finally {
+            ui.runOnIdle {
+                model.select(item)
+                model.openChart(frame)
+                model.interval(months)
+                if (matrix) model.openMatrix()
+                model.navigate(page)
+            }
+        }
+    }
+
+    @Test
+    fun allInstrumentFilterSurvivesOpeningAnotherTickerAndReturning() = withChartModel { model ->
+        val day = LocalDate.of(2026, 3, 5)
+        val bar = BarV2(day.toString(), 0, 100, 120, 100, 120, 20)
+        val saved = model.book
+        if (saved.active.items.size < 2) ui.runOnIdle {
+            model.updateLists(saved.add(saved.activeId, instruments.take(2)))
+        }
+        val watchlist = model.market.value.watchlist
+        val target = watchlist.first { it != model.market.value.selected }
+        val quotes = watchlist.associate { item ->
+            val events = if (item == target) listOf(ObservationV1(0, ObservationKindV1.VOLUME, 2.0)) else emptyList()
+            item.key to Quote(
+                listOf(PointV2(bar, listOf(115.0, 110.0, 105.0, null, null), null)), pending = false,
+                brief = BriefV1(BiasV1.UP, 115L, 95L, RangePositionV1.ABOVE, events, -4.17, -20.83),
+            )
+        }
+        ui.activityRule.scenario.onActivity { activity ->
+            model.navigate(Destination.EVENTS)
+            activity.setContent {
+                TerminalTheme(Appearance.DARK) {
+                    val selected = model.market.collectAsState().value.selected
+                    TerminalScreen(Market(true, selected, quotes, day, watchlist = watchlist), model)
+                }
+            }
+        }
+        ui.onNodeWithContentDescription("Фильтр событий").performClick()
+        ui.onNodeWithText("Всплеск объёма").performClick()
+        ui.onNodeWithText("Мои инструменты").performClick()
+        val all = "Все · ${watchlist.size}"
+        ui.onNodeWithText(all).performClick()
+        ui.onNodeWithContentDescription("На график").performClick()
+        ui.onNodeWithText(target.ticker).assertExists()
+        tab("Свеча").assertIsSelected()
+        ui.onNodeWithContentDescription("Назад").performClick()
+        tab("События").assertIsSelected()
+        ui.onNodeWithText(all).assertExists()
+        ui.onNodeWithText("Сбросить").assertExists()
+        if (saved != model.book) ui.runOnIdle { model.updateLists(saved) }
+    }
+
+    @Test
+    fun historicalLinkMovesChartHitTestingQuoteAndCandleTogether() {
+        val start = LocalDate.of(2026, 1, 1)
+        val points = List(96) { index ->
+            val close = 1_000_000L + index * 10_000L
+            val bar = BarV2(start.plusDays(index.toLong()).toString(), 0, close, close, close, close, 10)
+            PointV2(bar, List(5) { null }, null)
+        }
+        val item = instruments.first()
+        val market = Market(true, item, mapOf(item.ticker to Quote(points, pending = false)), start.plusDays(95))
+        withChartModel { model ->
+            ui.activityRule.scenario.onActivity { activity ->
+                model.inspectDay(points[1].bar.date)
+                activity.setContent {
+                    TerminalTheme(Appearance.DARK) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            ChartPanel(model, market, 190.dp, {}, {}, {})
+                        }
+                    }
+                }
+            }
+            tab("Свеча").assertIsSelected()
+            ui.onNodeWithText("101,00 ₽").assertExists()
+            ui.onNodeWithText("195,00 ₽").assertDoesNotExist()
+            // Far outside the latest viewport: the first wick must belong to day one.
+            ui.onNodeWithContentDescription("Свечной график и объём, 1 день")
+                .performTouchInput { click(Offset(1f, center.y)) }
+            ui.onNodeWithText("100,00 ₽").assertExists()
+            ui.onNodeWithText("1Д · ${points.first().bar.timestamp("d1")}").assertExists()
+            ui.onNodeWithText("К последней").performScrollTo().performClick()
+            ui.onNodeWithText("195,00 ₽").assertExists()
+            ui.onNodeWithText("К последней").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aPreviousBreakoutIsNotPresentedAsConfirmedDuringRefreshOrFailure() {
+        val bar = BarV2("2026-03-05", 0, 100, 120, 100, 120, 20)
+        val ready = Quote(
+            listOf(PointV2(bar, listOf(115.0, 110.0, 105.0, null, null), null)),
+            pending = false, brief = BriefV1(BiasV1.UP, 115L, 95L, RangePositionV1.ABOVE, emptyList(), -4.17, -20.83),
+        )
+        val quote = mutableStateOf(ready)
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                TerminalTheme(Appearance.LIGHT) {
+                    val item = instruments.first()
+                    val snapshot = Market(true, item, mapOf(item.ticker to quote.value), LocalDate.parse(bar.date))
+                    Column { Scenarios(snapshot, {}, { quote.value = ready }) }
+                }
+            }
+        }
+        ui.onNodeWithText("Подтверждён").assertExists()
+        ui.runOnIdle { quote.value = ready.copy(pending = true) }
+        ui.onAllNodesWithContentDescription("Загрузка данных").onFirst().assertExists()
+        ui.onNodeWithText("Подтверждён").assertDoesNotExist()
+        ui.runOnIdle { quote.value = ready.copy(error = "Нет связи с MOEX") }
+        ui.onNodeWithText("Подтверждён").assertDoesNotExist()
+        ui.onNodeWithText("Повторить загрузку").performClick()
+        ui.onNodeWithText("Подтверждён").assertExists()
+    }
+
+    @Test
+    fun allFiveDestinationsStayReachableAndAppearanceSurvivesRecreation() {
+        val titles = listOf("Обзор", "График", "Сценарии", "События", "Ещё")
+        for (title in titles) {
+            tab(title).performClick()
+            tab(title).assertIsSelected()
+            titles.forEach { tab(it).assertIsDisplayed() }
+        }
+        ui.onNodeWithText("Оформление", useUnmergedTree = true).performScrollTo().performClick()
+        val themes = listOf("Системная", "Светлая", "Тёмная")
+        val initial = themes.first { ui.onAllNodes(hasText(it) and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        val next = if (initial == "Тёмная") "Светлая" else "Тёмная"
+        try {
+            tab(next).performClick()
+            ui.activityRule.scenario.recreate()
+            tab("Ещё").assertIsSelected()
+            ui.onNodeWithText("Оформление", useUnmergedTree = true).performScrollTo().performClick()
+            tab(next).assertIsSelected()
+        } finally {
+            tab(initial).performClick()
+            tab("Обзор").performClick()
+        }
+    }
+}

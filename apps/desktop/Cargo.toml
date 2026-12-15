@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "terminal-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = ["gui"]
+gui = ["dep:gpui", "dep:gpui-kit"]
+
+[dependencies]
+terminal-application = { path = "../../crates/terminal-application" }
+terminal-domain = { path = "../../crates/terminal-domain" }
+terminal-protocol = { path = "../../crates/terminal-protocol" }
+terminal-runtime = { path = "../../crates/terminal-runtime" }
+terminal-storage = { path = "../../crates/terminal-storage" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+gpui = { version = "=0.3.0", optional = true, default-features = false }
+gpui-kit = { version = "=1.0.0", optional = true, default-features = false, features = ["gpui-pre", "component", "assets"] }
+
+[profile.dev]
+debug = 0

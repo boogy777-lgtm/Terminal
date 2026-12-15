@@ -1,0 +1,7 @@
+[package]
+name = "terminal-application"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-domain = { path = "../terminal-domain" }

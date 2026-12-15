@@ -1,0 +1,17 @@
+{
+  "schema_version": "tit/v1",
+  "templates": [],
+  "instances": [
+    {
+      "id": "gazp.daily",
+      "template": "analysis.base@1.0.0",
+      "instrument": "GAZP",
+      "series_ref": "moex.tqbr.gazp.trades",
+      "config": {
+        "timeframes": ["d1"],
+        "regions": {"ema": {"params": {"periods": [21, 50]}}}
+      }
+    }
+  ],
+  "lockfile": {"templates": {}, "definitions": {}}
+}

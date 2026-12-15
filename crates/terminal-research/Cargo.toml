@@ -1,0 +1,9 @@
+[package]
+name = "terminal-research"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-analytics = { path = "../terminal-analytics" }
+terminal-application = { path = "../terminal-application" }
+terminal-domain = { path = "../terminal-domain" }

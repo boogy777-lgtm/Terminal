@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Terminal tit/v1 template declaration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "version"],
+  "properties": {
+    "id": {"$ref": "#/$defs/id"},
+    "version": {"$ref": "#/$defs/version"},
+    "extends": {"$ref": "#/$defs/reference"},
+    "config": {"$ref": "#/$defs/layer"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,127}$"},
+    "version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"},
+    "reference": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,127}@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"},
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "$comment": "The resolver checks stable IDs, operation conflicts and reference compatibility across layers.",
+      "properties": {
+        "timeframes": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["mo1", "w1", "d1", "h12", "h4", "h1", "m30", "m15", "m5"]}
+        },
+        "regions": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {"$ref": "#/$defs/regionPatch"}
+        },
+        "operations": {"type": "array", "items": {"$ref": "#/$defs/regionOperation"}}
+      }
+    },
+    "regionFields": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "requires": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "bindings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"context": {"$ref": "#/$defs/id"}}
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "periods": {
+              "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
+              "items": {"type": "integer", "minimum": 1, "maximum": 4096}
+            },
+            "price_basis": {"const": "close"},
+            "ratios": {
+              "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true,
+              "items": {"type": "number", "exclusiveMinimum": 0}
+            }
+          }
+        }
+      }
+    },
+    "regionPatch": {
+      "$ref": "#/$defs/regionFields",
+      "unevaluatedProperties": false
+    },
+    "regionValue": {
+      "$ref": "#/$defs/regionFields",
+      "unevaluatedProperties": false,
+      "required": ["definition"],
+      "properties": {
+        "definition": {"enum": ["region.ema_stack@1.0.0", "region.fibonacci@1.0.0", "region.context@1.0.0"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"definition": {"const": "region.ema_stack@1.0.0"}}},
+          "then": {"properties": {"params": {"not": {"required": ["ratios"]}}, "bindings": {"maxProperties": 0}}}
+        },
+        {
+          "if": {"properties": {"definition": {"const": "region.fibonacci@1.0.0"}}},
+          "then": {
+            "properties": {
+              "params": {"not": {"anyOf": [{"required": ["periods"]}, {"required": ["price_basis"]}]}},
+              "bindings": {"maxProperties": 0}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"definition": {"const": "region.context@1.0.0"}}},
+          "then": {"properties": {"params": {"maxProperties": 0}}}
+        }
+      ]
+    },
+    "regionOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "op"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "op": {"enum": ["add", "remove", "replace"]},
+        "value": {"$ref": "#/$defs/regionValue"}
+      },
+      "if": {"properties": {"op": {"const": "remove"}}},
+      "then": {"not": {"required": ["value"]}},
+      "else": {"required": ["value"]}
+    }
+  }
+}

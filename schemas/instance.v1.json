@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Terminal tit/v1 configuration document",
+  "$ref": "#/$defs/document",
+  "properties": {
+    "instances": {"minItems": 1}
+  },
+  "$defs": {
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "templates", "instances", "lockfile"],
+      "properties": {
+        "schema_version": {"const": "tit/v1"},
+        "templates": {"type": "array", "items": {"$ref": "template.v1.json"}},
+        "instances": {"type": "array", "items": {"$ref": "#/$defs/instance"}},
+        "lockfile": {"$ref": "#/$defs/lockfile"}
+      }
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "template", "instrument"],
+      "properties": {
+        "id": {"$ref": "template.v1.json#/$defs/id"},
+        "template": {"$ref": "template.v1.json#/$defs/reference"},
+        "instrument": {"type": "string", "pattern": "^[a-zA-Z0-9._:-]{1,64}$"},
+        "series_ref": {"$ref": "template.v1.json#/$defs/id"},
+        "namespace": {"$ref": "template.v1.json#/$defs/id", "default": "live.main"},
+        "calendar": {"$ref": "template.v1.json#/$defs/id", "default": "moex"},
+        "intraday_anchor_minutes": {"type": "integer", "minimum": 0, "maximum": 1439, "default": 0},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615, "default": 1},
+        "ui_revision": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0},
+        "model_refs": {
+          "type": "array", "uniqueItems": true,
+          "items": {"$ref": "template.v1.json#/$defs/reference"}
+        },
+        "bindings": {
+          "type": "object",
+          "propertyNames": {"$ref": "template.v1.json#/$defs/id"},
+          "additionalProperties": {"$ref": "template.v1.json#/$defs/reference"}
+        },
+        "config": {"$ref": "template.v1.json#/$defs/layer"},
+        "overrides": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "config": {"$ref": "template.v1.json#/$defs/layer"},
+            "binding_operations": {"type": "array", "items": {"$ref": "#/$defs/bindingOperation"}}
+          }
+        }
+      }
+    },
+    "bindingOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "op"],
+      "properties": {
+        "id": {"$ref": "template.v1.json#/$defs/id"},
+        "op": {"enum": ["add", "remove", "replace"]},
+        "value": {"$ref": "template.v1.json#/$defs/reference"}
+      },
+      "if": {"properties": {"op": {"const": "remove"}}},
+      "then": {"not": {"required": ["value"]}},
+      "else": {"required": ["value"]}
+    },
+    "lockfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["templates", "definitions"],
+      "properties": {
+        "templates": {"$ref": "#/$defs/pins"},
+        "definitions": {"$ref": "#/$defs/pins"},
+        "contexts": {"$ref": "#/$defs/pins"},
+        "models": {"$ref": "#/$defs/pins"}
+      }
+    },
+    "pins": {
+      "type": "object",
+      "propertyNames": {"$ref": "template.v1.json#/$defs/reference"},
+      "additionalProperties": {"type": "string", "pattern": "^fnv1a128:[0-9a-f]{32}$"}
+    }
+  }
+}

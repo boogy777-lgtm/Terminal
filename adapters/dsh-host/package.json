@@ -1,0 +1,21 @@
+{
+  "name": "terminal-dsh-host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.9.0" },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test ../dsh-client/snapshot.test.ts",
+    "test:dsh": "node --test ../dsh-bundle/run.test.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "@types/node": "24.10.13",
+    "typescript": "5.9.3"
+  }
+}

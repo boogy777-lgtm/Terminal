@@ -4,8 +4,8 @@
 
 | Каталог | ID | Статус |
 |---|---|---|
-| finam | finam.trade | Требуется реализовать REST history + выбранный market-data transport |
-| moex | moex.iss | Требуется реализовать ISS catalog/history/snapshot polling |
+| finam | finam.trade | Парсер REST Bars и пагинация на тестовых ответах; требуется доступ к реальному счёту и проверка прав чтения |
+| moex | moex.iss | HTTPS-история TQBR через `daily_tqbr` и [daemon](../../apps/daemon/README.md); Android также загружает каталог TQBR/RFUD и свечи |
 | tradingview | tradingview | Условная интеграция; конкретный data contract не выбран |
 
 Адаптеры сообщают фактические права, задержку, finality и coverage. Каталог поставщиков не гарантирует универсальную историю для любого инструмента. Публичная доступность endpoint отдельно от права постоянного хранения/публикации данных.

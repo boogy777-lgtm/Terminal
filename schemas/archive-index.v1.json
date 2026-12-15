@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://terminal.invalid/schemas/archive-index.v1.json",
+  "title": "Terminal archive index page v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "entries"],
+  "properties": {
+    "schema": { "const": 1 },
+    "entries": {
+      "description": "Entries are ordered by SHA-256; distinct hashes required.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["object", "meta"],
+        "properties": {
+          "object": { "$ref": "archive-manifest.v1.json#/$defs/object" },
+          "meta": { "$ref": "#/$defs/segment" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "component": { "$ref": "archive-manifest.v1.json#/$defs/component" },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["series", "range", "records", "finalised", "gaps", "revision", "supersedes"],
+      "properties": {
+        "series": { "$ref": "#/$defs/series" },
+        "range": { "$ref": "archive-manifest.v1.json#/$defs/window" },
+        "records": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "finalised": { "type": "boolean" },
+        "gaps": {
+          "description": "Sorted and non-overlapping within the segment range.",
+          "type": "array",
+          "maxItems": 512,
+          "items": { "$ref": "archive-manifest.v1.json#/$defs/window" }
+        },
+        "revision": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "supersedes": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "archive-manifest.v1.json#/$defs/digest" }
+          ]
+        }
+      },
+      "if": { "properties": { "revision": { "const": 0 } } },
+      "then": { "properties": { "supersedes": { "type": "null" } } },
+      "else": { "properties": { "supersedes": { "$ref": "archive-manifest.v1.json#/$defs/digest" } } }
+    },
+    "series": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "venue", "board", "product", "provider", "channel", "resolution", "price_basis",
+        "adjustment", "units", "calendar_revision", "normalizer_revision", "route_epoch", "scale"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/component" },
+        "venue": { "$ref": "#/$defs/component" },
+        "board": { "$ref": "#/$defs/component" },
+        "product": { "$ref": "#/$defs/component" },
+        "provider": { "$ref": "#/$defs/component" },
+        "channel": { "$ref": "#/$defs/component" },
+        "resolution": { "$ref": "#/$defs/component" },
+        "price_basis": { "$ref": "#/$defs/component" },
+        "adjustment": { "$ref": "#/$defs/component" },
+        "units": { "$ref": "#/$defs/component" },
+        "calendar_revision": { "$ref": "#/$defs/component" },
+        "normalizer_revision": { "$ref": "#/$defs/component" },
+        "route_epoch": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "scale": { "type": "integer", "minimum": 0, "maximum": 18 }
+      }
+    }
+  }
+}

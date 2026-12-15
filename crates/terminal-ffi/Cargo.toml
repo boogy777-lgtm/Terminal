@@ -1,0 +1,22 @@
+[package]
+name = "terminal-ffi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "terminal_ffi"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+cli = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[dependencies]
+terminal-application = { path = "../terminal-application" }
+terminal-domain = { path = "../terminal-domain" }
+terminal-protocol = { path = "../terminal-protocol" }
+uniffi = { version = "=0.29.4", default-features = false }

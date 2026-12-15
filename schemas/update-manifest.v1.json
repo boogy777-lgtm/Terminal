@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Terminal signed release manifest v1",
+  "description": "The detached terminal-update.json.sig is a raw 64-byte Ed25519 signature over the exact UTF-8 bytes of terminal-update.json. Duplicate keys, inverted ranges, ambiguous artifacts and update compatibility are additionally rejected by policy.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "product_id", "version", "build_sequence", "source_commit", "channel", "build_kind", "compatibility", "release_notes", "artifacts"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "product_id": {"const": "terminal"},
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "build_sequence": {"$ref": "#/$defs/positiveU64"},
+    "source_commit": {"type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[0-9a-f]{40}$"},
+    "channel": {"enum": ["stable", "prerelease"]},
+    "build_kind": {"enum": ["production", "debug"]},
+    "compatibility": {"$ref": "#/$defs/compatibility"},
+    "release_notes": {"type": "string", "maxLength": 8192},
+    "artifacts": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"$ref": "#/$defs/artifact"}}
+  },
+  "if": {"properties": {"channel": {"const": "stable"}}},
+  "then": {"properties": {"version": {"pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"}}},
+  "else": {"properties": {"version": {"pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+-"}}},
+  "$defs": {
+    "u32": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "positiveU32": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "positiveU64": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "name": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"},
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {"min": {"$ref": "#/$defs/positiveU32"}, "max": {"$ref": "#/$defs/positiveU32"}}
+    },
+    "compatibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["api", "ffi", "storage", "checkpoint"],
+      "properties": {
+        "api": {"$ref": "#/$defs/range"}, "ffi": {"$ref": "#/$defs/range"},
+        "storage": {"$ref": "#/$defs/range"}, "checkpoint": {"$ref": "#/$defs/range"}
+      }
+    },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "target"],
+      "properties": {
+        "id": {"$ref": "#/$defs/name"},
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["storage", "checkpoint"],
+          "properties": {"storage": {"$ref": "#/$defs/positiveU32"}, "checkpoint": {"$ref": "#/$defs/positiveU32"}}
+        }
+      }
+    },
+    "android": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application_id", "version_code", "signer_sha256"],
+      "properties": {
+        "application_id": {"type": "string", "maxLength": 255, "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"},
+        "version_code": {"$ref": "#/$defs/positiveU64"},
+        "signer_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "size", "sha256", "os", "abi", "role", "min_os"],
+      "properties": {
+        "id": {"$ref": "#/$defs/positiveU64"},
+        "name": {"$ref": "#/$defs/name"},
+        "size": {"$ref": "#/$defs/positiveU64"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "os": {"enum": ["windows", "linux", "macos", "android"]},
+        "abi": {"enum": ["x86_64", "aarch64", "armv7"]},
+        "role": {"enum": ["owner", "client"]},
+        "min_os": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"$ref": "#/$defs/u32"},
+          "not": {"const": [0, 0, 0]}
+        },
+        "android": {"oneOf": [{"$ref": "#/$defs/android"}, {"type": "null"}]},
+        "migration": {"oneOf": [{"$ref": "#/$defs/migration"}, {"type": "null"}]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"os": {"const": "android"}}},
+          "then": {
+            "required": ["android"],
+            "properties": {
+              "android": {"$ref": "#/$defs/android"},
+              "min_os": {"prefixItems": [{"$ref": "#/$defs/positiveU32"}, {"const": 0}, {"const": 0}]}
+            }
+          },
+          "else": {
+            "properties": {"android": {"type": "null"}, "abi": {"enum": ["x86_64", "aarch64"]}}
+          }
+        },
+        {
+          "if": {"properties": {"role": {"const": "client"}}},
+          "then": {"properties": {"migration": {"type": "null"}}}
+        }
+      ]
+    }
+  }
+}

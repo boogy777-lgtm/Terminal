@@ -1,17 +1,17 @@
-FOUNDATION|Specification 0.6, repository boundaries, directory skeleton and pinned workflow are the current delivery; implementation below is pending.
-P0-CORE|Create the first Cargo workspace with domain/application/runtime and a minimal deterministic candle graph; prove headless operation and dependency boundaries.
-P0-LIBRARIES|Pin compatible libraries/features, verify Yata numerical contracts and long-period bounds, and measure and establish alloc/realloc/bytes/latency budgets for the selected profile.
+FOUNDATION|Specification 0.6, repository boundaries and pinned workflow underpin the implementation below.
+P0-CORE|18 packages, portable ports, compiled daily candle graph and SQLite daemon with controlled activation. Architecture guards, client replay and remote parity: VALIDATION-44..73. Pinned multi-file presets, immutable 45/16 EMA matrix replay, activation and monthly seed: VALIDATION-74..79. Use docs/COVERAGE.md for outstanding proof.
+P0-LIBRARIES|Yata numerical fixtures and feature guards VALIDATION-97. Candle budget VALIDATION-45/78. Intrabar during research and ready-snapshot GPUI/Compose paints VALIDATION-88/89/102. Remaining: concurrent client workloads and provider latency.
 P0-YANDEX|Register Terminal OAuth externally; test Android LoginSDK and Desktop PKCE, vault, app-folder scope, refresh capability, callback and bounded file roundtrip on target devices.
-P0-DESKTOP|Build GPUI plus GPUI Kit with two views reading one snapshot; verify chart interactions before committing to a renderer implementation.
-P0-ANDROID|Migrate Java bootstrap to Kotlin/Compose in a separate verified change; integrate UniFFI, lifecycle, cancellation and ABI packaging while preserving a runnable APK.
-P0-DATA|Probe Finam/MOEX contracts with authorized access; record actual capabilities, coverage, delay, finality and initial history seed; do not place orders.
-P0-DSH|Connect one Harness tool to the same Rust snapshot; stopping Harness must not stop analysis.
-P0-RELEASE|Choose production signing and update manifest trust scheme; determine transition from the existing debug APK before promising an in-place update.
-P1|Implement provider routes, durable journal/checkpoints, R01-R04, templates/instances and automatic recovery after a 24-hour closure; accept AT-43..AT-55.
-P1-ARCHIVE|Implement optional ArchiveStore, bounded SQLite history segments, durable archive outbox, single-writer manifest generations, read-back verification and isolated restore; accept AT-61..74.
-P1-ENGINE|Implement compiled registry/kernels and admission budgets; verify alloc/realloc, overflow, replay and lifecycle contracts AT-75..87; use Vec capacity reuse and complete input-dependency invalidation.
-P2|Add R05-R09/META and native event/context views; connect Android to headless runtime; verify degraded modes and notifications.
-P3|Implement hypothesis/model registry, calibration and research jobs with reproducible data provenance.
+P0-DESKTOP|GPUI 0.3.0 and Kit 1.0.0: two demo views, portable workspace and read-only remote dashboard. Remaining: live history, arbitrary widget composition and wider platform matrix.
+P0-ANDROID|1.6.4: five Compose screens, named lists and TQBR/RFUD search, nine timeframes, EMA matrix, scenarios, events and themes. Daily SQLite replay, age, 24-hour fixture and pending alerts after force-stop on API 24/35 x86_64 (VALIDATION-100/101). Remote upgrade and version recovery on API 35 (VALIDATION-110). Remaining: API 23, physical ARM, background energy and full recovery of studies.
+P0-DATA|MOEX daily TQBR verified on public HTTPS. Six product identities, route mismatches, delayed and partial responses tested on fixtures (VALIDATION-80). Probe authenticated Finam, negotiated rights, delay and historical depth on target accounts.
+P0-DSH|Pinned DSH trading profile and GPUI read the same Rust snapshot. Progression after client exit verified. Check session isolation and external model failure.
+P0-RELEASE|Signed policy and verified staging tested on fixtures. Provision production trust and confirm transition from the existing debug APK.
+P1|Integrate provider routes, durable journal/checkpoints, R01-R04 and configured instances into continuous recovery after a 24-hour closure. Outbox crash and lost ACK verified with an idempotent recipient (VALIDATION-83); accept AT-43..AT-55.
+P1-ARCHIVE|Bounded SQLite history segments, durable queue, manifest generations, pin-aware eviction, cold restore plus 24-hour fixture, memory profiles at 1x/10x/100x (VALIDATION-111..113). Remaining: production credentials, live transfer, recovery scheduling and multi-device acceptance.
+P1-ENGINE|Compiled registry/kernels, Vec reuse, replay and owner activation admission verified in VALIDATION-84/85. Extend budgets to codec, archive, database and staging; verify AT-75..87.
+P2|Integrate R05-R09/META and native event/context views; extend Android snapshot reader to history and monitoring; verify degraded modes and notifications.
+P3|Walk-forward research_report, applicability and negative controls on synthetic series: VALIDATION-81..82. Cooperative job quotas and cancellation, structured analyst citations: VALIDATION-116/117. Connect the model registry, jobs and DSH to real datasets with reproducible provenance.
 P4|Complete workspaces, configuration activation, AI panel and verified GitHub updates/migrations; accept both platform deliveries.
 GATE|The canonical detailed phase criteria and acceptance cases remain in docs/Trading_Terminal_Specification.md sections 15-16; this roadmap is the implementation entrypoint.
-P0-STORAGE|Implement one rusqlite Connection owned by a DB worker; use prepared batch writes, indexed bounded history reads, crash-consistent cursor/state/outbox and measured journal settings under DATA-07 and AT-87.
+P0-STORAGE|rusqlite worker, prepared batch writes, bounded indexed reads, crash-consistent checkpoint and outbox verified (VALIDATION-46,50). Measure journal settings under sustained mixed workload.

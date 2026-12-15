@@ -1,0 +1,10 @@
+{
+  "id": "analysis.base",
+  "version": "1.0.0",
+  "config": {
+    "operations": [
+      {"op": "add", "id": "ema", "value": {"definition": "region.ema_stack@1.0.0"}},
+      {"op": "add", "id": "fibonacci", "value": {"definition": "region.fibonacci@1.0.0"}}
+    ]
+  }
+}

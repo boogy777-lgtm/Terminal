@@ -1,0 +1,14 @@
+[package]
+name = "terminal-runtime"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-application = { path = "../terminal-application" }
+terminal-config = { path = "../terminal-config" }
+terminal-domain = { path = "../terminal-domain" }
+terminal-graph = { path = "../terminal-graph" }
+terminal-analytics = { path = "../terminal-analytics" }
+terminal-research = { path = "../terminal-research" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"

@@ -5,6 +5,18 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'TESTS/contracts/**'
+      - 'TESTS/acceptance/**'
+      - 'TESTS/performance/**'
+      - 'adapters/**'
+      - 'apps/**'
+      - 'instances/**'
+      - 'templates/**'
+      - 'schemas/**'
+      - 'docs/**'
+      - 'rust-toolchain.toml'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -14,6 +26,18 @@ on:
   pull_request:
     paths:
       - 'app/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'TESTS/contracts/**'
+      - 'TESTS/acceptance/**'
+      - 'TESTS/performance/**'
+      - 'adapters/**'
+      - 'apps/**'
+      - 'instances/**'
+      - 'templates/**'
+      - 'schemas/**'
+      - 'docs/**'
+      - 'rust-toolchain.toml'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -41,17 +65,45 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018'
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle assembleDebug
+      - name: Architectural guards and negative controls
+        run: |
+          python3 -m unittest discover -s TESTS/contracts -p "test_*.py" -v
+          python3 TESTS/contracts/core_boundary.py
+      - name: Portable core in isolation
+        run: cargo test --locked -p terminal-domain -p terminal-application
+      - name: Check shared analytics
+        run: cargo test --workspace --locked
+      - name: Guard recovery after projection failure
+        run: |
+          cargo build --locked -p terminal-daemon
+          python3 TESTS/acceptance/interrupted_projection.py
+      - name: Test and build debug APK
+        run: bash gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
+      - name: Verify compiled Compose dependencies and JUnit signatures
+        run: python3 TESTS/contracts/android_classes.py
       - uses: actions/upload-artifact@v4
         with:
           name: terminal-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  companion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.12.1'
+      - name: Verify the read-only trading profile against the daemon
+        run: |
+          npm ci --ignore-scripts --prefix adapters/dsh-host
+          npm --prefix adapters/dsh-host run check
+          npm --prefix adapters/dsh-host test
+          cargo build --locked -p terminal-daemon
+          python3 TESTS/acceptance/dsh_daemon.py
 
 # Production releases require the signed manifest and stable signing process
 # defined in docs/DISTRIBUTION.md. Debug CI never rewrites an existing release.

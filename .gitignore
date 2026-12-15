@@ -9,7 +9,7 @@ checks/scan-private.toml
 
 # Scratch and backup artifacts defined by the playbook
 BACKUPS/
-ARCHIVE/
+/ARCHIVE/
 *.bak-pre*
 
 # Terminal build products, local configuration and user market state
@@ -25,12 +25,17 @@ local.properties
 *.jks
 *.keystore
 node_modules/
+__pycache__/
 data/
 runtime-data/
 user-data/
 update-staging/
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 *.db
 *.db-wal
 *.db-shm

@@ -1,0 +1,9 @@
+[package]
+name = "terminal-analytics"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-application = { path = "../terminal-application" }
+terminal-domain = { path = "../terminal-domain" }
+yata = { version = "=0.7.0", default-features = false, features = ["period_type_u32"] }

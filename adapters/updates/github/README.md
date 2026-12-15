@@ -1,5 +1,43 @@
 # GitHub Releases adapter
 
-Планируемая реализация `UpdateCatalog`/`ArtifactDownloader` для `boogy777-lgtm/Terminal`. Политика совместимости находится в `terminal-update`, platform installer — в платформенном слое.
+Читает публичные GitHub Releases репозитория `boogy777-lgtm/Terminal` без токена.
+`GithubCatalog` перепроверяет ETag каждой страницы; `GithubDownloader` запрашивает assets по числовому
+ID через API этого репозитория, игнорируя URL из JSON. Для скачивания допускается один HTTPS 302 на
+`release-assets.githubusercontent.com` или `objects.githubusercontent.com`. При ошибке сети, превышении
+лимита каталога или квоты не выбирается релиз из неполного каталога. API блокирующий: UI и владелец
+вызывают его в фоновой задаче, отдельно от REC. Отмена проверяется между операциями чтения; операция
+HTTP в ожидании завершится по сетевому таймауту.
 
-Контракт: [UPD-01…10](../../../docs/Trading_Terminal_Specification.md) и [distribution](../../../docs/DISTRIBUTION.md). Установщик выбирает подписанный совместимый release по manifest; `app-debug.apk` из старого bootstrap автоматически не устанавливается.
+## Контракт выпуска
+
+1. В draft загрузить payloads; записать их GitHub asset ID, имя, точный размер и SHA-256 в
+   [`terminal-update.json`](../../../schemas/update-manifest.v1.json). Указать версию без `+build`,
+   значение `build_sequence`, исходный commit, диапазоны совместимости и целевые OS/ABI/роли.
+2. Подписать точные UTF-8 байты manifest выделенным ключом релизов. Загрузить `terminal-update.json.sig`:
+   ровно 64 байта подписи Ed25519 (без hex/base64, без преобразования JSON). Tag — `v<version>`,
+   флаг prerelease соответствует каналу. Commit в manifest — подписанное утверждение выпуска;
+   адаптер не разрешает git refs независимо и не проверяет сборку из исходников.
+3. Приложение создает `PinnedEd25519Key` из доверенного публичного ключа, поставленного независимо от
+   релиза, и передает доверенный список отозванных версий в `UpdatePolicy`. Ни ключ, ни список не
+   берутся из GitHub asset; production key/rotation здесь не настроены. Debug/неподписанный bootstrap
+   не подходит для канала stable.
+
+## Установка и границы
+
+`UpdatePolicy::discover` → `stage` → `install`. `FilesystemStage` требует уже созданный закрытый от
+других пользователей каталог вне активной поставки. Проверка свободного места не резервирует диск;
+ошибки записи прерывают загрузку. Только после проверки длины и SHA-256 и синхронизации файла
+публикуется готовый путь атомарным переименованием в том же каталоге. Временный каталог удаляется
+при штатном отказе или уничтожении handle; после аварии процесса уборка сирот — задача вызывающего
+приложения. Staging не является журналом и не обещает продолжить установку после потери питания.
+
+`PlatformInstaller` — порт, не реализация установки ОС. Интеграции должны подтвердить APK/lineage
+и поддержку SDK/ABI средствами Android, обеспечить подтверждение пользователя, lease/backup/migration
+владельца и переход в обычный REC. Автооткат APK на меньший versionCode не обещается; remote client
+не получает server migration. Привязка к UI/периодической проверке, production key, публикация и
+проверки настоящих установщиков в этом модуле отсутствуют.
+
+Контракт: [UPD-01…10](../../../docs/Trading_Terminal_Specification.md),
+[distribution](../../../docs/DISTRIBUTION.md), [GitHub assets API](https://docs.github.com/en/rest/releases/assets#get-a-release-asset).
+Тесты применяют одноразовые ключи, ответы каталога и фиктивные установщики, записывая только во
+временный staging.

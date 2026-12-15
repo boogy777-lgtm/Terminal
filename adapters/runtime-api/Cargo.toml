@@ -1,0 +1,13 @@
+[package]
+name = "terminal-runtime-api"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-application = { path = "../../crates/terminal-application" }
+terminal-protocol = { path = "../../crates/terminal-protocol" }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync"] }
+hyper = { version = "=1.13.0", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.21", features = ["tokio"] }
+http-body-util = "=0.1.5"
+subtle = "=2.6.1"

@@ -1,0 +1,4 @@
+[package]
+name = "terminal-domain"
+version.workspace = true
+edition.workspace = true

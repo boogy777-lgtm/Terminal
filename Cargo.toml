@@ -1,0 +1,27 @@
+[workspace]
+members = [
+    "crates/terminal-domain",
+    "crates/terminal-application",
+    "crates/terminal-ffi",
+    "crates/terminal-protocol",
+    "crates/terminal-config",
+    "crates/terminal-storage",
+    "crates/terminal-analytics",
+    "crates/terminal-research",
+    "crates/terminal-graph",
+    "crates/terminal-runtime",
+    "crates/terminal-data",
+    "crates/terminal-update",
+    "apps/daemon",
+    "adapters/runtime-api",
+    "adapters/providers/finam",
+    "adapters/providers/moex",
+    "adapters/updates/github",
+    "adapters/archive/yandex-disk",
+]
+exclude = ["apps/desktop"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"

@@ -1,0 +1,68 @@
+{
+  "schema_version": "tit/v1",
+  "templates": [
+    {
+      "id": "analysis.base",
+      "version": "1.0.0",
+      "config": {
+        "operations": [
+          {"op": "add", "id": "ema", "value": {"definition": "region.ema_stack@1.0.0"}},
+          {"op": "add", "id": "fibonacci", "value": {"definition": "region.fibonacci@1.0.0"}}
+        ]
+      }
+    },
+    {
+      "id": "user.multiscale.v1",
+      "version": "1.0.0",
+      "extends": "analysis.base@1.0.0",
+      "config": {
+        "timeframes": ["mo1", "w1", "d1", "h12", "h4", "h1", "m30", "m15", "m5"],
+        "regions": {"ema": {"params": {"periods": [9, 21, 50, 100, 200]}}}
+      }
+    }
+  ],
+  "instances": [
+    {
+      "id": "sber.full",
+      "template": "user.multiscale.v1@1.0.0",
+      "instrument": "SBER",
+      "series_ref": "moex.tqbr.sber.trades"
+    },
+    {
+      "id": "ydex.compact",
+      "template": "user.multiscale.v1@1.0.0",
+      "instrument": "YDEX",
+      "series_ref": "moex.tqbr.ydex.trades",
+      "config": {"timeframes": ["w1", "d1"]},
+      "overrides": {
+        "config": {
+          "timeframes": ["d1", "h4", "h1", "m15"],
+          "regions": {
+            "ema": {"params": {"periods": [8, 21, 55, 233]}},
+            "fibonacci": {"enabled": false}
+          }
+        }
+      }
+    },
+    {
+      "id": "sber.daily",
+      "template": "analysis.base@1.0.0",
+      "instrument": "SBER",
+      "series_ref": "moex.tqbr.sber.trades",
+      "config": {
+        "regions": {"ema": {"params": {"periods": [21, 50]}}},
+        "operations": [{"op": "remove", "id": "fibonacci"}]
+      }
+    }
+  ],
+  "lockfile": {
+    "templates": {
+      "analysis.base@1.0.0": "fnv1a128:a680e181c08171fb3ae88086dcd48e15",
+      "user.multiscale.v1@1.0.0": "fnv1a128:aad421cfff5ae501ef33ae20a9aa86c7"
+    },
+    "definitions": {
+      "region.ema_stack@1.0.0": "fnv1a128:f987dfb675e5d0fa2e0bedde74349d38",
+      "region.fibonacci@1.0.0": "fnv1a128:2cc3e6e6f1f8dad2c029ca66c96fb188"
+    }
+  }
+}

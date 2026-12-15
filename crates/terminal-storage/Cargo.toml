@@ -1,0 +1,8 @@
+[package]
+name = "terminal-storage"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rusqlite = { version = "=0.37.0", features = ["bundled"] }
+terminal-application = { path = "../terminal-application" }

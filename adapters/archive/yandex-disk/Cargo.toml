@@ -1,0 +1,19 @@
+[package]
+name = "terminal-archive-yandex"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-application = { path = "../../../crates/terminal-application" }
+hex = "=0.4.3"
+httpdate = "=1.0.3"
+log = "=0.4.35"
+oauth2 = { version = "=5.0.0", default-features = false, features = ["timing-resistant-secret-traits"] }
+rusqlite = { version = "=0.37.0", features = ["blob", "bundled", "limits"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.10.9"
+tempfile = "=3.27.0"
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }
+url = "=2.5.9"
+zeroize = "=1.9.2"

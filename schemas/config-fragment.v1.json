@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Terminal tit/v1 configuration fragment",
+  "description": "A library may have no instances. Resolve all files together before activation.",
+  "$ref": "instance.v1.json#/$defs/document"
+}

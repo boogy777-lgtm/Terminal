@@ -1,0 +1,3 @@
+[bindings.kotlin]
+# UniFFI selects SystemCleaner on API 34+ and JNA on older supported devices.
+android = true

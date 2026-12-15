@@ -1,0 +1,12 @@
+{
+  "schema_version": "tit/planned-integrations/v1",
+  "integrations": [
+    {
+      "id": "tradingview",
+      "status": "PLANNED/ACCESS_UNCONFIRMED",
+      "role": null,
+      "automatic_ingest": false,
+      "automatic_backfill": false
+    }
+  ]
+}

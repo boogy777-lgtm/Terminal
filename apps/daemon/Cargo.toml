@@ -1,0 +1,22 @@
+[package]
+name = "terminal-daemon"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-application = { path = "../../crates/terminal-application" }
+terminal-domain = { path = "../../crates/terminal-domain" }
+terminal-runtime = { path = "../../crates/terminal-runtime" }
+terminal-runtime-api = { path = "../../adapters/runtime-api" }
+terminal-config = { path = "../../crates/terminal-config" }
+terminal-storage = { path = "../../crates/terminal-storage" }
+terminal-protocol = { path = "../../crates/terminal-protocol" }
+terminal-provider-moex = { path = "../../adapters/providers/moex" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+clap = { version = "=4.6.1", features = ["derive"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "macros", "signal", "sync"] }
+
+[dev-dependencies]
+terminal-archive-yandex = { path = "../../adapters/archive/yandex-disk" }
+terminal-research = { path = "../../crates/terminal-research" }

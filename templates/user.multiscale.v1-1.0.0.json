@@ -1,0 +1,9 @@
+{
+  "id": "user.multiscale.v1",
+  "version": "1.0.0",
+  "extends": "analysis.base@1.0.0",
+  "config": {
+    "timeframes": ["mo1", "w1", "d1", "h12", "h4", "h1", "m30", "m15", "m5"],
+    "regions": {"ema": {"params": {"periods": [9, 21, 50, 100, 200]}}}
+  }
+}

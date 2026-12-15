@@ -1,0 +1,23 @@
+{
+  "symbol": "SBER@MISX",
+  "bars": [
+    {
+      "timestamp": "2026-11-10T07:00:00Z",
+      "open": { "value": "310.10" },
+      "high": { "value": "311.25" },
+      "low": { "value": "309.65" },
+      "close": { "value": "310.000000000000000001" },
+      "volume": { "value": "135700" },
+      "is_data_snapshot": false
+    },
+    {
+      "timestamp": "2026-11-10T08:00:00Z",
+      "open": { "value": "310" },
+      "high": { "value": "310.5" },
+      "low": { "value": "309.25" },
+      "close": { "value": "309.8" },
+      "volume": { "value": "95610" },
+      "is_data_snapshot": true
+    }
+  ]
+}
