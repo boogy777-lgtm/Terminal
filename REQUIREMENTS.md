@@ -23,7 +23,7 @@ recovery:After complete process shutdown and reopening a day later, restore stat
 updates:Design application updates from GitHub Releases with platform compatibility and recoverable state migration|user 2026-12-14|distribution/updates
 delivery:Upload the updated specification, repository rules, folder structure, and workflow rules from another user repository into Terminal|user 2026-12-14|repository
 preserve:Preserve the existing Android application and its build entrypoint during foundation setup|delivery scope|repository/android
-spec.terminal:docs/Trading_Terminal_Specification.md|specification 0.7|*
+spec.terminal:docs/Trading_Terminal_Specification.md|specification 0.8 draft based on 56e9463|*
 spec.repository:docs/REPOSITORY_RULES.md|project rules|*
 spec.distribution:docs/DISTRIBUTION.md|release and updater boundary|distribution
 spec.roadmap:docs/ROADMAP.md|implementation milestones|product
@@ -50,3 +50,4 @@ execution.finam:Record the accepted first Finam working scenario in docs/ROADMAP
 execution.all:Autonomously pursue the complete registered specification (254 requirements and 100 acceptance cases); independently verify each claim against the canonical text|user 2026-12-15;research-material/user-request-autonomous-100-2026-12-15.txt|architecture
 execution.plan:Plan the work and verification needed to close every requirement and acceptance criterion|research-material/user-request-closure-plan-2026-12-15.txt;spec.terminal|product
 execution.rust-reuse:Prefer the standard library and maintained Rust crates over local infrastructure implementations when they reduce code and preserve the applicable contracts|research-material/user-request-rust-reuse-2026-12-15.txt;spec.terminal LIB-01..04|repository
+platform.evolution:Design progressive analytics by connecting libraries and modules. This revision is a documentation proposal only. No new implementation, automatic activation or publishing authority is granted.|user 2026-12-16;spec.terminal sections 4,10,15.1|architecture

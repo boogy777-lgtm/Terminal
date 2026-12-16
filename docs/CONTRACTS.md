@@ -8,3 +8,4 @@ CONTRACT-07|Compiled kernels, library adapters and resource admission: Trading_T
 CONTRACT-08|Personal single-writer archives, manifest generations and Yandex authorization: Trading_Terminal_Specification.md sections 11.3-11.4.
 CONTRACT-09|TradingView and MOEX participant positioning: Trading_Terminal_Specification.md sections 3.4.3-3.5; transport/SDK choice stays inside Finam/provider adapters.
 CONTRACT-10|Progressive resource loading and optional local AI/risk: Trading_Terminal_Specification.md sections 11.5 and 13.2-13.4; one scheduler and one deterministic application API.
+CONTRACT-11|Library extensions, task profiles and feedback contracts: Trading_Terminal_Specification.md sections 4.1-4.2, 5.2, 10.4-10.6 and 13.5. Activation remains governed by CFG-06..10. META retains its market-context meaning.

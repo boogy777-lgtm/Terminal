@@ -1,5 +1,5 @@
 # COVERAGE.md
-Срез V268: Windows 11, Desktop GPUI, headless, DSH и локальная сборка Android 1.8.1 (полный прогон и обновление на API 35 x86_64; API 24 — обновление до 1.6.4). [Канон 0.7](Trading_Terminal_Specification.md): 254 требования и 100 сценариев §16. Это аудит доказательств, не пользовательская приёмка.
+Срез V268: Windows 11, Desktop GPUI, headless, DSH и локальная сборка Android 1.8.1 (полный прогон и обновление на API 35 x86_64; API 24 — обновление до 1.6.4). Архивная база 0.7 — 254 требования и 100 сценариев §16. [Проект 0.8](Trading_Terminal_Specification.md) — 266 требований и 110 сценариев. Новым ID назначен GAP до отдельных проверок. Для исходных ID сохранены статусы V268 в пределах прежних протоколов. Это аудит доказательств, не пользовательская приёмка.
 - V247–255 — FerroChart 0.8.0, граф 2. Изменения численного контракта, повторное открытие старой БД и идентичность снимков — V248–251. Цепочки по нетто-позициям FIZ/YUR и независимая проверка ISS — V252–253. Итоговые прогоны — V254–255.
 - V256–264 — сохранённые цепочки FerroChart, воспроизведение EMA FIZ/YUR, версия входов модели, готовность выходов, локальная финальность истории TQBR и Android-пульт слоёв.
 - V265–268 — готовность опубликованного среза по календарю, независимая проверка на ISS, сохранение цепочки FerroChart в Android на общем контракте с CLI и итоговый прогон.
@@ -46,7 +46,7 @@ FIN-06|GAP|S1|finam|-|Отложены авторизация и обновле�
 FIN-07|GAP|S1|finam|-|Отложен общий ограничитель метода и учётной записи, включая восстановление после quota.
 MOX-01|MET|S1|moex|V41,V136,adapters/providers/moex/src/listing.rs#check_history,adapters/providers/moex/tests/listing.rs#mox01_secids_resolve_all_boards_and_lifetime_boundaries,adapters/providers/moex/tests/listing.rs#mox01_board_and_symbol_changes_cannot_be_spanned|-
 MOX-02|PART|S1|moex|V38,adapters/providers/moex/src/lib.rs#DecodedHistory|Проверить ISS metadata, sequence, финальность и разграничение пустой истории и запрета.<br>MOX-03|PART|S1|moex|adapters/providers/moex/tests/history.rs#actual_iss_history_needs_terminal_probe_and_preserves_delay|Измерить delay по тарифу и подтвердить DELAYED в UI без realtime fallback.<br>MOX-04|PART|S1|moex|V26,V30,crates/terminal-data/src/coverage.rs#HistoryCoverage|Проверить полные сессии, пропуски и коррекции до агрегации.
-TV-01|MET|S3|providers|V80,V131,instances/planned-integrations.json#tradingview,crates/terminal-config/tests/documents.rs#planned_integrations_cannot_enter_the_executable_catalog|-<br>TV-02|EXT|S3|providers|-|До выбора API проверить независимые маршруты; после выбора пройти контракт и recovery.
+TV-01|MET|S3|providers|V80,V131,instances/planned-integrations.json#tradingview,crates/terminal-config/tests/documents.rs#planned_integrations_cannot_enter_the_executable_catalog|-<br>TV-02|EXT|S3|providers|-|Проверить независимые маршруты и восстановление после подтверждения условий сетевого доступа X3.
 TV-03|MET|S2|providers|V126,V203,V204,V206,V207,docs/research/TradingView_Libraries_Audit.md#TV-DRAGER-REF,docs/research/TradingView_Libraries_Audit.md#TV-RELEASE,TESTS/contracts/tradingview_source.py#SHA256,TESTS/acceptance/tradingview_clients.py#CHECKSUM|-
 TV-04|PART|S1|providers|V158,V205,V207,V208,V209,adapters/providers/tradingview/src/vnquants.rs#QuoteFeed,adapters/providers/tradingview/src/vnquants.rs#history_rows,adapters/providers/tradingview/tests/reconnect.rs#at_89_controller_reopens_sessions_resubscribes_and_consumes_continued_backfill|Проверить ограничение чтения до декодирования в реальном транспорте и передачу восстановленного диапазона через барьер REC.
 TV-05|PART|S2|providers|V126,V158,V203,V204,V206,V207,V208,V209,TESTS/acceptance/tradingview_clients.py#PACKETS,adapters/providers/tradingview/tests/vnquants_history.rs#sdk_finalize_discards_conflicting_close_but_adapter_preserves_both,adapters/providers/tradingview/src/lib.rs#ScannerSnapshot,docs/research/TradingView_Libraries_Audit.md#TV-SCANNER-SCALE|Выполнить сравнение котировок и проверки истории на физических ARM-устройствах X5.
@@ -202,6 +202,18 @@ NFR-07|MET|S1|bench|V45,V171,crates/terminal-graph/examples/candle_profile.rs#WA
 NFR-08|PART|S1|bench|V45,V68,V70,TESTS/performance/meter.rs#Meter,TESTS/performance/client_profiles.py#frame_stats|Сопоставить удержание памяти процессов после сброса кэшей на повторных нагрузках.
 NFR-09|PART|S1|engine|crates/terminal-graph/src/types.rs#Admission|Расширить контроль на кэш БД, кодеки, staging, память модели и нативный контекст.
 NFR-10|MET|S1|bench|V46,V109,V113,V118,V228,V231,TESTS/performance/history_profiles.py#overlap,crates/terminal-storage/src/tests.rs#sequence_and_time_pages_use_expected_indexes,adapters/archive/yandex-disk/examples/archive_profile.rs#CANCEL_ATTEMPTS|-
+EVO-01|GAP|S2|registry|-|Проверить расширение каталога индикатором и отдельной моделью на двух сборках.
+EVO-02|GAP|S2|registry|-|Пройти проверку комплекта, ошибочной привязки и отсутствия необязательного пакета.
+EVO-03|GAP|S1|runtime|-|Сверить возврат фонового задания при отмене и смене активного поколения.
+EVL-01|GAP|S2|models|-|Сравнить два типа целей и исключить ошибочное сопоставление разных единиц.
+EVL-02|GAP|S1|research|-|Связать публикацию с наблюдавшимся исходом и проверить момент его доказуемости.
+EVL-03|GAP|S1|research|-|Воспроизвести коррекцию метки без повторного учёта и потери прежней оценки.
+EVL-04|GAP|S1|research|-|Проверить полноту на фиксированных моментах и отказ от неполной выборки.
+ADP-01|GAP|S1|config|-|Испытать выход за пределы параметров и запрет расширения собственных полномочий.
+ADP-02|GAP|S1|runtime|-|Сверить изоляцию пробной версии от рабочих тревог и бюджет обоих планов.
+ADP-03|GAP|S1|models|-|Проверить независимый допуск, ничью и отклонение при превышении квот.
+ADP-04|GAP|S1|runtime|-|Повторить запрос после сбоя с изменённой ревизией и с прежним ключом.
+ADP-05|GAP|S1|runtime|-|Проверить остановку непригодного расчёта и восстановление по актуальному курсору.
 </pre>
 ## Сценарии приёмки
 <pre>
@@ -305,4 +317,14 @@ AT-97|MET|S1|models|V148,V151,adapters/updates/github/tests/weight_install.rs#ki
 AT-98|MET|S1|models|V149,V150,crates/terminal-runtime/tests/inference.rs#expired_native_reply_is_suppressed_without_releasing_early,apps/daemon/tests/local_agent.rs#cancelled_blocking_model_keeps_its_budget_while_the_risk_owner_advances,apps/daemon/tests/local_agent.rs#unavailable_and_blocked_inference_never_gate_market_snapshots_or_alerts|-
 AT-99|MET|S1|analyst|V141,V142,apps/daemon/src/risk.rs#proposals_cannot_supply_policy_authority_or_floating_point_contracts,crates/terminal-runtime/src/risk.rs#admission_is_rechecked_before_replay|-
 AT-100|MET|S1|risk|V141,V142,crates/terminal-runtime/src/risk.rs#fresh_is_the_direct_engine_answer_and_unknown_is_not_inferred,apps/daemon/src/risk.rs#imported_risk_is_referenced_and_unknown_is_not_a_zero_limit_pass|-
+AT-101|GAP|S2|registry|-|Пройти путь от штатной цепочки до внешней фабрики и обратно.
+AT-102|GAP|S1|runtime|-|Вызвать поздний ответ и отказ в допуске по памяти.
+AT-103|GAP|S2|models|-|Сопоставить типизированные метрики и проверить несовместимые цели.
+AT-104|GAP|S1|research|-|Испытать границу класса, повтор доставки и неразрешимый пропуск.
+AT-105|GAP|S1|research|-|Сравнить состояния отчёта до и после поправки источника.
+AT-106|GAP|S1|research|-|Воспроизвести смещение выборки и отложенную публикацию позиций.
+AT-107|GAP|S1|config|-|Проверить изоляцию и отказ в неразрешённых изменениях.
+AT-108|GAP|S1|runtime|-|Проверить единственность перехода при сбое и изменении полномочий.
+AT-109|GAP|S1|runtime|-|Испытать частую смену победителя и принудительную остановку расчёта.
+AT-110|GAP|S1|risk|-|Сверить сценарий позиции при выключенных моделях и пропущенном множителе.
 </pre>
