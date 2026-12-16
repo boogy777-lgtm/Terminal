@@ -23,7 +23,7 @@ impl Drop for Handle {
 struct Backend {
     handle: Option<Handle>,
     handles: Arc<AtomicUsize>,
-    entered: mpsc::Sender<()>,
+    entered: mpsc::Sender<usize>,
     release: mpsc::Receiver<()>,
     cooperative: bool,
     output: &'static str,
@@ -52,16 +52,18 @@ impl InferenceBackend for Backend {
 
     fn generate(
         &mut self,
-        _: &Request,
+        request: &Request,
         cancel: &Cancellation,
     ) -> Result<BackendOutput, &'static str> {
-        self.entered.send(()).unwrap();
+        self.entered.send(request.prompt.capacity()).unwrap();
         self.release.recv().unwrap();
         if self.cooperative && cancel.is_cancelled() {
             return Err("cancelled");
         }
+        let mut text = String::with_capacity(MAX_OUTPUT_BYTES * 2);
+        text.push_str(self.output);
         Ok(BackendOutput {
-            text: self.output.into(),
+            text,
             output_tokens: 1,
         })
     }
@@ -79,7 +81,7 @@ fn setup(
     cooperative: bool,
 ) -> (
     Inference<Backend>,
-    mpsc::Receiver<()>,
+    mpsc::Receiver<usize>,
     mpsc::Sender<()>,
     Arc<AtomicUsize>,
 ) {
@@ -122,6 +124,40 @@ fn request() -> Request {
         threads: 2,
         deadline: Duration::from_secs(30),
     }
+}
+
+#[test]
+fn queued_strings_are_exactly_sized_and_completion_keeps_lease() {
+    let (mut inference, entered, release, handles) = setup(false);
+    inference.verified(package()).unwrap();
+    inference.load(200).unwrap();
+
+    let mut r = request();
+    r.prompt.reserve(MAX_PROMPT_BYTES * 2);
+    assert!(r.prompt.capacity() > MAX_PROMPT_BYTES);
+    let prompt_len = r.prompt.len();
+    let (generation, work) = inference.begin(r).unwrap();
+    let worker = thread::spawn(move || work.run());
+    assert_eq!(entered.recv().unwrap(), prompt_len);
+    release.send(()).unwrap();
+    worker.join().unwrap();
+
+    assert!(matches!(inference.begin(request()), Err(Error::Busy)));
+    assert_eq!(inference.unload(), Err(Error::Busy));
+    assert_eq!(inference.reserved_bytes(), 160);
+    assert_eq!(handles.load(Ordering::SeqCst), 1);
+    match inference.finish().unwrap() {
+        Finished::Reply(reply) => {
+            assert_eq!(reply.generation, generation);
+            assert_eq!(reply.output.text, "answer");
+            assert_eq!(reply.output.text.capacity(), reply.output.text.len());
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(inference.reserved_bytes(), 160);
+    inference.unload().unwrap();
+    assert_eq!(inference.reserved_bytes(), 0);
+    assert_eq!(handles.load(Ordering::SeqCst), 0);
 }
 
 #[test]

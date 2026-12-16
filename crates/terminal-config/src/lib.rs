@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::{error, fmt};
+use terminal_input::Object;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "source", content = "reference", rename_all = "snake_case")]
@@ -197,7 +198,10 @@ fn ref_check(field: &str, value: &str) -> Result<(), ConfigError> {
     }
 }
 
-fn fingerprint(value: &impl Serialize) -> Result<String, ConfigError> {
+/// Hash the entire serialized value as canonical JSON for compatibility pins.
+///
+/// This FNV-1a-128 fingerprint is not cryptographic and is not a trust boundary.
+pub fn content_hash(value: &impl Serialize) -> Result<String, ConfigError> {
     let mut value = serde_json::to_value(value)?;
     value.sort_all_objects();
     let bytes = serde_json::to_vec(&value)?;
@@ -250,28 +254,104 @@ fn pin(
     Ok(locked.clone())
 }
 
+/// Verify the exact model and context asset closure before runtime use.
+///
+/// Resolution alone checks metadata, not asset contents. Supply all resolved
+/// instances and exactly their referenced assets, keyed by exact reference. The
+/// entire serialized value, including any reference field, is hashed. Pins are
+/// compatibility fingerprints, not cryptographic authentication.
+pub fn verify_assets<M: Serialize, C: Serialize>(
+    instances: &[ResolvedInstance],
+    models: &BTreeMap<String, M>,
+    contexts: &BTreeMap<String, C>,
+) -> Result<(), ConfigError> {
+    let mut model_pins = BTreeMap::new();
+    let mut context_pins = BTreeMap::new();
+    for instance in instances {
+        instance.verify()?;
+        let model_refs: BTreeSet<_> = instance.model_refs.iter().map(String::as_str).collect();
+        let context_refs: BTreeSet<_> = instance.bindings.values().map(String::as_str).collect();
+        for (refs, pins, kind) in [
+            (&model_refs, &instance.lockfile.models, "lockfile.models"),
+            (
+                &context_refs,
+                &instance.lockfile.contexts,
+                "lockfile.contexts",
+            ),
+        ] {
+            if refs != &pins.keys().map(String::as_str).collect() {
+                return Err(invalid(kind, "references and pins do not match"));
+            }
+        }
+        merge_pins(
+            &mut model_pins,
+            instance.lockfile.models.clone(),
+            "lockfile.models",
+        )?;
+        merge_pins(
+            &mut context_pins,
+            instance.lockfile.contexts.clone(),
+            "lockfile.contexts",
+        )?;
+    }
+    verify_asset_set(&model_pins, models, "lockfile.models")?;
+    verify_asset_set(&context_pins, contexts, "lockfile.contexts")
+}
+
+fn verify_asset_set<T: Serialize>(
+    pins: &BTreeMap<String, String>,
+    assets: &BTreeMap<String, T>,
+    kind: &str,
+) -> Result<(), ConfigError> {
+    for key in pins.keys() {
+        let value = assets
+            .get(key)
+            .ok_or_else(|| invalid(kind, format!("missing asset {key}")))?;
+        pin(pins, kind, key, Some(content_hash(value)?))?;
+    }
+    for key in assets.keys() {
+        if !pins.contains_key(key) {
+            return Err(invalid(kind, format!("unreferenced asset {key}")));
+        }
+    }
+    Ok(())
+}
+
 fn parse_document(document: &str) -> Result<Document, ConfigError> {
     #[derive(Deserialize)]
     struct Header {
         schema_version: String,
     }
 
-    let header: Header = serde_json::from_str(document)?;
+    let Object(header): Object<Header> = serde_json::from_str(document)?;
     if header.schema_version != SCHEMA_VERSION {
         return Err(ConfigError::UnsupportedSchema(header.schema_version));
     }
-    Ok(serde_json::from_str(document)?)
+    let Object(document): Object<Document> = serde_json::from_str(document)?;
+    Ok(document)
 }
 
 /// Resolves all declarations as one unit. Instances are sorted by ID, named
 /// entries by key; array order is preserved unless the field is an operation set.
+/// This is a metadata resolver; call [`verify_assets`] before runtime use.
 pub fn resolve_json(document: &str) -> Result<Vec<ResolvedInstance>, ConfigError> {
+    resolve_json_bounded(document, usize::MAX)
+}
+
+/// Check the fan-out limit before expanding a shared template for every instance.
+pub fn resolve_json_bounded(
+    document: &str,
+    max_instances: usize,
+) -> Result<Vec<ResolvedInstance>, ConfigError> {
     let Document {
         templates,
         instances,
         lockfile,
         ..
     } = parse_document(document)?;
+    if instances.len() > max_instances {
+        return Err(invalid("instances", "instance limit exceeded"));
+    }
     resolve(templates, instances, lockfile)
 }
 
@@ -283,6 +363,7 @@ pub fn resolve_json(document: &str) -> Result<Vec<ResolvedInstance>, ConfigError
 /// Repeated lock pins must agree. References are resolved only after assembly;
 /// the returned snapshots are sorted by instance ID, regardless of document order.
 /// Each snapshot records only the pins used by that instance, as in [`resolve_json`].
+/// Call [`verify_assets`] before runtime use.
 pub fn resolve_documents<'a>(
     documents: impl IntoIterator<Item = &'a str>,
 ) -> Result<Vec<ResolvedInstance>, ConfigError> {
@@ -429,7 +510,7 @@ fn resolve_instance(
             &pins.templates,
             "lockfile.templates",
             key,
-            Some(fingerprint(template)?),
+            Some(content_hash(template)?),
         )?;
         lockfile.templates.insert(key.to_owned(), hash);
         state.apply(&template.config, &ValueSource::Template(key.into()), key)?;
@@ -613,7 +694,7 @@ impl ResolvedInstance {
 // Hash only effective analysis semantics; equivalent template moves and
 // revision/UI changes do not cause analysis state invalidation.
 fn effective_hash(resolved: &ResolvedInstance) -> Result<String, ConfigError> {
-    fingerprint(&(
+    content_hash(&(
         SCHEMA_VERSION,
         &resolved.id,
         &resolved.instrument,

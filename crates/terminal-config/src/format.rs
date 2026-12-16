@@ -2,6 +2,7 @@ use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use terminal_input::Object;
 
 pub const SCHEMA_VERSION: &str = "tit/v1";
 
@@ -39,13 +40,23 @@ fn non_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
+fn object_vec<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Vec<T>, D::Error> {
+    Vec::<Object<T>>::deserialize(deserializer)
+        .map(|objects| objects.into_iter().map(|object| object.0).collect())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Document {
     #[serde(rename = "schema_version")]
     pub _schema_version: String,
+    #[serde(deserialize_with = "object_vec")]
     pub templates: Vec<Template>,
+    #[serde(deserialize_with = "object_vec")]
     pub instances: Vec<Instance>,
+    #[serde(deserialize_with = "terminal_input::object")]
     pub lockfile: Lockfile,
 }
 
@@ -73,7 +84,11 @@ pub(crate) struct Template {
         skip_serializing_if = "Option::is_none"
     )]
     pub extends: Option<String>,
-    #[serde(default, skip_serializing_if = "Layer::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "terminal_input::object",
+        skip_serializing_if = "Layer::is_empty"
+    )]
     pub config: Layer,
 }
 
@@ -99,18 +114,18 @@ pub(crate) struct Instance {
     pub model_refs: Option<Vec<String>>,
     #[serde(default, deserialize_with = "unique_map")]
     pub bindings: Map<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "terminal_input::object")]
     pub config: Layer,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "terminal_input::object")]
     pub overrides: Overrides,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Overrides {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "terminal_input::object")]
     pub config: Layer,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "object_vec")]
     pub binding_operations: Vec<Operation<String>>,
 }
 
@@ -128,9 +143,13 @@ pub(crate) struct Layer {
         deserialize_with = "unique_map",
         skip_serializing_if = "Map::is_empty"
     )]
-    pub regions: Map<RegionPatch>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub operations: Vec<Operation<RegionPatch>>,
+    pub regions: Map<Object<RegionPatch>>,
+    #[serde(
+        default,
+        deserialize_with = "object_vec",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub operations: Vec<Operation<Object<RegionPatch>>>,
 }
 
 impl Layer {
@@ -139,12 +158,45 @@ impl Layer {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, tag = "op", rename_all = "snake_case")]
+#[derive(Debug, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
 pub(crate) enum Operation<T> {
     Add { id: String, value: T },
     Remove { id: String },
     Replace { id: String, value: T },
+}
+
+// Internally tagged Deserialize buffers `value` through Serde's generic
+// Content. With serde_json/arbitrary_precision a buffered decimal is a map.
+// Decode the typed payload directly, regardless of the order of the fields.
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Operation<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Op {
+            Add,
+            Remove,
+            Replace,
+        }
+
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, bound(deserialize = "T: Deserialize<'de>"))]
+        struct Record<T> {
+            op: Op,
+            id: String,
+            #[serde(default, deserialize_with = "non_null")]
+            value: Option<T>,
+        }
+
+        let Record { op, id, value } = Record::deserialize(deserializer)?;
+        match (op, value) {
+            (Op::Add, Some(value)) => Ok(Self::Add { id, value }),
+            (Op::Replace, Some(value)) => Ok(Self::Replace { id, value }),
+            (Op::Remove, None) => Ok(Self::Remove { id }),
+            (Op::Remove, Some(_)) => Err(D::Error::custom("remove cannot carry a value")),
+            (_, None) => Err(D::Error::missing_field("value")),
+        }
+    }
 }
 
 impl<T> Operation<T> {
@@ -232,7 +284,11 @@ pub(crate) struct RegionPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "ParameterPatch::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "terminal_input::object",
+        skip_serializing_if = "ParameterPatch::is_empty"
+    )]
     pub params: ParameterPatch,
     #[serde(
         default,

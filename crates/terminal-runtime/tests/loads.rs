@@ -1,4 +1,13 @@
+#[path = "../src/journal_fixture.rs"]
+mod journal_fixture;
+#[path = "../../../TESTS/support/pressure_journal.rs"]
+pub mod pressure_journal;
+#[path = "../../terminal-research/tests/support/mod.rs"]
+pub mod research_fixture;
+
+use terminal_application::snapshot::AnalysisQueries;
 use terminal_runtime::loads::*;
+use terminal_runtime::{ClosedBar, Profile, Runtime};
 
 fn resources(network: u64, cpu: u64, disk: u64, memory: u64) -> Resources {
     Resources {
@@ -343,4 +352,224 @@ fn expired_last_root_unpins_failed_graph_without_releasing_running_work() {
     assert_eq!(s.used(), resources(0, 1, 0, 0));
     assert_eq!(s.complete(work.token, Ok(())), Ok(Completion::Discard));
     assert_eq!(s.collect(10), 1);
+}
+
+#[test]
+fn urgent_work_defers_research_but_not_other_fitting_work() {
+    let mut s = scheduler();
+    let old = s
+        .request(request("old", Priority::Research, resources(0, 1, 0, 0)))
+        .unwrap();
+    let old_work = s.dispatch().unwrap();
+    let urgent = s
+        .request(request("urgent", Priority::Recovery, resources(0, 2, 0, 0)))
+        .unwrap();
+    let next = s
+        .request(request("next", Priority::Research, resources(0, 1, 0, 0)))
+        .unwrap();
+    let active = s
+        .request(request("active", Priority::Active, resources(1, 0, 0, 0)))
+        .unwrap();
+    let active_work = s.dispatch().unwrap();
+    assert_eq!(active_work.token.resource, active.resource);
+    assert!(s.dispatch().is_none());
+    assert_eq!(s.status(next).unwrap().state, State::Queued);
+    assert_eq!(s.used(), resources(1, 1, 0, 0));
+    s.complete(old_work.token, Ok(())).unwrap();
+    let recovery = s.dispatch().unwrap();
+    assert_eq!(recovery.token.resource, urgent.resource);
+    s.complete(active_work.token, Ok(())).unwrap();
+    s.complete(recovery.token, Ok(())).unwrap();
+    assert_eq!(s.dispatch().unwrap().token.resource, next.resource);
+    assert_eq!(s.status(old).unwrap().state, State::Ready);
+}
+
+#[test]
+fn inherited_urgent_prerequisite_runs_while_unrelated_research_waits() {
+    let mut s = scheduler();
+    let base = s
+        .request(request("base", Priority::Research, resources(0, 1, 0, 0)))
+        .unwrap();
+    let unrelated = s
+        .request(request(
+            "unrelated",
+            Priority::Research,
+            resources(0, 1, 0, 0),
+        ))
+        .unwrap();
+    let mut r = request("control", Priority::Control, resources(0, 1, 0, 0));
+    r.dependencies.push(base.resource);
+    let control = s.request(r).unwrap();
+    let work = s.dispatch().unwrap();
+    assert_eq!(work.token.resource, base.resource);
+    assert!(
+        s.dispatch().is_none(),
+        "loading inherited priority is urgent"
+    );
+    s.complete(work.token, Ok(())).unwrap();
+    let work = s.dispatch().unwrap();
+    assert_eq!(work.token.resource, control.resource);
+    assert!(
+        s.dispatch().is_none(),
+        "loading control also defers research"
+    );
+    s.complete(work.token, Ok(())).unwrap();
+    assert_eq!(s.dispatch().unwrap().token.resource, unrelated.resource);
+}
+
+#[test]
+fn terminal_or_unsubscribed_urgent_work_does_not_stall_research() {
+    for ending in ["ready", "failed", "cancelled", "expired"] {
+        let mut s = scheduler();
+        let mut r = request("urgent", Priority::Control, resources(0, 1, 0, 0));
+        if ending == "expired" {
+            r.deadline = Some(1);
+        }
+        let urgent = s.request(r).unwrap();
+        let work = s.dispatch().unwrap();
+        match ending {
+            "ready" => {
+                s.complete(work.token, Ok(())).unwrap();
+            }
+            "failed" => {
+                s.complete(work.token, Err(9)).unwrap();
+            }
+            "cancelled" => {
+                s.cancel(urgent).unwrap();
+            }
+            "expired" => {
+                s.advance(1).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        let research = s
+            .request(request(
+                "research",
+                Priority::Research,
+                resources(0, 1, 0, 0),
+            ))
+            .unwrap();
+        assert_eq!(
+            s.dispatch().unwrap().token.resource,
+            research.resource,
+            "{ending}"
+        );
+        if matches!(ending, "cancelled" | "expired") {
+            assert_eq!(s.used().cpu, 2, "retired flight keeps its lease");
+            assert_eq!(s.complete(work.token, Ok(())), Ok(Completion::Discard));
+        }
+    }
+}
+
+#[test]
+fn withdrawing_queued_urgent_subscriber_immediately_resumes_research() {
+    for expire in [false, true] {
+        let mut s = scheduler();
+        s.request(request("old", Priority::Research, resources(0, 1, 0, 0)))
+            .unwrap();
+        let old = s.dispatch().unwrap();
+        let mut r = request("urgent", Priority::Recovery, resources(0, 2, 0, 0));
+        if expire {
+            r.deadline = Some(1);
+        }
+        let urgent = s.request(r).unwrap();
+        let research = s
+            .request(request("next", Priority::Research, resources(0, 1, 0, 0)))
+            .unwrap();
+        assert!(s.dispatch().is_none());
+        if expire {
+            s.advance(1).unwrap();
+        } else {
+            s.cancel(urgent).unwrap();
+        }
+        let next = s.dispatch().unwrap();
+        assert_eq!(next.token.resource, research.resource);
+        s.complete(old.token, Ok(())).unwrap();
+        s.complete(next.token, Ok(())).unwrap();
+    }
+}
+
+#[test]
+fn real_recovery_runs_between_research_folds_without_changing_results() {
+    use pressure_journal::{Fault, Operation, PressureJournal};
+    use research_fixture::{macro_fixture, plan, MacroCase, FOLDS};
+    use terminal_research::evaluation::walk_forward;
+    use terminal_research::jobs::{Limits as ResearchLimits, Phase, ResearchJobs};
+
+    let data = macro_fixture(MacroCase::Aligned);
+    let expected_report = walk_forward(&data, plan(&FOLDS)).unwrap();
+    let mut jobs = ResearchJobs::new(ResearchLimits {
+        max_pending_jobs: 3,
+        max_resident_jobs: 4,
+        max_examples_per_job: 512,
+        max_folds_per_job: 2,
+        max_identifier_bytes_per_job: 1024,
+        max_pending_work: 4096,
+    });
+    let id = jobs.submit(data, plan(&FOLDS)).unwrap();
+
+    let journal = PressureJournal::default();
+    let control = PressureJournal::default();
+    let mut interrupted = Runtime::open(journal.clone(), journal_fixture::profile()).unwrap();
+    let mut expected = Runtime::open(control.clone(), journal_fixture::profile()).unwrap();
+    let first = journal_fixture::close(0);
+    let second = journal_fixture::close(1);
+    interrupted.ingest(std::slice::from_ref(&first)).unwrap();
+    expected.ingest(&[first, second.clone()]).unwrap();
+    let committed_snapshot = interrupted.snapshot();
+    journal.reject_next(Operation::Commit, Fault::QueueFull);
+    assert!(interrupted.ingest(&[second]).is_err());
+    drop(interrupted);
+
+    let mut s = scheduler();
+    let first_slice = s
+        .request(request("fold-1", Priority::Research, resources(0, 1, 0, 0)))
+        .unwrap();
+    let old = s.dispatch().unwrap();
+    assert_eq!(old.token.resource, first_slice.resource);
+    assert_eq!(jobs.advance(), Some(id));
+    assert_eq!(jobs.status(id).unwrap().completed_folds, 1);
+    let recovery = s
+        .request(request("reopen", Priority::Recovery, resources(0, 2, 0, 0)))
+        .unwrap();
+    let next = s
+        .request(request("fold-2", Priority::Research, resources(0, 1, 0, 0)))
+        .unwrap();
+    assert!(s.dispatch().is_none());
+    assert_eq!(jobs.status(id).unwrap().completed_folds, 1);
+    assert!(jobs.report(id).is_none());
+    s.complete(old.token, Ok(())).unwrap();
+    let work = s.dispatch().unwrap();
+    assert_eq!(work.token.resource, recovery.resource);
+
+    // Both the committed checkpoint and interrupted durable input are actually reopened.
+    let committed = PressureJournal::default();
+    let mut committed_runtime =
+        Runtime::open(committed.clone(), journal_fixture::profile()).unwrap();
+    committed_runtime
+        .ingest(&[journal_fixture::close(0)])
+        .unwrap();
+    drop(committed_runtime);
+    let reopened_committed = Runtime::open(committed, journal_fixture::profile()).unwrap();
+    assert_eq!(reopened_committed.snapshot(), committed_snapshot);
+    let reopened = Runtime::open(journal, journal_fixture::profile()).unwrap();
+    assert_eq!(reopened.snapshot(), expected.snapshot());
+    assert_eq!(reopened.bar_count(), expected.bar_count());
+    assert_eq!(reopened.revision(), expected.revision());
+    assert_eq!(
+        reopened.pending_alerts(100).unwrap(),
+        expected.pending_alerts(100).unwrap()
+    );
+    assert_eq!(
+        reopened.recovery_report(0, 100).unwrap(),
+        expected.recovery_report(0, 100).unwrap()
+    );
+
+    s.complete(work.token, Ok(())).unwrap();
+    let second_slice = s.dispatch().unwrap();
+    assert_eq!(second_slice.token.resource, next.resource);
+    assert_eq!(jobs.advance(), Some(id));
+    s.complete(second_slice.token, Ok(())).unwrap();
+    assert_eq!(jobs.status(id).unwrap().phase, Phase::Completed);
+    assert_eq!(jobs.report(id), Some(&expected_report));
 }

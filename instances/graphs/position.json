@@ -1,0 +1,49 @@
+{
+  "schema": "terminal.graph.v1",
+  "generation": "1",
+  "triggers": [{"id": "position", "kind": "research"}],
+  "inputs": [
+    {"id": "net", "trigger": "position", "type": {"scalar": "i64", "unit": "count", "timeframe": "event"}},
+    {"id": "long", "trigger": "position", "type": {"scalar": "i64", "unit": "count", "timeframe": "event"}},
+    {"id": "signed_short", "trigger": "position", "type": {"scalar": "i64", "unit": "count", "timeframe": "event"}},
+    {"id": "long_persons", "trigger": "position", "type": {"scalar": "i64", "unit": "count", "timeframe": "event"}},
+    {"id": "short_persons", "trigger": "position", "type": {"scalar": "i64", "unit": "count", "timeframe": "event"}},
+    {"id": "previous_time", "trigger": "position", "type": {"scalar": "i64", "unit": "none", "timeframe": "event"}},
+    {"id": "interrupted", "trigger": "position", "type": {"scalar": "bool", "unit": "none", "timeframe": "event"}}
+  ],
+  "nodes": [
+    {
+      "id": "metrics",
+      "module": "positioning.metrics",
+      "version": 1,
+      "trigger": "position",
+      "parameters": [{"name": "max_interval_seconds", "value": {"int": "360"}}],
+      "bindings": [
+        {"port": "net", "source": {"input": "net"}},
+        {"port": "long", "source": {"input": "long"}},
+        {"port": "signed_short", "source": {"input": "signed_short"}},
+        {"port": "long_persons", "source": {"input": "long_persons"}},
+        {"port": "short_persons", "source": {"input": "short_persons"}},
+        {"port": "previous_net", "source": {"node": "previous", "port": "previous"}},
+        {"port": "previous_time", "source": {"input": "previous_time"}},
+        {"port": "interrupted", "source": {"input": "interrupted"}}
+      ]
+    },
+    {
+      "id": "previous",
+      "module": "graph.delay",
+      "version": 1,
+      "trigger": "position",
+      "parameters": [
+        {"name": "type", "value": {"port": {"scalar": "i64", "unit": "count", "timeframe": "event"}}},
+        {"name": "initial", "value": {"value": {"i64": "-2"}}}
+      ],
+      "bindings": [{"port": "next", "source": {"node": "metrics", "port": "net"}}]
+    }
+  ],
+  "outputs": [
+    {"node": "metrics", "port": "net"},
+    {"node": "metrics", "port": "delta_net"},
+    {"node": "metrics", "port": "gap_before"}
+  ]
+}

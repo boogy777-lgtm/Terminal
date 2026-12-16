@@ -13,8 +13,8 @@ from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGES = ("terminal-domain", "terminal-application", "terminal-graph", "terminal-analytics")
-CLOCK_FREE_PACKAGES = {"terminal-domain", "terminal-graph", "terminal-analytics"}
+PACKAGES = ("terminal-domain", "terminal-application", "terminal-graph", "terminal-analytics", "terminal-ema-spread", "terminal-input")
+CLOCK_FREE_PACKAGES = {"terminal-domain", "terminal-graph", "terminal-analytics", "terminal-ema-spread", "terminal-input"}
 TOKEN = re.compile(
     r"(?P<trivia>\s+|//[^\n]*)|(?P<block>/\*)|"
     r'(?P<raw>(?:br|cr|r)(?P<hash>#{0,255})")|'
@@ -439,10 +439,10 @@ class PortableRustSourceTest(unittest.TestCase):
 
     def test_all_portable_packages_are_scanned(self):
         self.assertTrue({
-            "terminal-domain", "terminal-application", "terminal-graph", "terminal-analytics",
+            "terminal-domain", "terminal-application", "terminal-graph", "terminal-analytics", "terminal-ema-spread", "terminal-input",
         } <= set(PACKAGES))
         self.assertTrue({
-            "terminal-domain", "terminal-graph", "terminal-analytics",
+            "terminal-domain", "terminal-graph", "terminal-analytics", "terminal-ema-spread", "terminal-input",
         } <= CLOCK_FREE_PACKAGES)
         self.assertNotIn("terminal-application", CLOCK_FREE_PACKAGES)
         with TemporaryDirectory() as location:

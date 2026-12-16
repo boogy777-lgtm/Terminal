@@ -1,13 +1,13 @@
-rev:103
-round:12
+rev:161
+round:20
 phase:BUILD
-status:verified
+status:ready
 root:.
 source:https://github.com/boogy777-lgtm/workflow-playbook/tree/main@187af7951f51703126b1baa0a6f3b430162070f1
 storage:git:https://github.com/boogy777-lgtm/Terminal
-base:sha256:b0da573c990a77b3d20c918f515e2179f2a00394190563b7c96e88442177c437
-cursor:P0/LOCAL50
+base:sha256:8d64d9e697fde17ae4a88ed46b95dc08f6c0ec444316432bf24ad2c6ac34da7f
+cursor:P0/FERRO-MIGRATION
 inflight:-
-last:V179: 85/254 MET (+50 over 07bdd1e, 0 lost), 82/100 AT. Workspace 529, Desktop 22/20, Android 55 JVM and 43 API35, Python 32. GPUI retest passed.
-next:Verify exact outgoing payload and history for the local 85 milestone. Continue with C05 isolation and C04 production identity, C07 active cancellation and C08 native chat.
-block:X1..X9, Finam plan-only. Local commits every 50; no push. Next milestone 135.
+last:V265–268 verified: scheduled readiness from committed cuts, two public TQBR reference series, common saved studies on Android, 795 Rust and 51 API 35 tests. Coverage 120/254 and 84/100 unchanged.
+next:Carry verified cut readiness and age into client snapshot read models with explicit unknowns.
+block:Local commit at 135 MET; Finam plan-only. Authorized LIVE evidence unavailable.

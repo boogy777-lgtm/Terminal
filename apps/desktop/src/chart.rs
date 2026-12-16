@@ -1,8 +1,5 @@
-//! GPUI presentation adapter. Only maps a bounded slice of the published series to pixels.
-use gpui::{
-    App, Bounds, PathBuilder, Pixels, Point, TextAlign, TextRun, Window, fill, font, point, px,
-    rgb, size,
-};
+//! GPUI presentation adapter for the visible part of an immutable publication.
+use gpui::{Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 use std::sync::Arc;
 use terminal_desktop::{
     Publication, Snapshots, Symbol,
@@ -14,12 +11,10 @@ pub const DOWN: u32 = 0xe38387;
 pub const STUDIES: [u32; 5] = [0xe3b56c, 0x79aceb, 0xc499dd, 0x72bccc, 0xe4ac87];
 const GRID: u32 = 0x242f3c;
 const TICK: u32 = 0x91a1b5;
-const LEFT: f32 = 10.;
-const RIGHT: f32 = 66.;
-const AXIS: f32 = 22.;
 
+/// `bounds` is the actual plot area, not the surrounding canvas.
 pub fn fraction(bounds: Bounds<Pixels>, x: Pixels) -> f32 {
-    (f32::from(x - bounds.origin.x) - LEFT) / (f32::from(bounds.size.width) - RIGHT - LEFT).max(1.)
+    f32::from(x - bounds.origin.x) / f32::from(bounds.size.width).max(1.)
 }
 
 pub fn studies(pane: Pane) -> std::ops::Range<usize> {
@@ -33,6 +28,7 @@ pub fn price(value: f64) -> String {
     format!("{:.2}", value / 10_000.)
 }
 
+#[derive(Clone)]
 pub struct CandleChart {
     view: View,
     publication: Arc<Publication>,
@@ -55,6 +51,19 @@ fn resolve_pair<T: Clone>(
         resolve(slow)
     };
     [first, second]
+}
+
+/// One live image per pane. GPUI defers eviction of an image still used by a frame.
+#[derive(Default)]
+pub struct Cache(Option<Cached>);
+
+struct Cached {
+    chart: CandleChart,
+    size: gpui::Size<Pixels>,
+    scale: u32,
+    image: Arc<RenderImage>,
+    left: f32,
+    width: f32,
 }
 
 impl CandleChart {
@@ -94,224 +103,140 @@ impl CandleChart {
         self.pane
     }
 
-    pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> bool {
-        let w = f32::from(bounds.size.width) - RIGHT - LEFT;
-        let h = f32::from(bounds.size.height) - AXIS;
-        if w < 40. || h < 36. {
-            return false;
-        }
-        let mut brush = Brush {
-            origin: bounds.origin,
-            window,
-            cx,
-        };
+    fn matches(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.publication, &other.publication)
+            && self.view == other.view
+            && self.pane == other.pane
+            && self.ema == other.ema
+            && self.volume == other.volume
+            && self.grid == other.grid
+            && self.events == other.events
+    }
+
+    fn render(&self, bounds: Bounds<Pixels>, scale: f32) -> Result<Cached, String> {
+        let width = (f32::from(bounds.size.width) * scale).round() as u32;
+        let height = (f32::from(bounds.size.height) * scale).round() as u32;
         let range = self.view.range();
         let daily = self.publication.reviewed();
         let points = &daily.series.points[range.clone()];
-        let step = w / points.len() as f32;
-        let x = |slot: usize| LEFT + (slot as f32 + 0.5) * step;
-        let mut low = f64::INFINITY;
-        let mut high = f64::NEG_INFINITY;
-        let mut volume = 1;
-        let slots = if self.ema { studies(self.pane) } else { 0..0 };
-        for sample in points {
-            let bar = &sample.bar.bar;
-            low = low.min(bar.low as f64);
-            high = high.max(bar.high as f64);
-            volume = volume.max(bar.volume);
-            for value in sample.ema[slots.clone()].iter().flatten() {
-                low = low.min(*value);
-                high = high.max(*value);
-            }
-        }
-        let vh = if self.volume { (h * 0.21).min(92.) } else { 0. };
-        let ph = h - vh;
-        let padding = (high - low).max(1.) * 0.11;
-        low -= padding;
-        high += padding;
-        let y = |value: f64| ph * ((high - value) / (high - low)) as f32;
-        let index = self.view.cursor.unwrap_or(range.end - 1);
-        let selected = index - range.start;
-        let selected_bar = &points[selected].bar.bar;
-        let cy = y(selected_bar.close as f64);
-        let label_y = cy.clamp(9., ph - 9.);
-        let date_x = (x(selected) - 36.).clamp(0., (LEFT + w - 74.).max(0.));
-        let levels = (ph / 43.).clamp(2., 8.) as usize;
-        for i in 0..levels {
-            let ratio = (i as f32 + 0.5) / levels as f32;
-            let tick = high - (high - low) * f64::from(ratio);
-            if self.grid {
-                brush.rect(LEFT, ph * ratio, w, 1., GRID);
-            }
-            if (ph * ratio - label_y).abs() >= 17. {
-                brush.text(LEFT + w + 8., ph * ratio - 7., price(tick), TICK);
-            }
-        }
-        let dates = ((w / 138.) as usize).clamp(2, 10);
-        for i in 0..dates {
-            let slot = i * (points.len() - 1) / (dates - 1);
-            let date = &points[slot].bar.bar.date;
-            if self.grid {
-                brush.rect(x(slot), 0., 1., h, GRID);
-            }
-            let left = (x(slot) - 16.).clamp(LEFT, LEFT + w - 35.);
-            if self.view.cursor.is_none() || left + 36. < date_x || left > date_x + 78. {
-                brush.text(
-                    left,
-                    h + 4.,
-                    format!("{}.{}", &date[8..], &date[5..7]),
-                    TICK,
-                );
-            }
-        }
-        brush.rect(LEFT, h, w, 1., GRID);
-        if self.volume {
-            brush.rect(LEFT, ph, w, 1., GRID);
-        }
-        let body = (step * 0.66).clamp(1., 28.);
-        for (slot, sample) in points.iter().enumerate() {
-            let b = &sample.bar.bar;
-            let (color, dim) = if b.close >= b.open {
-                (UP, 0x235049)
-            } else {
-                (DOWN, 0x58363f)
-            };
-            let center = x(slot);
-            let open = y(b.open as f64);
-            let close = y(b.close as f64);
-            let top = y(b.high as f64);
-            brush.rect(
-                center - 0.5,
-                top,
-                1.,
-                (y(b.low as f64) - top).max(1.),
-                color,
-            );
-            brush.rect(
-                center - body / 2.,
-                open.min(close),
-                body,
-                (close - open).abs().max(1.),
-                color,
-            );
-            if self.volume {
-                let height = (vh - 3.) * b.volume as f32 / volume as f32;
-                brush.rect(center - body / 2., h - height, body, height, dim);
-            }
-        }
-        for study in slots {
-            let mut line = PathBuilder::stroke(px(1.4));
-            let mut connected = false;
-            let mut segments = 0;
-            for (slot, sample) in points.iter().enumerate() {
-                if let Some(value) = sample.ema[study] {
-                    let p = brush.at(x(slot), y(value));
-                    if connected {
-                        line.line_to(p);
-                        segments += 1;
-                    } else {
-                        line.move_to(p);
-                    }
-                    connected = true;
-                } else {
-                    connected = false;
-                }
-            }
-            if segments > 0
-                && let Ok(path) = line.build()
-            {
-                brush.window.paint_path(path, rgb(STUDIES[study]));
-            }
-        }
-        if self.events
-            && let Some(brief) = &daily.brief
-        {
-            for event in &brief.events {
-                if range.contains(&event.index) {
-                    let slot = event.index - range.start;
-                    let top = y(points[slot].bar.bar.high as f64);
-                    brush.rect(x(slot) - 2., (top - 8.).max(0.), 4., 4., STUDIES[0]);
-                }
-            }
-        }
-        if self.view.cursor.is_some() {
-            brush.rect(x(selected), 0., 1., h, 0x95abbd);
-            brush.rect(date_x, h + 1., 74., AXIS, 0x33465a);
-            brush.text(date_x + 5., h + 4., selected_bar.date.clone(), 0xffffff);
-        }
-        let tag = if selected_bar.close >= selected_bar.open {
-            UP
+        let overlays: Vec<_> = if self.ema {
+            studies(self.pane).map(|i| (i, STUDIES[i])).collect()
         } else {
-            DOWN
+            Vec::new()
         };
-        brush.rect(
-            LEFT,
-            cy,
-            w,
-            1.,
-            if self.view.cursor.is_some() {
-                0x95abbd
-            } else {
-                0x435769
-            },
-        );
-        brush.rect(LEFT + w + 1., label_y - 9., RIGHT - 4., 18., tag);
-        brush.text(
-            LEFT + w + 8.,
-            label_y - 7.,
-            price(selected_bar.close as f64),
-            0x101821,
-        );
-        true
-    }
-}
-
-struct Brush<'a> {
-    origin: Point<Pixels>,
-    window: &'a mut Window,
-    cx: &'a mut App,
-}
-
-impl Brush<'_> {
-    fn at(&self, x: f32, y: f32) -> Point<Pixels> {
-        self.origin + point(px(x), px(y))
-    }
-
-    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
-        let bounds = Bounds::new(
-            self.at(x.round(), y.round()),
-            size(px(w.round()), px(h.round())),
-        );
-        self.window.paint_quad(fill(bounds, rgb(color)));
-    }
-
-    fn text(&mut self, x: f32, y: f32, label: String, color: u32) {
-        let run = TextRun {
-            len: label.len(),
-            font: font("Consolas"),
-            color: rgb(color).into(),
-            ..Default::default()
+        let view = terminal_chart::View {
+            width,
+            height,
+            density: scale,
+            background: 0x141b25,
+            text: TICK,
+            grid: self.grid.then_some(GRID),
+            up: UP,
+            down: DOWN,
+            cursor: 0x95abbd,
+            selected: self
+                .view
+                .cursor
+                .and_then(|i| i.checked_sub(range.start))
+                .filter(|&i| i < points.len()),
+            volume: self.volume,
+            overlays: &overlays,
+            levels: None,
         };
-        let line = self
-            .window
-            .text_system()
-            .shape_line(label.into(), px(11.5), &[run], None);
-        if let Err(error) = line.paint(
-            self.at(x, y),
-            px(14.),
-            TextAlign::Left,
-            None,
-            self.window,
-            self.cx,
-        ) {
-            eprintln!("Chart label: {error}");
+        let samples = points
+            .iter()
+            .enumerate()
+            .map(|(slot, sample)| terminal_chart::Sample {
+                ema: &sample.ema,
+                event: self.events
+                    && daily.brief.as_ref().is_some_and(|brief| {
+                        brief
+                            .events
+                            .iter()
+                            .any(|event| event.index == range.start + slot)
+                    }),
+                ..terminal_chart::Sample::from(&sample.bar)
+            });
+        let mut frame = terminal_chart::render(&view, samples).map_err(|e| e.to_string())?;
+        // GPUI's RenderImage stores BGRA; the shared renderer returns opaque RGBA.
+        for pixel in frame.rgba.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
         }
+        let image = image::RgbaImage::from_raw(width, height, frame.rgba)
+            .ok_or("FerroChart returned an invalid image size")?;
+        Ok(Cached {
+            chart: self.clone(),
+            size: bounds.size,
+            scale: scale.to_bits(),
+            image: Arc::new(RenderImage::new([image::Frame::new(image)])),
+            left: frame.left,
+            width: frame.width,
+        })
+    }
+
+    /// Paint and return the actual logical plot bounds for hit testing.
+    pub fn paint(
+        &self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cache: &mut Cache,
+    ) -> Result<Option<Bounds<Pixels>>, String> {
+        let scale = window.scale_factor();
+        if f32::from(bounds.size.width) < 116. || f32::from(bounds.size.height) < 58. {
+            return Ok(None);
+        }
+        if !scale.is_finite() || scale <= 0. {
+            return Err("Invalid window scale factor".into());
+        }
+        let changed = cache.0.as_ref().is_none_or(|old| {
+            !self.matches(&old.chart) || old.size != bounds.size || old.scale != scale.to_bits()
+        });
+        let replacement = if changed {
+            Some(self.render(bounds, scale)?)
+        } else {
+            None
+        };
+        let rendered = replacement
+            .as_ref()
+            .or(cache.0.as_ref())
+            .expect("chart cache");
+        window
+            .paint_image(
+                bounds,
+                bounds,
+                Corners::default(),
+                Arc::clone(&rendered.image),
+                0,
+                false,
+            )
+            .map_err(|error| format!("GPUI chart image: {error}"))?;
+        let plot = Bounds::new(
+            bounds.origin + point(px(rendered.left / scale), px(0.)),
+            size(px(rendered.width / scale), bounds.size.height),
+        );
+        if let Some(replacement) = replacement
+            && let Some(old) = cache.0.replace(replacement)
+        {
+            window
+                .drop_image(old.image)
+                .map_err(|error| format!("GPUI chart image eviction: {error}"))?;
+        }
+        Ok(Some(plot))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Symbol, resolve_pair};
+    use super::{Symbol, fraction, resolve_pair};
+    use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn plot_fraction_uses_content_bounds() {
+        let plot = Bounds::new(point(px(140.), px(20.)), size(px(400.), px(200.)));
+        assert_eq!(fraction(plot, px(140.)), 0.);
+        assert_eq!(fraction(plot, px(340.)), 0.5);
+        assert_eq!(fraction(plot, px(540.)), 1.);
+    }
 
     #[test]
     fn chart_pair_resolves_each_binding_once() {

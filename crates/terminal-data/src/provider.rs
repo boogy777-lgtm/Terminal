@@ -105,7 +105,8 @@ pub struct CapabilitySnapshot {
     pub capabilities: Vec<Capability>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum InputStatus {
     Ready,
     Disabled,
@@ -210,22 +211,30 @@ pub enum FinalityPolicy {
 
 impl FinalityPolicy {
     pub fn classify(self, slot: TimeRange, observed_at: i64, delivery: Freshness) -> Finality {
+        if self
+            .eligible_at(slot, delivery)
+            .is_some_and(|at| at <= observed_at)
+        {
+            Finality::Final
+        } else {
+            Finality::Provisional
+        }
+    }
+
+    /// Earliest eligible time under this policy, independent of candle receipts.
+    pub fn eligible_at(self, slot: TimeRange, delivery: Freshness) -> Option<i64> {
         let delay = match delivery {
             Freshness::Delayed { seconds } => seconds,
-            Freshness::Unknown => return Finality::Provisional,
+            Freshness::Unknown => return None,
             Freshness::Realtime | Freshness::Historical => 0,
         };
         match self {
             Self::CalendarElapsed {
                 settlement_grace_seconds,
-            } if slot
+            } => slot
                 .end()
-                .checked_add(i64::from(settlement_grace_seconds.max(delay)))
-                .is_some_and(|n| n <= observed_at) =>
-            {
-                Finality::Final
-            }
-            _ => Finality::Provisional,
+                .checked_add(i64::from(settlement_grace_seconds.max(delay))),
+            Self::Unconfirmed => None,
         }
     }
 }
@@ -267,6 +276,7 @@ impl Candle {
             && self.provenance.native_revision == other.provenance.native_revision
             && self.provenance.source_time == other.provenance.source_time
             && self.provenance.source_end == other.provenance.source_end
+            && self.provenance.freshness == other.provenance.freshness
     }
 }
 

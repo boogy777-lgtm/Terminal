@@ -6,6 +6,12 @@ edition.workspace = true
 [dependencies]
 terminal-data = { path = "../../../crates/terminal-data" }
 terminal-domain = { path = "../../../crates/terminal-domain" }
-chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
-serde_json = { version = "=1.0.157", features = ["arbitrary_precision"] }
-ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }
+chrono.workspace = true
+httpdate.workspace = true
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+terminal-application = { path = "../../../crates/terminal-application" }
+terminal-storage = { path = "../../../crates/terminal-storage" }

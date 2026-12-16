@@ -9,6 +9,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -47,7 +49,8 @@ private val amounts = object : ThreadLocal<DecimalFormat>() {
     override fun initialValue() = DecimalFormat("#,##0.00##", DecimalFormatSymbols(russian))
 }
 
-internal fun price(value: Double): String = amounts.get()!!.format(value / 10_000)
+internal fun amount(value: Double): String = amounts.get()!!.format(value)
+internal fun price(value: Double): String = amount(value / 10_000)
 
 @Composable
 internal fun emaColor(period: Int) = ink.ema[periods.indexOf(period)]
@@ -176,10 +179,14 @@ internal fun ChartPanel(
                     if (quote.error == null) Text("Нет свечей", color = colors.muted)
                     OutlinedButton(onClick = model::refresh) { Text("Повторить загрузку") }
                 }
-            } else key(cursor) {
-                ChartContent(model, window, frame, height, quote, cursor.index, ::inspect, ::reset, expanded) {
-                    expanded = !expanded
+            } else {
+                key(cursor) {
+                    ChartContent(model, window, frame, height, quote, cursor.index, ::inspect, ::reset, expanded) {
+                        expanded = !expanded
+                    }
                 }
+                val localIndex = cursor.index.takeIf { it in window.indices } ?: window.lastIndex
+                TechnicalStudy(model, quote, window[localIndex], frame, quote.points.size - window.size + localIndex)
             }
         }
     }
@@ -192,11 +199,11 @@ private fun ChartContent(
     index: Int, inspect: (Int) -> Unit, reset: () -> Unit, expanded: Boolean, onExpand: () -> Unit,
 ) {
     val colors = ink
-    val inspected = index in points.indices
-    val brief = quote.usableBrief
+    val layers = model.chartLayers
+    val brief = quote.usableBrief.takeIf { ChartLayer.DONCHIAN in layers && index !in points.indices }
     val point = points.getOrNull(index) ?: points.last()
     var settings by rememberSaveable { mutableStateOf(false) }
-    val enabled = model.enabled
+    val enabled = if (ChartLayer.EMA in layers) model.enabled else emptySet()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         EmaLegend(point, enabled, Modifier.weight(1f)) { settings = true }
         ExpandChart(expanded, onExpand)
@@ -208,7 +215,10 @@ private fun ChartContent(
             title = { Text("Настройки графика", color = colors.text, fontSize = 20.sp) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    EmaPicker(point, enabled, model::toggle)
+                    if (ChartLayer.EMA !in layers) {
+                        Caption("Линии скрыты. Включить их можно в «Ещё → Правила разбора».")
+                    }
+                    EmaPicker(point, model.enabled, model::toggle)
                     if (frame == "d1") {
                         HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.line)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -222,9 +232,124 @@ private fun ChartContent(
             confirmButton = { TextButton(onClick = { settings = false }) { Text("Готово") } },
         )
     }
-    PriceChart(points, frame, enabled, index, if (inspected) null else brief, onInspect = inspect,
-        modifier = Modifier.fillMaxWidth().height(height)
-            .then(if (quote.previous) Modifier else Modifier.startupDraw(StartupStep.CHART)), onReset = reset)
+    PriceChart(points, frame, enabled, index, brief, onInspect = inspect,
+        modifier = Modifier.fillMaxWidth().height(height), onReset = reset,
+        gridColor = if (ChartLayer.GRID in layers) colors.grid else colors.surface,
+        imageModifier = if (quote.previous) Modifier else Modifier.startupDraw(StartupStep.CHART))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TechnicalStudy(model: TerminalSession, quote: Quote, point: PointV2, frame: String, index: Int) {
+    val chain = model.indicatorChain
+    val choices by produceState(emptyList<ChartModel.Choice>()) { value = ChartModel.indicators() }
+    // Hashing an entire history as a composition key costs O(bars) per cursor move.
+    key(remember(chain, quote.points, quote.previous) { Any() }) {
+        var menu by remember { mutableStateOf(false) }
+        var outputMenu by remember { mutableStateOf(false) }
+        var append by remember { mutableStateOf(false) }
+        var input by remember { mutableStateOf<String?>(null) }
+        var inputLine by remember { mutableStateOf<Int?>(null) }
+        var editPeriod by remember { mutableStateOf(false) }
+        val study by produceState<ChartModel.Study?>(null) {
+            if (chain.isNotEmpty() && !quote.previous) value = ChartModel.study(chain, quote.points)
+        }
+        Box {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { append = false; menu = true }, enabled = model.indicatorReady && choices.isNotEmpty()) {
+                    val tint = if (!model.indicatorReady || choices.isEmpty()) ink.muted else ink.accent
+                    Text("Индикаторы", color = tint)
+                    Icon(Icons.Default.KeyboardArrowDown, null, tint = tint)
+                }
+                if (chain.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            val outputs = study?.outputs.orEmpty()
+                            if (outputs.size == 1) {
+                                input = outputs.single()
+                                inputLine = null
+                                append = true
+                                menu = true
+                            } else outputMenu = true
+                        },
+                        enabled = chain.size < 8 && !quote.previous && !study?.outputs.isNullOrEmpty(),
+                    ) { Text("+ шаг") }
+                }
+            }
+            DropdownMenu(expanded = outputMenu, onDismissRequest = { outputMenu = false }) {
+                study?.outputs?.forEachIndexed { i, name ->
+                    DropdownMenuItem(text = { Text("Линия ${i + 1}") }, onClick = {
+                        input = name
+                        inputLine = i + 1
+                        outputMenu = false
+                        append = true
+                        menu = true
+                    })
+                }
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                for (choice in choices) {
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(choice.name.uppercase())
+                                if (append && choice.needsVolume) {
+                                    Text("Требуются свечи с объёмом", fontSize = 12.sp)
+                                }
+                            }
+                        },
+                        enabled = !append || !choice.needsVolume,
+                        onClick = {
+                            val step = ChartModel.Step(choice.name, if (append) input else null,
+                                inputLine = if (append) inputLine else null)
+                            model.updateIndicatorChain(if (append) chain + step else listOf(step))
+                            menu = false
+                        },
+                    )
+                }
+            }
+        }
+        if (chain.isNotEmpty()) {
+            Caption("Цепочка: " + chain.joinToString(" → ") {
+                (it.inputLine?.let { line -> "линия $line → " } ?: "") +
+                    it.name.uppercase() + (it.period?.let { period -> " ($period)" } ?: "")
+            })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (choices.firstOrNull { it.name == chain.last().name }?.acceptsPeriod == true) {
+                    TextButton(onClick = { editPeriod = true }) { Text("Период") }
+                }
+                TextButton(onClick = { model.updateIndicatorChain(chain.dropLast(1)) }) { Text("Отменить шаг") }
+                TextButton(onClick = { model.updateIndicatorChain(emptyList()) },
+                    modifier = Modifier.semantics { contentDescription = "Сбросить индикаторы" }) {
+                    Text("Сбросить")
+                }
+            }
+            if (quote.previous) Caption("Индикатор недоступен · прошлый снимок", color = ink.warning)
+            else Caption("FerroChart · ${point.bar.timestamp(frame)} · ${study?.at(index) ?: "Расчёт…"}")
+        }
+        if (editPeriod) {
+            var text by remember { mutableStateOf(chain.last().period?.toString().orEmpty()) }
+            val number = text.trim().toIntOrNull()
+            val valid = text.isBlank() || (number != null && number in 1..4096)
+            AlertDialog(
+                onDismissRequest = { editPeriod = false },
+                title = { Text("Период · ${chain.last().name.uppercase()}") },
+                text = {
+                    OutlinedTextField(text, { text = it }, singleLine = true,
+                        label = { Text("Период") },
+                        supportingText = { Text("От 1 до 4096; пустое поле — по умолчанию") },
+                        isError = !valid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                },
+                confirmButton = {
+                    TextButton(enabled = valid, onClick = {
+                        model.updateIndicatorChain(chain.dropLast(1) + chain.last().copy(period = number))
+                        editPeriod = false
+                    }) { Text("Применить") }
+                },
+                dismissButton = { TextButton(onClick = { editPeriod = false }) { Text("Отмена") } },
+            )
+        }
+    }
 }
 
 // Balance short, bounded rows using the actual pane

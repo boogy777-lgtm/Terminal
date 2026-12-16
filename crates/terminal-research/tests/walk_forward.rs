@@ -119,6 +119,8 @@ fn macro_walk_forward_reports_held_out_calibration_baseline_and_no_leakage() {
     assert!(!dataset.examples.iter().any(|e| e.feature.decision_at == 14));
     let result = walk_forward(&dataset, plan(&FOLDS)).unwrap();
     assert_eq!(result.status, Status::Supported);
+    assert_eq!(result.definition_version, 1);
+    assert_eq!(result.model.as_ref().unwrap().definition_version(), 1);
     assert_eq!(result.effect_range, Some((2.0, 2.0)));
     let first = &result.folds[0];
     assert_eq!(
@@ -336,6 +338,7 @@ fn ema_repeat_requires_a_new_departure_and_small_sample_stays_insufficient() {
     assert!(more_rearm.is_empty());
     let data = ema_short_dataset(&bars).unwrap();
     let report = walk_forward(&data, plan(&FOLDS)).unwrap();
+    assert_eq!(report.definition_version, 2);
     assert_eq!(report.status, Status::Insufficient);
     assert!(report.model.is_none());
 }

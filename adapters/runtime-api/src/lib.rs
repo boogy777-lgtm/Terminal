@@ -9,7 +9,10 @@ use hyper_util::rt::TokioIo;
 pub use navigation::UiRoute;
 use std::{convert::Infallible, io, net::Ipv4Addr, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
-use terminal_application::{journal::OutboxMessage, snapshot::AnalysisQueries};
+use terminal_application::{
+    journal::OutboxMessage,
+    snapshot::{AnalysisQueries, Snapshot},
+};
 use tokio::{
     net::TcpListener,
     sync::{watch, Semaphore},
@@ -19,10 +22,29 @@ use tokio::{
 const MAX_CONNECTIONS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(5);
 
+/// A bounded, validated alert publication, or a marker for an invalid page.
+pub struct AlertPage {
+    encoded: Option<(Box<str>, Bytes)>,
+}
+
+impl AlertPage {
+    pub fn new(snapshot: &Snapshot, pending: &[OutboxMessage]) -> Self {
+        let encoded = terminal_protocol::alerts::encode(snapshot, pending)
+            .ok()
+            .map(|bytes| {
+                (
+                    snapshot.id().into_boxed_str(),
+                    Bytes::from(bytes.into_boxed_slice()),
+                )
+            });
+        Self { encoded }
+    }
+}
+
 pub struct ReadApi {
     token: Vec<u8>,
     reader: Box<dyn AnalysisQueries + Send + Sync>,
-    alerts: Option<watch::Receiver<Vec<OutboxMessage>>>,
+    alerts: Option<watch::Receiver<AlertPage>>,
     ui: Option<UiRoute>,
 }
 
@@ -46,7 +68,7 @@ impl ReadApi {
     }
 
     /// Only the owner touches the journal. HTTP readers see a bounded, replaceable page.
-    pub fn with_alerts(mut self, alerts: watch::Receiver<Vec<OutboxMessage>>) -> Self {
+    pub fn with_alerts(mut self, alerts: watch::Receiver<AlertPage>) -> Self {
         self.alerts = Some(alerts);
         self
     }
@@ -182,28 +204,38 @@ impl ReadApi {
             return error(StatusCode::SERVICE_UNAVAILABLE);
         };
         let mut response = Response::builder();
-        let encoded = match alerts {
-            Some(page) => terminal_protocol::alerts::encode(&s, &page.borrow()),
+        let body = match alerts {
+            Some(page) => {
+                let page = page.borrow();
+                match &page.encoded {
+                    Some((id, bytes)) if **id == s.id() => bytes.clone(),
+                    _ => return error(StatusCode::INTERNAL_SERVER_ERROR),
+                }
+            }
             None => {
                 if self.alerts.is_some() {
                     response = response.header(header::LINK, "</v1/alerts>; rel=\"alerts\"");
                 }
-                terminal_protocol::encode(&s)
+                let Ok(bytes) = terminal_protocol::encode(&s) else {
+                    return error(StatusCode::INTERNAL_SERVER_ERROR);
+                };
+                Bytes::from(bytes)
             }
-        };
-        let Ok(body) = encoded else {
-            return error(StatusCode::INTERNAL_SERVER_ERROR);
         };
         response
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::CACHE_CONTROL, "no-store")
-            .body(Full::new(Bytes::from(body)))
+            .body(Full::new(body))
             .expect("static response")
     }
 
     pub async fn serve(self, port: u16) -> io::Result<()> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
         eprintln!("Terminal read endpoint: http://{}", listener.local_addr()?);
+        self.serve_on(listener).await
+    }
+
+    async fn serve_on(self, listener: TcpListener) -> io::Result<()> {
         let api = Arc::new(self);
         let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         loop {
@@ -234,7 +266,44 @@ impl ReadApi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terminal_application::snapshot::Snapshot;
+    use std::{
+        io::{Read, Write},
+        net::{SocketAddr, TcpStream},
+        sync::mpsc,
+        thread,
+    };
+    use terminal_application::snapshot::{Binding, Quality};
+
+    fn snapshot(seq: u64) -> Snapshot {
+        Snapshot {
+            binding: Binding {
+                namespace: "demo".into(),
+                instance: "main".into(),
+                instrument: "SBER".into(),
+                series: "MOEX:TQBR:raw".into(),
+                timeframe: "d1".into(),
+            },
+            seq,
+            config_revision: 1,
+            as_of: "2024-02-29".into(),
+            available_at: 0,
+            quality: Quality::Historical,
+            close: 1_000_000,
+            ema: vec![(21, None)],
+            atr: None,
+            rsi: None,
+        }
+    }
+
+    fn message(cursor: u64) -> OutboxMessage {
+        OutboxMessage {
+            id: format!("alert:{cursor}"),
+            payload: format!(
+                r#"{{"version":1,"cursor":"{cursor}","instrument":"SBER","date":"2024-02-29","kind":"EMA21_UP","detected_at":"0"}}"#
+            )
+            .into_bytes(),
+        }
+    }
 
     struct NoSnapshot;
     impl AnalysisQueries for NoSnapshot {
@@ -262,7 +331,7 @@ mod tests {
         assert_eq!(check("/v1/snapshot", 1), 503);
         assert_eq!(check("/v1/alerts", 0), 401);
         assert_eq!(check("/v1/alerts", 1), 404);
-        let (_tx, rx) = watch::channel(Vec::new());
+        let (_tx, rx) = watch::channel(AlertPage::new(&snapshot(1), &[]));
         let api = api.with_alerts(rx);
         for (request, expected) in [
             (Request::get("/v1/alerts"), 503),
@@ -275,5 +344,206 @@ mod tests {
                 .unwrap();
             assert_eq!(api.response(&request).status(), expected);
         }
+    }
+
+    #[test]
+    fn alert_page_retains_only_tight_encoded_bytes() {
+        let s = snapshot(1);
+        let mut pending = Vec::with_capacity(4096);
+        let mut item = message(1);
+        item.id.reserve(16_384);
+        item.payload.reserve(65_536);
+        pending.push(item);
+        let page = AlertPage::new(&s, &pending);
+        drop(pending);
+        let (id, bytes) = page.encoded.unwrap();
+        assert_eq!(&*id, s.id());
+        assert!(bytes.len() <= terminal_protocol::MAX_RESPONSE);
+        let bytes = bytes.try_into_mut().expect("only this page owns the bytes");
+        assert_eq!(bytes.capacity(), bytes.len());
+        assert_eq!(
+            terminal_protocol::alerts::decode(&bytes, &s)
+                .unwrap()
+                .alerts
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn alert_pages_fail_closed_and_replace_for_current_snapshot() {
+        struct Reader(Arc<std::sync::RwLock<Arc<Snapshot>>>);
+        impl AnalysisQueries for Reader {
+            fn snapshot(&self) -> Option<Arc<Snapshot>> {
+                Some(self.0.read().unwrap().clone())
+            }
+        }
+
+        let s = snapshot(20);
+        let current = Arc::new(std::sync::RwLock::new(Arc::new(s.clone())));
+        let (tx, rx) = watch::channel(AlertPage::new(&s, &[]));
+        let api = ReadApi::new("x".repeat(32), Reader(current.clone()))
+            .unwrap()
+            .with_alerts(rx);
+        let request = Request::get("/v1/alerts")
+            .header(header::AUTHORIZATION, format!("Bearer {}", "x".repeat(32)))
+            .body(())
+            .unwrap();
+        let response = || api.response(&request);
+        assert_eq!(response().status(), 200);
+
+        let mut oversized = message(1);
+        oversized
+            .payload
+            .resize(terminal_protocol::MAX_RESPONSE + 1, b' ');
+        let invalid = OutboxMessage {
+            id: "invalid".into(),
+            payload: b"not json".to_vec(),
+        };
+        let mut old = message(1);
+        old.payload = String::from_utf8(old.payload)
+            .unwrap()
+            .replace(r#""version":1"#, r#""version":2"#)
+            .into_bytes();
+        for bad in [oversized, invalid, old] {
+            let page = AlertPage::new(&s, &[bad]);
+            assert!(page.encoded.is_none());
+            tx.send_replace(page);
+            assert_eq!(response().status(), 500);
+        }
+        let too_many: Vec<_> = (1..=terminal_protocol::alerts::LIMIT as u64 + 2)
+            .map(message)
+            .collect();
+        tx.send_replace(AlertPage::new(&s, &too_many));
+        assert_eq!(response().status(), 500);
+
+        let mut bad_tail: Vec<_> = (1..=terminal_protocol::alerts::LIMIT as u64 + 1)
+            .map(message)
+            .collect();
+        bad_tail.last_mut().unwrap().payload = b"invalid lookahead".to_vec();
+        tx.send_replace(AlertPage::new(&s, &bad_tail));
+        assert_eq!(response().status(), 500);
+
+        tx.send_replace(AlertPage::new(&s, &[message(1)]));
+        assert_eq!(response().status(), 200);
+        for different in [
+            {
+                let mut other = s.clone();
+                other.binding.series.push('2');
+                other
+            },
+            {
+                let mut other = s.clone();
+                other.config_revision += 1;
+                other
+            },
+        ] {
+            *current.write().unwrap() = Arc::new(different);
+            assert_eq!(response().status(), 500);
+        }
+        let next = snapshot(21);
+        *current.write().unwrap() = Arc::new(next.clone());
+        assert_eq!(response().status(), 500);
+        let pending: Vec<_> = (1..=terminal_protocol::alerts::LIMIT as u64 + 1)
+            .map(message)
+            .collect();
+        tx.send_replace(AlertPage::new(&next, &pending));
+        let result = response();
+        assert_eq!(result.status(), 200);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let body =
+            runtime.block_on(async { result.into_body().collect().await.unwrap().to_bytes() });
+        let decoded = terminal_protocol::alerts::decode(&body, &next).unwrap();
+        assert!(decoded.more);
+        assert_eq!(decoded.alerts.len(), terminal_protocol::alerts::LIMIT);
+        assert!(terminal_protocol::alerts::decode(&body, &s).is_err());
+    }
+
+    #[test]
+    fn http_connections_reuse_owner_runtime_and_thread() {
+        struct Probe(mpsc::Sender<(tokio::runtime::Id, thread::ThreadId)>);
+
+        impl AnalysisQueries for Probe {
+            fn snapshot(&self) -> Option<Arc<Snapshot>> {
+                self.0
+                    .send((
+                        tokio::runtime::Handle::current().id(),
+                        thread::current().id(),
+                    ))
+                    .expect("test receives observations");
+                None
+            }
+        }
+
+        fn connect(addr: SocketAddr) -> io::Result<TcpStream> {
+            let socket = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
+            socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+            socket.set_write_timeout(Some(Duration::from_secs(2)))?;
+            Ok(socket)
+        }
+
+        fn request(addr: SocketAddr, authorization: &str, expected: &str) -> io::Result<()> {
+            let mut socket = connect(addr)?;
+            write!(
+                socket,
+                "GET /v1/snapshot HTTP/1.1\r\nHost: localhost\r\n{authorization}Connection: close\r\n\r\n"
+            )?;
+            let mut response = Vec::new();
+            socket.take(16_384).read_to_end(&mut response)?;
+            if !response.starts_with(expected.as_bytes()) {
+                return Err(io::Error::other(format!(
+                    "unexpected HTTP response: {}",
+                    String::from_utf8_lossy(&response)
+                )));
+            }
+            Ok(())
+        }
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let owner = (
+                tokio::runtime::Handle::current().id(),
+                thread::current().id(),
+            );
+            let (observations, received) = mpsc::channel();
+            let token = "x".repeat(32);
+            let api = ReadApi::new(token.clone(), Probe(observations)).unwrap();
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(api.serve_on(listener));
+            let (done, completion) = tokio::sync::oneshot::channel();
+            let client = thread::spawn(move || {
+                let result = (|| {
+                    let authorization = format!("Authorization: Bearer {token}\r\n");
+                    for _ in 0..4 {
+                        request(addr, &authorization, "HTTP/1.1 503 ")?;
+                    }
+                    let mut dropped = connect(addr)?;
+                    dropped.write_all(b"GET /v1/snapshot HTTP/1.1\r\n")?;
+                    drop(dropped);
+                    request(addr, "", "HTTP/1.1 401 ")?;
+                    for _ in 0..4 {
+                        request(addr, &authorization, "HTTP/1.1 503 ")?;
+                    }
+                    Ok::<_, io::Error>(())
+                })();
+                let _ = done.send(result);
+            });
+            timeout(Duration::from_secs(20), completion)
+                .await
+                .expect("client deadline")
+                .expect("client thread completed")
+                .expect("HTTP exchange");
+            client.join().expect("client thread");
+            server.abort();
+            let observations: Vec<_> = received.try_iter().collect();
+            assert_eq!(observations.len(), 8);
+            assert!(observations.iter().all(|observation| *observation == owner));
+        });
     }
 }

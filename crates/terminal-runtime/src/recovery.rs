@@ -1,12 +1,13 @@
 //! Read-only, point-in-time recovery summary for the daily OHLCV projection.
+use crate::analyze_reviewed_v1;
 use crate::{
     computation, persistence, replay, storage, Error, Event, Runtime, State, BATCH,
     MAX_RECORD_BYTES,
 };
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use terminal_application::{
-    analyze_reviewed_v1,
     journal::{Finality, JournalEntry, RecoveryJournal},
     MultiscalePoint, ObservationKind, ReviewedSeries,
 };
@@ -16,7 +17,185 @@ const INPUT_LIMIT: u64 = 4096;
 const GAP_LIMIT: usize = 64;
 const CONDITION_LIMIT: usize = 60;
 const BYTE_LIMIT: usize = 1024 * 1024;
-const DETECTOR: &str = "reviewed.v1";
+const DETECTOR: &str = "reviewed.ferrochart-0.8.0.v2";
+
+/// Readiness of one output in the reconstructed daily slice, not a freshness
+/// or exchange-session coverage assertion.
+#[derive(Serialize)]
+struct OutputReadiness<'a> {
+    output: Output,
+    period: Option<String>,
+    recovery_generation: &'a str,
+    applicability: &'static str,
+    data_availability: &'static str,
+    current_readiness: Readiness,
+    model_suitability: &'static str,
+    freshness: &'static str,
+    historical_completeness: &'static str,
+    as_of: Option<&'a str>,
+    as_of_basis: &'static str,
+    expected_as_of: Option<&'a str>,
+    age_seconds: Option<String>,
+    source_delay: Option<String>,
+    coverage_gaps: CoverageGaps,
+    reason: Option<&'static str>,
+    progress: Option<Progress>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Output {
+    Close,
+    Ema,
+    Atr,
+    Rsi,
+    ReviewedScenario,
+    HistoricalTicks,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Readiness {
+    ReadyFromObservedBars,
+    NoObservedBars,
+    WarmingUp,
+    NotConfigured,
+    Unavailable,
+}
+
+#[derive(Serialize)]
+struct Progress {
+    observed_bars: String,
+    required_bars: String,
+}
+
+#[derive(Serialize)]
+struct CoverageGaps {
+    status: &'static str,
+    details_ref: &'static str,
+}
+
+#[derive(Clone, Copy)]
+struct DailyCut<'a> {
+    observed: usize,
+    as_of: Option<&'a str>,
+    generation: &'a str,
+}
+
+impl<'a> DailyCut<'a> {
+    fn output(
+        self,
+        output: Output,
+        period: Option<usize>,
+        required: usize,
+        available: bool,
+        configured: bool,
+    ) -> OutputReadiness<'a> {
+        let (current_readiness, reason) = if !configured {
+            (Readiness::NotConfigured, Some("disabled_by_configuration"))
+        } else if available {
+            (Readiness::ReadyFromObservedBars, None)
+        } else if self.observed == 0 {
+            (Readiness::NoObservedBars, Some("no_observed_daily_bars"))
+        } else if self.observed < required {
+            (Readiness::WarmingUp, Some("insufficient_observed_bars"))
+        } else {
+            (Readiness::Unavailable, Some("calculated_value_unavailable"))
+        };
+        OutputReadiness {
+            output,
+            period: period.map(|p| p.to_string()),
+            recovery_generation: self.generation,
+            applicability: if configured { "applicable" } else { "disabled" },
+            data_availability: if self.observed == 0 {
+                "missing"
+            } else {
+                "observed_daily_ohlcv"
+            },
+            current_readiness,
+            model_suitability: "not_assessed",
+            freshness: "unknown",
+            historical_completeness: "unverified_session_coverage",
+            as_of: self.as_of,
+            as_of_basis: "last_observed_daily_bar",
+            expected_as_of: None,
+            age_seconds: None,
+            source_delay: None,
+            coverage_gaps: CoverageGaps {
+                status: "unverified_session_coverage",
+                details_ref: "coverage_gaps",
+            },
+            reason,
+            progress: configured.then(|| Progress {
+                observed_bars: self.observed.to_string(),
+                required_bars: required.to_string(),
+            }),
+        }
+    }
+}
+
+fn output_readiness<'a>(
+    state: &State,
+    snapshot: Option<&terminal_application::snapshot::Snapshot>,
+    review: &ReviewedSeries,
+    generation: &'a str,
+    as_of: Option<&'a str>,
+) -> Vec<OutputReadiness<'a>> {
+    let cut = DailyCut {
+        observed: state.bars.len(),
+        as_of,
+        generation,
+    };
+    let mut outputs = Vec::with_capacity(state.periods.len() + 5);
+    outputs.push(cut.output(Output::Close, None, 1, as_of.is_some(), true));
+    for (&period, value) in state.periods.iter().zip(state.plan.values()) {
+        let period = period as usize; // Profile validation requires positive periods.
+        outputs.push(cut.output(Output::Ema, Some(period), period, value.is_some(), true));
+    }
+    let indicator_period = terminal_analytics::Settings::default().indicator_period;
+    for (output, available) in [
+        (Output::Atr, snapshot.is_some_and(|s| s.atr.is_some())),
+        (Output::Rsi, snapshot.is_some_and(|s| s.rsi.is_some())),
+    ] {
+        outputs.push(cut.output(
+            output,
+            Some(indicator_period),
+            indicator_period + 1,
+            available,
+            true,
+        ));
+    }
+    outputs.push(cut.output(
+        Output::ReviewedScenario,
+        None,
+        50,
+        review.brief.is_some(),
+        state.periods.contains(&21) && state.periods.contains(&50),
+    ));
+    outputs.push(OutputReadiness {
+        output: Output::HistoricalTicks,
+        period: None,
+        recovery_generation: generation,
+        applicability: "unknown",
+        data_availability: "unsupported",
+        current_readiness: Readiness::Unavailable,
+        model_suitability: "not_assessed",
+        freshness: "unknown",
+        historical_completeness: "no_intraday_tick_evidence",
+        as_of: None,
+        as_of_basis: "no_intraday_tick_evidence",
+        expected_as_of: None,
+        age_seconds: None,
+        source_delay: None,
+        coverage_gaps: CoverageGaps {
+            status: "no_intraday_evidence",
+            details_ref: "coverage_gaps",
+        },
+        reason: Some("daily_ohlcv_cannot_reconstruct_tick_path_order_book_or_cascade"),
+        progress: None,
+    });
+    outputs
+}
 
 impl<J: RecoveryJournal> Runtime<J> {
     /// Summarize changed inputs after `after` and known by `detected_at` (Unix
@@ -40,14 +219,28 @@ impl<J: RecoveryJournal> Runtime<J> {
         let state = if through == self.applied {
             &self.state
         } else {
-            reconstructed = replay(&self.journal, &self.profile, &self.key, through, None)?.0;
+            reconstructed = replay(
+                &self.journal,
+                &self.profile,
+                self.state.series.as_ref(),
+                &self.key,
+                through,
+                None,
+            )?
+            .0;
             &reconstructed
         };
         let current = review(state)?;
         let baseline =
             if scanned_after > 0 && changes.first_date.is_some() && current.brief.is_some() {
-                let (before, _) =
-                    replay(&self.journal, &self.profile, &self.key, scanned_after, None)?;
+                let (before, _) = replay(
+                    &self.journal,
+                    &self.profile,
+                    self.state.series.as_ref(),
+                    &self.key,
+                    scanned_after,
+                    None,
+                )?;
                 observations(&review(&before)?)
                     .map(|(point, kind, reference)| {
                         (
@@ -69,6 +262,7 @@ impl<J: RecoveryJournal> Runtime<J> {
             &binding.series,
             &binding.timeframe,
             &quality,
+            DETECTOR,
         ]);
         let mut ids = BTreeSet::new();
         let mut conditions = Vec::new();
@@ -131,6 +325,14 @@ impl<J: RecoveryJournal> Runtime<J> {
         let ema: Vec<_> = state.periods.iter().zip(state.plan.values()).map(|(period, value)| {
             json!({"period":period.to_string(), "value":value.map(|price| price.to_string())})
         }).collect();
+        let generation = format!("recovery.view.v1:{scope}:{through}");
+        let outputs = output_readiness(
+            state,
+            snapshot.as_ref(),
+            &current,
+            &generation,
+            last.map(|bar| bar.date.as_str()),
+        );
         let payload = json!({
             "schema_version": "tit/recovery-report/v1",
             "scope": {
@@ -138,8 +340,10 @@ impl<J: RecoveryJournal> Runtime<J> {
                 "instrument": binding.instrument, "series": binding.series,
                 "timeframe": binding.timeframe, "source_quality": quality,
                 "price_scale": "4", "detector_version": DETECTOR,
+                "numerical_contract": terminal_analytics::NUMERICAL_CONTRACT,
+                "graph_version": terminal_application::snapshot::GRAPH_VERSION,
             },
-            "recovery_generation": format!("recovery.view.v1:{scope}:{through}"),
+            "recovery_generation": generation,
             "config_revision": state.revision.to_string(),
             "detected_at": detected_at.to_string(), "available_at": detected_at.to_string(),
             "cursor": {
@@ -175,6 +379,7 @@ impl<J: RecoveryJournal> Runtime<J> {
                 "historical_completeness": "no_intraday_tick_evidence",
                 "reason": "daily_ohlcv_cannot_reconstruct_tick_path_order_book_or_cascade",
             },
+            "output_readiness": outputs,
             "coverage_gaps": gaps,
             "calendar_gaps_omitted": gaps_omitted.to_string(),
             "conditions": conditions, "conditions_omitted": conditions_omitted.to_string(),

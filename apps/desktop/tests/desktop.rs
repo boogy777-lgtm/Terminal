@@ -1,12 +1,13 @@
 //! P0 desktop guard, round 8. Windows / Rust 1.100.1, versions in ../Cargo.lock.
 //! cargo test --manifest-path apps/desktop/Cargo.toml --locked --no-default-features
 use std::{fs, path::PathBuf};
-use terminal_application::{analyze_reviewed_v1, fixture};
+use terminal_application::fixture;
 use terminal_desktop::{
     BARS, PERIODS, Snapshots, Symbol,
     model::{MAX_TABS, MIN_SPAN, Pane::*, Workspace},
-    profile::Profile,
+    profile::{Profile, Status},
 };
+use terminal_runtime::analyze_reviewed_v1;
 
 #[test]
 fn shared_fixture_is_the_application_result_not_a_view_calculation() {
@@ -111,6 +112,47 @@ fn newest_profile_survives_reload_tabs_layout_watchlist_and_binding() {
     guard.writer().submit(&loaded);
     drop(guard);
     assert_eq!(Profile::open(&path).unwrap().0, loaded);
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn rejected_oversized_workspace_preserves_accepted_work() {
+    let path = scratch("rejected-workspace");
+    let (mut ws, guard) = Profile::open(&path).unwrap();
+    let writer = guard.writer();
+    let mut invalid = ws.clone();
+    invalid.tab_mut().name = "x".repeat(4 * 1024 * 1024);
+    assert!(!writer.submit(&invalid));
+    assert!(matches!(writer.status(), Status::Ready));
+
+    assert!(ws.rename(&"🦀".repeat(24)));
+    assert!(writer.submit(&ws));
+    assert!(!writer.submit(&invalid));
+
+    drop(guard);
+    assert!(matches!(writer.status(), Status::Ready));
+    let (loaded, guard) = Profile::open(&path).unwrap();
+    assert_eq!(loaded, ws);
+    drop(guard);
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn writer_handle_rejects_submissions_after_profile_shutdown() {
+    let path = scratch("closed-writer");
+    let (mut ws, guard) = Profile::open(&path).unwrap();
+    let writer = guard.writer();
+    assert!(writer.submit(&ws));
+    let saved = ws.clone();
+    drop(guard);
+    assert!(matches!(writer.status(), Status::Ready));
+
+    assert!(ws.rename("Too late"));
+    assert!(!writer.submit(&ws));
+    assert!(matches!(writer.status(), Status::Ready));
+    let (loaded, guard) = Profile::open(&path).unwrap();
+    assert_eq!(loaded, saved);
+    drop(guard);
     fs::remove_dir_all(path).unwrap();
 }
 

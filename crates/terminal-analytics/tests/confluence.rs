@@ -1,4 +1,4 @@
-//! REG-03, round 8. Rust 1.100.1, yata 0.7.0; portable (verified on Windows).
+//! REG-03. Rust 1.100.1, FerroChart 0.8.0; portable (verified on Windows).
 //! Repro: cargo test --locked --offline -p terminal-analytics -j 2
 
 use std::num::NonZeroU32;

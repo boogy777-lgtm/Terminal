@@ -4,7 +4,7 @@ use std::fs;
 use std::hash::BuildHasher;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
@@ -23,30 +23,6 @@ const CLIENT_FREE_TICKS: u32 = 30;
 const START_BARS: usize = 260;
 const DEFAULT_PERIODS: &[i32] = &[9, 21, 50, 100, 200];
 const TOKEN_ENV: &str = "TERMINAL_READ_TOKEN";
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let suffix = RandomState::new().hash_one("terminal-daemon-test");
-        let path = std::env::temp_dir().join(format!(
-            "terminal-daemon-test-{}-{suffix:016x}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).expect("create isolated daemon test directory");
-        Self(path)
-    }
-
-    fn store(&self) -> PathBuf {
-        self.0.join("journal.sqlite")
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn daemon(store: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_terminal-daemon"));
@@ -312,8 +288,8 @@ fn verify_demo(snapshot: &Snapshot) {
 
 #[test]
 fn independent_daemon_authenticates_progresses_rejects_an_owner_and_recovers() {
-    let scratch = Scratch::new();
-    let store = scratch.store();
+    let scratch = tempfile::tempdir().expect("create isolated daemon test directory");
+    let store = scratch.path().join("journal.sqlite");
     let entropy = RandomState::new();
     let token = format!(
         "{:016x}{:016x}",
@@ -383,14 +359,16 @@ fn independent_daemon_authenticates_progresses_rejects_an_owner_and_recovers() {
     assert_eq!(alert_snapshot, recovered);
     assert_eq!(pending_again, pending, "restart changed the pending page");
     drop(reopened);
-    fs::remove_dir_all(&scratch.0).expect("all daemon store handles must be closed");
+    scratch
+        .close()
+        .expect("all daemon store handles must be closed");
 }
 
 #[test]
 fn cli_summary_uses_a_separate_destination_and_preserves_the_sqlite_projection() {
-    let scratch = Scratch::new();
-    let store = scratch.store();
-    let path = scratch.0.join("recovery.json");
+    let scratch = tempfile::tempdir().expect("create isolated daemon test directory");
+    let store = scratch.path().join("journal.sqlite");
+    let path = scratch.path().join("recovery.json");
     let base = snapshot(Daemon::spawn(&mut daemon(&store)).complete());
     let export = |to: &Path, after: &str| {
         Daemon::spawn(
@@ -419,8 +397,8 @@ fn cli_summary_uses_a_separate_destination_and_preserves_the_sqlite_projection()
 
 #[test]
 fn cli_activation_and_rollback_are_compare_and_swap_across_reopens() {
-    let scratch = Scratch::new();
-    let store = scratch.store();
+    let scratch = tempfile::tempdir().expect("create isolated daemon test directory");
+    let store = scratch.path().join("journal.sqlite");
     let run = |args: &[&str]| Daemon::spawn(daemon(&store).args(args)).complete();
     let base = snapshot(run(&[]));
     verify_demo(&base);
@@ -457,9 +435,9 @@ fn cli_rejects_invalid_csv_and_imports_historical_rows_idempotently() {
     const HEADER: &str = "date,open,high,low,close,volume,revision,available_at\n";
     const FIRST_AVAILABILITY: i64 = 1_704_153_600;
 
-    let scratch = Scratch::new();
-    let store = scratch.store();
-    let csv = scratch.0.join("history.csv");
+    let scratch = tempfile::tempdir().expect("create isolated daemon test directory");
+    let store = scratch.path().join("journal.sqlite");
+    let csv = scratch.path().join("history.csv");
     let history = || {
         let mut command = daemon(&store);
         command.args(["--series", SERIES]);

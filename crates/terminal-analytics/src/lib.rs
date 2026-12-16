@@ -1,6 +1,8 @@
 //! Portable analytics over normalized inputs. No clocks, providers or persistence.
 
 pub mod events;
+pub mod ferro;
+pub mod group;
 pub mod macro_context;
 pub mod positioning;
 pub mod positioning_graph;
@@ -11,16 +13,13 @@ mod structure;
 use std::fmt;
 use terminal_application::Ema;
 use terminal_domain::multiscale::{MultiscaleError, Source, TimedBar, MAX_PERIOD};
-use yata::core::{IndicatorConfig, IndicatorInstance};
-use yata::helpers::MA;
-use yata::indicators::AverageDirectionalIndex;
 
 pub use structure::{
     confirmed_impulse, fibonacci_price, Breakout, FibLevel, Pivot, PivotKind, Regime, Structure,
     Zone, ZoneReaction,
 };
 
-pub const NUMERICAL_CONTRACT: &str = "terminal.context.v1";
+pub const NUMERICAL_CONTRACT: &str = "terminal.context.ferrochart-0.8.0.v2";
 pub const DEFAULT_EMA: &[usize] = &[9, 21, 50, 100, 200];
 const MAX_EMAS: usize = 16;
 
@@ -83,9 +82,9 @@ impl Default for Settings<'_> {
 pub struct Context {
     pub bar_count: usize,
     pub candle: Option<CandleFacts>,
-    /// Wilder ATR in normalized (scaled) price units.
+    /// FerroChart ATR in scaled price units (first true range needs two bars).
     pub atr: Option<f64>,
-    /// Wilder RSI on 0..=100. A fully flat warm window has RSI 50.
+    /// FerroChart RSI on 0..=100. A fully flat warm window has RSI 50.
     pub rsi: Option<f64>,
     pub adx: Option<Adx>,
     pub ema: Vec<EmaContext>,
@@ -175,20 +174,8 @@ pub fn review_with(bars: &[TimedBar], settings: Settings<'_>) -> Result<Context,
             "periods or zone width are outside the contract",
         ));
     }
-    let config = AverageDirectionalIndex {
-        method1: MA::RMA(period as u32),
-        method2: MA::RMA(period as u32),
-        ..AverageDirectionalIndex::default()
-    };
-    let origin = bars.first().map_or(0, |row| row.bar.close);
-    let mut adx_instance = bars
-        .first()
-        .map(|row| config.init(&sample(row, origin)))
-        .transpose()
-        .map_err(|_| Error::Numerical("ADX initialization"))?;
-    let mut atr = Wilder::new(period);
-    let mut gains = Wilder::new(period);
-    let mut losses = Wilder::new(period);
+    let mut study = ferro::Studies::new(bars.iter())?;
+    let (atr, rsi, adx) = ferro::oscillators(&mut study, period)?;
     let mut states: Vec<_> = ema_periods.iter().map(|&p| Ema::new(p)).collect();
     let mut ema: Vec<_> = ema_periods
         .iter()
@@ -199,66 +186,36 @@ pub fn review_with(bars: &[TimedBar], settings: Settings<'_>) -> Result<Context,
             relative_slope: None,
         })
         .collect();
-    let (mut previous, mut candle, mut adx) = (None::<i64>, None, None);
-    let (mut ema_spread, mut ema_spread_change) = (None, None);
-    for (i, row) in bars.iter().enumerate() {
+    let candle = bars.last().map(|row| {
         let b = &row.bar;
         let range = b.high - b.low;
-        let delta = previous.map(|p| b.close - p);
-        candle = Some(CandleFacts {
+        let previous = bars.iter().rev().nth(1).map(|p| p.bar.close);
+        CandleFacts {
             body: b.close - b.open,
             range,
             close_location: (range > 0).then(|| (b.close - b.low) as f64 / range as f64),
-            close_to_close: delta.zip(previous).map(|(d, p)| d as f64 / p as f64),
+            close_to_close: previous.map(|p| (b.close - p) as f64 / p as f64),
             volume: b.volume,
-        });
-        let tr = previous.map_or(range, |p| b.high.max(p) - b.low.min(p));
-        atr.push(tr as f64);
-        if let Some(d) = delta {
-            gains.push(d.max(0) as f64);
-            losses.push((-d).max(0) as f64);
         }
-        previous = Some(b.close);
-        if let Some(state) = adx_instance.as_mut().filter(|_| i > 0) {
-            let result = state.next(&sample(row, origin));
-            if i + 1 >= 2 * period {
-                let [value, plus_di, minus_di] =
-                    [result.value(0), result.value(1), result.value(2)];
-                if [value, plus_di, minus_di]
-                    .iter()
-                    .any(|v| !v.is_finite() || !(-1e-12..=1.0 + 1e-12).contains(v))
-                {
-                    return Err(Error::Numerical("ADX or DI outside fractional scale"));
-                }
-                adx = Some(Adx {
-                    value: value.clamp(0.0, 1.0),
-                    plus_di: plus_di.clamp(0.0, 1.0),
-                    minus_di: minus_di.clamp(0.0, 1.0),
-                });
-            }
-        }
+    });
+    let (mut ema_spread, mut ema_spread_change) = (None, None);
+    for row in bars {
+        let b = &row.bar;
         for (item, state) in ema.iter_mut().zip(&mut states) {
             let next = state.update(b.close);
             item.relative_slope = next.zip(item.value).map(|(n, p)| (n - p) / p);
             item.close_distance = next.map(|n| b.close as f64 - n);
             item.value = next;
         }
-        let next_spread = spread(&ema);
+        let next_spread = spread(ema.iter().map(|item| item.value));
         ema_spread_change = next_spread.zip(ema_spread).map(|(n, p)| n - p);
         ema_spread = next_spread;
     }
-    let rsi = gains.value.zip(losses.value).map(|(up, down)| {
-        if up + down == 0.0 {
-            50.0
-        } else {
-            100.0 * (up / (up + down))
-        }
-    });
-    let structure = structure::review(bars, pivot_radius, zone_half_width, &ema);
+    let structure = structure::review(study, bars, pivot_radius, zone_half_width, &ema)?;
     Ok(Context {
         bar_count: bars.len(),
         candle,
-        atr: atr.value,
+        atr,
         rsi,
         adx,
         ema,
@@ -268,58 +225,46 @@ pub fn review_with(bars: &[TimedBar], settings: Settings<'_>) -> Result<Context,
     })
 }
 
-fn spread(ema: &[EmaContext]) -> Option<f64> {
-    if ema.len() < 2 {
-        return None;
-    }
-    let mut min = f64::INFINITY;
-    let mut max = f64::NEG_INFINITY;
-    for e in ema {
-        let value = e.value?;
+/// Max minus min for at least two finite, present values, if the result is finite.
+pub fn spread(values: impl IntoIterator<Item = Option<f64>>) -> Option<f64> {
+    let mut count = 0usize;
+    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+    for value in values {
+        let value = value.filter(|value| value.is_finite())?;
+        count = count.saturating_add(1);
         min = min.min(value);
         max = max.max(value);
     }
-    Some(max - min)
+    let width = max - min;
+    (count >= 2 && width.is_finite()).then_some(width)
 }
 
-fn sample(row: &TimedBar, origin: i64) -> (f64, f64, f64, f64, f64) {
-    let b = &row.bar;
-    // Rebase before conversion to retain small movements near a large anchor.
-    (
-        (b.open - origin) as f64,
-        (b.high - origin) as f64,
-        (b.low - origin) as f64,
-        (b.close - origin) as f64,
-        b.volume as f64,
-    )
-}
+#[cfg(test)]
+mod spread_tests {
+    use super::spread;
 
-struct Wilder {
-    period: usize,
-    count: usize,
-    sum: f64,
-    value: Option<f64>,
-}
-
-impl Wilder {
-    fn new(period: usize) -> Self {
-        Self {
-            period,
-            count: 0,
-            sum: 0.0,
-            value: None,
+    #[test]
+    fn requires_at_least_two_present_finite_values_and_a_finite_result() {
+        assert_eq!(spread([]), None);
+        assert_eq!(spread([Some(1.0)]), None);
+        assert_eq!(spread([Some(1.0), None]), None);
+        assert_eq!(spread([None, Some(1.0)]), None);
+        assert_eq!(spread([Some(1.0), Some(2.0), None]), None);
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(spread([Some(value), Some(1.0)]), None);
+            assert_eq!(spread([Some(1.0), Some(value)]), None);
+            assert_eq!(spread([Some(1.0), Some(2.0), Some(value)]), None);
         }
+        assert_eq!(spread([Some(-f64::MAX), Some(f64::MAX)]), None);
+        assert_eq!(spread([Some(f64::MAX), Some(-f64::MAX)]), None);
     }
 
-    fn push(&mut self, input: f64) {
-        if let Some(prev) = self.value {
-            self.value = Some(prev + (input - prev) / self.period as f64);
-        } else {
-            self.sum += input;
-            self.count += 1;
-            if self.count == self.period {
-                self.value = Some(self.sum / self.period as f64);
-            }
-        }
+    #[test]
+    fn computes_order_independent_width_for_two_or_more_values() {
+        assert_eq!(spread([Some(3.0), Some(1.0)]), Some(2.0));
+        assert_eq!(spread([Some(1.0), Some(3.0)]), Some(2.0));
+        assert_eq!(spread([Some(2.0), Some(-1.0), Some(4.0)]), Some(5.0));
+        assert_eq!(spread([Some(4.0), Some(4.0)]), Some(0.0));
+        assert_eq!(spread([Some(0.0), Some(f64::MAX)]), Some(f64::MAX));
     }
 }

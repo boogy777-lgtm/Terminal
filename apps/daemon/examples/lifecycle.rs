@@ -146,6 +146,56 @@ fn exercise(input: &[ClosedBar]) {
     resync(&mut reopened[0], &engine.snapshot().unwrap());
 }
 
+fn pinned_snapshot(input: &[ClosedBar]) -> (isize, usize) {
+    // This profile is isolated from other owners and observers. Only the
+    // published snapshot should remain after its owner and codec temporaries go.
+    let before = Counts::read();
+    let owner = seeded("snapshot-pin", INITIAL, input);
+    let snapshot = owner.snapshot().expect("warmed projection");
+    assert_eq!(terminal_protocol::GRAPH_VERSION, "2");
+    assert_eq!(terminal_graph::EmaFactory::MODULE.id, "indicator.ema");
+    assert_eq!(terminal_graph::EmaFactory::MODULE.version, 1);
+    assert_eq!(
+        terminal_analytics::NUMERICAL_CONTRACT,
+        "terminal.context.ferrochart-0.8.0.v2"
+    );
+    assert_eq!(snapshot.binding.timeframe, "d1");
+    assert!(snapshot.ema.iter().all(|(_, value)| value.is_some()));
+    assert!(snapshot.atr.is_some());
+    assert!(snapshot.rsi.is_some());
+    let encoded_len = {
+        let encoded = terminal_protocol::encode(&snapshot).expect("encode warmed snapshot");
+        let decoded = terminal_protocol::decode(&encoded).expect("decode warmed snapshot");
+        assert_eq!(&decoded, snapshot.as_ref(), "exact v1 roundtrip");
+        encoded.len()
+    };
+
+    let before_readers = Counts::read();
+    let first = owner.snapshot().unwrap();
+    let second = owner.snapshot().unwrap();
+    assert!(Arc::ptr_eq(&snapshot, &first));
+    assert!(Arc::ptr_eq(&snapshot, &second));
+    let reader_cost = before_readers.since();
+    assert_eq!(reader_cost.alloc, 0);
+    assert_eq!(reader_cost.realloc, 0);
+    assert_eq!(reader_cost.retained_delta, 0);
+    drop(owner);
+    assert!(Arc::ptr_eq(&first, &second));
+    let retained = before.since().retained_delta;
+    assert!(retained > 0, "snapshot must retain its allocation");
+    drop(snapshot);
+    assert_eq!(before.since().retained_delta, retained);
+    drop(first);
+    assert_eq!(before.since().retained_delta, retained);
+    drop(second);
+    assert_eq!(
+        before.since().retained_delta,
+        0,
+        "last reader releases snapshot"
+    );
+    (retained, encoded_len)
+}
+
 fn main() {
     if cfg!(debug_assertions) {
         panic!("use cargo run --release -p terminal-daemon --example lifecycle");
@@ -159,6 +209,7 @@ fn main() {
             available_at: FIXTURE_EPOCH + (i as i64 + 1) * DAY_SECONDS,
         })
         .collect();
+    let (snapshot_bytes, encoded_len) = pinned_snapshot(&input);
     let before_owner = Counts::read();
     let active = seeded("active", INITIAL, &input);
     let mut observer = active.subscribe().unwrap();
@@ -193,5 +244,9 @@ fn main() {
     println!(
         "AT-80: {CYCLES} cycles / {DAYS} days / {SUBSCRIPTIONS} subscriptions; \
          peak +{max_peak} of {PEAK_BUDGET} bytes; {counts:?}; {elapsed:?}"
+    );
+    println!(
+        "LIB-03: warmed graph 2 snapshot retained {snapshot_bytes} Rust heap bytes; \
+         encoded {encoded_len} bytes; last reader released all retained bytes"
     );
 }

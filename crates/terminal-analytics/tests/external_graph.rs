@@ -189,11 +189,35 @@ fn context(sequence: u64) -> StepContext {
     StepContext {
         trigger: TriggerId(0),
         sequence,
+        journal_record: None,
         time: 100 + sequence as i64,
         revision: 3,
         generation: 1,
         mode: Mode::Replay,
     }
+}
+
+fn assert_live_matches_replay(live: Snapshot<'_>, replay: Snapshot<'_>, sequence: u64) {
+    let live_context = live.context.unwrap();
+    let replay_context = replay.context.unwrap();
+    assert_eq!(
+        live_context,
+        StepContext {
+            mode: Mode::Live,
+            ..context(sequence)
+        }
+    );
+    assert_eq!(replay_context.mode, Mode::Replay);
+    assert_eq!(live.evaluation_id(), replay.evaluation_id());
+    assert_eq!(live.values, replay.values);
+    assert_eq!(live.events, replay.events);
+    assert_eq!(
+        StepContext {
+            mode: Mode::Replay,
+            ..live_context
+        },
+        replay_context
+    );
 }
 
 #[test]
@@ -273,12 +297,19 @@ fn downstream_replay_reconstructs_state_from_controlled_inputs() {
     let mut replay = compile(&registry, &spec(), Admission::new(1_000_000)).unwrap();
     for (sequence, value) in [(1, 3), (2, 8), (3, 5)] {
         let expected = live
-            .step(context(sequence), &[Value::I64(value)], 1)
+            .step(
+                StepContext {
+                    mode: Mode::Live,
+                    ..context(sequence)
+                },
+                &[Value::I64(value)],
+                1,
+            )
             .unwrap();
         let actual = replay
             .step(context(sequence), &[Value::I64(value)], 1)
             .unwrap();
-        assert_eq!(actual, expected);
+        assert_live_matches_replay(expected, actual, sequence);
     }
 }
 
@@ -455,8 +486,18 @@ fn checkpoint_restores_seeded_kernel_delay_cursor_slots_and_events() {
         }),
         Err(SeedError::UnsupportedVersion(2))
     );
-    original.step(context(1), &[Value::I64(2)], 1).unwrap();
-    original.step(context(2), &[Value::I64(3)], 1).unwrap();
+    for (sequence, value) in [(1, 2), (2, 3)] {
+        original
+            .step(
+                StepContext {
+                    mode: Mode::Live,
+                    ..context(sequence)
+                },
+                &[Value::I64(value)],
+                1,
+            )
+            .unwrap();
+    }
     assert_eq!(original.set_run_seed(seed), Err(SeedError::AlreadyStarted));
     assert!(matches!(
         original.checkpoint(0),
@@ -470,6 +511,7 @@ fn checkpoint_restores_seeded_kernel_delay_cursor_slots_and_events() {
     ));
     restored.restore(&saved).unwrap();
     assert_eq!(restored.snapshot(), original.snapshot());
+    assert_eq!(restored.snapshot().values, &[Value::I64(17), Value::I64(8)]);
     assert_eq!(restored.set_run_seed(seed), Err(SeedError::AlreadyStarted));
     assert!(matches!(
         restored.step(context(2), &[Value::I64(3)], 1),
@@ -483,14 +525,24 @@ fn checkpoint_restores_seeded_kernel_delay_cursor_slots_and_events() {
         })
     ));
     assert_eq!(restored.snapshot(), original.snapshot());
-    for (sequence, value) in [(3, 4), (4, 1)] {
-        assert_eq!(
-            original
-                .step(context(sequence), &[Value::I64(value)], 1)
-                .unwrap(),
+    for (sequence, value, sum, previous) in [(3, 4, 27, 17), (4, 1, 34, 27)] {
+        let live = original
+            .step(
+                StepContext {
+                    mode: Mode::Live,
+                    ..context(sequence)
+                },
+                &[Value::I64(value)],
+                1,
+            )
+            .unwrap();
+        assert_eq!(live.values, &[Value::I64(sum), Value::I64(previous)]);
+        assert_live_matches_replay(
+            live,
             restored
                 .step(context(sequence), &[Value::I64(value)], 1)
                 .unwrap(),
+            sequence,
         );
     }
     // Same inputs with a different controlled seed produce a different run.

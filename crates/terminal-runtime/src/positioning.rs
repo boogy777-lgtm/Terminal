@@ -1,5 +1,5 @@
 //! Bounded, point-in-time history of paired positioning stocks.
-use terminal_analytics::positioning::as_known;
+use terminal_analytics::positioning::pairs_as_known;
 use terminal_analytics::positioning_graph::{Comparison, PositionPlan};
 use terminal_domain::identity::TradingDate;
 use terminal_domain::positioning::{availability, Cohort, Family, Position, PositionRow};
@@ -142,14 +142,15 @@ pub fn analyze_positions(
         }
     }
 
-    let mut plan = PositionPlan::compile(GRAPH_BUDGET_BYTES).map_err(|_| Error::Graph)?;
+    let mut plan = crate::graph_call(|| PositionPlan::compile(GRAPH_BUDGET_BYTES))
+        .map_err(|_| Error::Graph)?;
     let mut points: Vec<Point> = Vec::with_capacity(visible.len() / 2);
     let mut missing = 0_i32;
     let mut pending_gap = false;
     let mut previous_session = None;
     let mut sequence = 1_u64;
-    for group in visible.chunk_by(|a, b| a.traded_at == b.traded_at) {
-        let Ok(pair) = as_known(group, &family_key, known_at, u64::MAX, &[]) else {
+    for pair in pairs_as_known(&visible, &family_key, known_at) {
+        let Ok(pair) = pair else {
             missing += 1;
             pending_gap = true;
             continue;
@@ -171,8 +172,7 @@ pub fn analyze_positions(
                 previous: previous.map(|p| (p.traded_at, prior(p))),
                 interrupted,
             };
-            let reading = plan
-                .review(sequence, position, window)
+            let reading = crate::graph_call(|| plan.review(sequence, position, window))
                 .map_err(|_| Error::Graph)?;
             sequence += 1;
             let side = Side {

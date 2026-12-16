@@ -421,6 +421,7 @@ impl Scheduler {
 
     /// Deterministically selects the highest-priority *fitting* ready job, so a large or
     /// blocked job does not prevent independent work. Priorities flow to prerequisites.
+    /// Research waits while effective recovery or control work is queued or loading.
     pub fn dispatch(&mut self) -> Option<Work> {
         self.propagate();
         let mut priorities = BTreeMap::<ResourceId, Priority>::new();
@@ -448,12 +449,17 @@ impl Scheduler {
                 }
             }
         }
+        let urgent = self.jobs.iter().any(|(id, job)| {
+            matches!(job.state, State::Queued | State::Loading)
+                && priorities.get(id).is_some_and(|p| *p >= Priority::Recovery)
+        });
         let selected = self
             .jobs
             .iter()
             .filter(|(id, job)| {
                 job.state == State::Queued
                     && priorities.contains_key(id)
+                    && (!urgent || priorities[id] != Priority::Research)
                     && job
                         .dependencies
                         .iter()

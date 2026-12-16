@@ -8,11 +8,11 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use terminal_application::{
-    ReviewedSeries, analyze_reviewed_v1, fixture,
+    ReviewedSeries, fixture,
     snapshot::{AnalysisQueries, Binding, Quality, Snapshot},
 };
 use terminal_domain::multiscale::TimedBar;
-use terminal_runtime::{BATCH, ClosedBar, Profile, Runtime};
+use terminal_runtime::{BATCH, ClosedBar, Profile, Runtime, analyze_reviewed_v1};
 use terminal_storage::memory::MemoryJournal;
 
 pub const PERIODS: [i32; 5] = [9, 21, 50, 100, 200];

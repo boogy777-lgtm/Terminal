@@ -443,7 +443,7 @@ fn restore_profile(
             measured(|| reader.restore(store, series, window, &mut sink, budget(cancelled)));
         assert_eq!(result?, Some(job));
         sink.verify(window, segments);
-        assert_eq!(store.index.gets - indexes, 2 * pages);
+        assert_eq!(store.index.gets - indexes, pages); // Discover and select share the verified page cache.
         assert_eq!(store.segment.gets - segment_reads, segments);
         assert!(empty(scratch));
         assert!(sample.retained.abs() <= RETAINED_LIMIT, "{sample}");

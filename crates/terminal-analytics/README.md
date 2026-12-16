@@ -9,27 +9,28 @@ be supplied as a new point-in-time snapshot.
 | Region | Shipped calculations / input |
 |---|---|
 | R01 | Candle body/range/close location/return; strict delayed pivots; higher/lower comparison; close break versus wick sweep; confirmed regime separate from break |
-| R02 | Terminal EMA seed and update, per-period distance and slope, spread and change; contact/attempt research in `terminal-research` |
+| R02 | FerroChart EMA, per-period distance and slope, spread and change; contact/attempt research in `terminal-research` |
 | R03–04 | Latest high/low zones, touch/reaction/role, confirmed impulse and Fibonacci levels with price-derived confluence (not independent evidence) |
 | R05 | Separate detector using provisional observations and a prior confirmed scale; direct shock, hysteresis, acknowledgment, and explicit technical-gap origin |
 | R06–07 | Product/contract expiration and roll records, and explicit exchange calendar events, selected by release time and event window |
 | R08 | Timestamp-/interval-aligned return correlation, historical lead/lag evidence and explicit factor lineage; share input series between instruments, never silently proxy |
 | R09 | Known-in-window news vintages, revision deduplication and finite actual-minus-consensus surprise in published units |
 
-## Numerical contract `terminal.context.v1`
+## Numerical contract `terminal.context.ferrochart-0.8.0.v2`
 
-- EMA uses `terminal_application::Ema`: arithmetic-mean seed at N bars, then
-  `2/(N+1)` smoothing. Periods 1–4096; at most 16 distinct periods.
-- ATR first true range is `high-low`; following ranges include gaps to the
-  prior close. Seed at N bars, Wilder update thereafter, in original scaled
-  price units. RSI seeds the first N close-to-close deltas, so first appears
-  on bar N+1, in 0–100; no gains or losses gives 50.
-- ADX uses [Yata 0.7.0 `AverageDirectionalIndex`][adx], restricted to safe
-  `period_type_u32` with default features off. Yata RMA seeds TR from the
-  first candle and both DMs and ADX from zero. The first public sample is
-  bar 2N; values are fractional, e.g. UI percentage threshold 25 is 0.25.
-  Rebase exact integers before converting for ADX, to retain small movements
-  near the anchor. ATR and RSI use Terminal's named seed, not Yata's seed.
+- EMA uses FerroChart's [streaming Smooth kernel](../terminal-application/src/vendor/README.md).
+  It sums `f64` inputs, first emits at N and uses the same update for N=1.
+  A nonpositive result is unavailable as a price. Periods 1–4096, up to 16.
+- Native ATR and RSI first emit at N+1; the first true range needs the prior
+  close. Prices are in scaled units, flat RSI is 50. Native ADX and both DI
+  are exposed together at 2N, divided by 100 (25% → 0.25). Subtract the
+  first close in integer units before these translation-invariant studies.
+- Confirm pivots against strict left and right Donchian windows excluding
+  the candidate. A radius R needs R more bars. For a price range beyond
+  exact `f64` integers, Donchian uses ordered levels, never rounded prices.
+- Daily graph 2 replays raw candles. Its snapshot, alert and forecast
+  identities are separate from v1. The [audit](../../docs/research/FerroChart_Audit.md)
+  documents the numerical differences and migration boundary.
 - For candle OHLC, nonpositive prices fail the existing domain validator.
   `macro_context::Change` separately accepts signed/zero values for absolute
   differences and rejects invalid log inputs or non-finite arithmetic.
@@ -47,5 +48,3 @@ inference or runtime scheduling/notification proof. Products, calendars and
 news arrive normalized; no live feeds, option-chain/OI/basis/gamma metrics,
 news extraction or post-release response service. Exact aligned macro returns
 do not infer relationships through nonmatching schedules or estimate causation.
-
-[adx]: https://docs.rs/yata/0.7.0/src/yata/indicators/average_directional_index.rs.html

@@ -9,14 +9,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Guard(Child, std::path::PathBuf);
+struct Guard(Child);
 impl Drop for Guard {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
-        let _ = std::fs::remove_file(&self.1);
-        let _ = std::fs::remove_file(format!("{}-wal", self.1.display()));
-        let _ = std::fs::remove_file(format!("{}-shm", self.1.display()));
     }
 }
 
@@ -103,7 +100,8 @@ fn daemon_dispatch_replay_and_disconnect() {
     let client = token("client");
     let other = token("other");
     let sender = token("sender");
-    let store = std::env::temp_dir().join(format!("ui-route-{}.sqlite", token("store")));
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("ui-route.sqlite");
     let mut process = Command::new(env!("CARGO_BIN_EXE_terminal-daemon"))
         .args(["--store", store.to_str().unwrap(), "--serve", "0"])
         .env("TERMINAL_READ_TOKEN", &read)
@@ -118,7 +116,7 @@ fn daemon_dispatch_replay_and_disconnect() {
         .spawn()
         .unwrap();
     let stderr = process.stderr.take().unwrap();
-    let _guard = Guard(process, store);
+    let _guard = Guard(process);
     let (send, receive) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let address = BufReader::new(stderr)
@@ -304,7 +302,8 @@ fn daemon_dispatch_replay_and_disconnect() {
 fn daemon_rejects_partial_ui_configuration_without_exposing_tokens() {
     let deadline = Instant::now() + Duration::from_secs(20);
     let read = token("read");
-    let store = std::env::temp_dir().join(format!("ui-route-{}.sqlite", token("store")));
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("ui-route.sqlite");
     let mut process = Command::new(env!("CARGO_BIN_EXE_terminal-daemon"))
         .args(["--store", store.to_str().unwrap(), "--serve", "0"])
         .env("TERMINAL_READ_TOKEN", &read)
@@ -317,7 +316,7 @@ fn daemon_rejects_partial_ui_configuration_without_exposing_tokens() {
         .unwrap();
     let stdout = process.stdout.take().unwrap();
     let stderr = process.stderr.take().unwrap();
-    let mut process = Guard(process, store);
+    let mut process = Guard(process);
     let drain = |mut pipe: Box<dyn Read + Send>| {
         let (send, receive) = mpsc::sync_channel(1);
         thread::spawn(move || {

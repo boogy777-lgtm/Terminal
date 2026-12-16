@@ -10,7 +10,10 @@ use rusqlite::Connection;
 use std::{
     mem,
     path::Path,
-    sync::mpsc::{self, SyncSender, TrySendError},
+    sync::{
+        mpsc::{self, SyncSender, TrySendError},
+        Mutex,
+    },
     thread::{self, JoinHandle},
 };
 use terminal_application::journal::{
@@ -25,14 +28,40 @@ pub const MAX_PAGE_RECORDS: usize = 4_096;
 pub const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
 pub const MAX_COMMAND_BYTES: usize = 8 * 1024 * 1024;
 const MAX_KEY_BYTES: usize = 8192;
+const TRANSPORT_BYTES: usize = 32 * 1024 * 1024;
+const TRANSPORT_ITEMS: usize = QUEUE_CAPACITY + 1;
+const DIAGNOSTIC_BYTES: usize = 1024;
 
 type Result<T> = std::result::Result<T, JournalError>;
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+
+// Counts copied keys/payloads, vector element capacity and bounded diagnostics,
+// from admission through reply receipt. Fixed channel/job/allocator overhead,
+// caller-owned buffers, SQLite internals and results after receipt are separate.
+#[derive(Debug, Default)]
+struct Usage {
+    items: usize,
+    bytes: usize,
+}
+
+struct Reservation<'a> {
+    usage: &'a Mutex<Usage>,
+    bytes: usize,
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        let mut usage = self.usage.lock().unwrap_or_else(|error| error.into_inner());
+        usage.items -= 1;
+        usage.bytes -= self.bytes;
+    }
+}
 
 #[derive(Debug)]
 pub struct SqliteJournal {
     queue: Option<SyncSender<Job>>,
     worker: Option<JoinHandle<()>>,
+    usage: Mutex<Usage>,
 }
 
 impl SqliteJournal {
@@ -63,6 +92,7 @@ impl SqliteJournal {
         let journal = Self {
             queue: Some(queue),
             worker: Some(worker),
+            usage: Mutex::new(Usage::default()),
         };
         opened
             .recv()
@@ -70,8 +100,29 @@ impl SqliteJournal {
         Ok(journal)
     }
 
+    fn reserve(&self, bytes: usize) -> Result<Reservation<'_>> {
+        let bytes = bytes
+            .checked_add(DIAGNOSTIC_BYTES)
+            .ok_or(JournalError::QueueFull)?;
+        let mut usage = self.usage.lock().unwrap_or_else(|error| error.into_inner());
+        let total = usage
+            .bytes
+            .checked_add(bytes)
+            .ok_or(JournalError::QueueFull)?;
+        if usage.items >= TRANSPORT_ITEMS || total > TRANSPORT_BYTES {
+            return Err(JournalError::QueueFull);
+        }
+        usage.items += 1;
+        usage.bytes = total;
+        Ok(Reservation {
+            usage: &self.usage,
+            bytes,
+        })
+    }
+
     fn run<T: Send + 'static>(
         &self,
+        _reservation: &Reservation<'_>,
         command: impl FnOnce(&mut Connection) -> sqlite::Result<T> + Send + 'static,
     ) -> Result<T> {
         let (reply, result) = mpsc::sync_channel(1);
@@ -103,9 +154,24 @@ impl SqliteJournal {
         if limit == 0 {
             return Ok(());
         }
+        let capacity = if out.capacity() <= MAX_PAGE_RECORDS {
+            out.capacity().max(limit)
+        } else {
+            limit
+        };
+        let reservation = self.reserve(
+            stream.len() + MAX_COMMAND_BYTES + capacity * mem::size_of::<JournalEntry>(),
+        )?;
         let stream = stream.to_owned();
-        let mut buffer = mem::take(out);
-        let (mut buffer, result) = self.run(move |connection| {
+        let mut buffer = if out.capacity() <= MAX_PAGE_RECORDS {
+            mem::take(out)
+        } else {
+            Vec::new()
+        };
+        if buffer.capacity() < limit {
+            buffer.reserve_exact(limit);
+        }
+        let (mut buffer, result) = self.run(&reservation, move |connection| {
             let result = sqlite::page(connection, &stream, query, limit, &mut buffer);
             Ok((buffer, result))
         })?;
@@ -129,7 +195,9 @@ impl Drop for SqliteJournal {
 impl Journal for SqliteJournal {
     fn append(&self, stream: &str, records: &[Record]) -> Result<()> {
         valid_key(stream)?;
-        validate_batch(records.len(), records.iter().map(|record| (record, None)))?;
+        let bytes = validate_batch(records.len(), records.iter().map(|record| (record, None)))?;
+        let reservation =
+            self.reserve(stream.len() + bytes + records.len() * mem::size_of::<JournalEntry>())?;
         let entries = records
             .iter()
             .cloned()
@@ -139,7 +207,9 @@ impl Journal for SqliteJournal {
             })
             .collect::<Vec<_>>();
         let stream = stream.to_owned();
-        self.run(move |connection| sqlite::append(connection, &stream, &entries))
+        self.run(&reservation, move |connection| {
+            sqlite::append(connection, &stream, &entries)
+        })
     }
 
     fn read(&self, stream: &str, after: u64, limit: usize) -> Result<Vec<Record>> {
@@ -150,23 +220,29 @@ impl Journal for SqliteJournal {
 
     fn cursor(&self, stream: &str) -> Result<u64> {
         valid_key(stream)?;
+        let reservation = self.reserve(stream.len())?;
         let stream = stream.to_owned();
-        self.run(move |connection| sqlite::cursor(connection, &stream))
+        self.run(&reservation, move |connection| {
+            sqlite::cursor(connection, &stream)
+        })
     }
 }
 
 impl RecoveryJournal for SqliteJournal {
     fn append_events(&self, stream: &str, events: &[JournalEntry]) -> Result<()> {
         valid_key(stream)?;
-        validate_batch(
+        let bytes = validate_batch(
             events.len(),
             events
                 .iter()
                 .map(|entry| (&entry.record, entry.metadata.as_ref())),
         )?;
+        let reservation = self.reserve(stream.len() + bytes + mem::size_of_val(events))?;
         let stream = stream.to_owned();
         let entries = events.to_vec();
-        self.run(move |connection| sqlite::append(connection, &stream, &entries))
+        self.run(&reservation, move |connection| {
+            sqlite::append(connection, &stream, &entries)
+        })
     }
 
     fn read_events_into(
@@ -198,8 +274,11 @@ impl RecoveryJournal for SqliteJournal {
         at_or_before: Option<u64>,
     ) -> Result<Option<Checkpoint>> {
         valid_projection(key)?;
+        let reservation = self.reserve(projection_bytes(key) + MAX_PAYLOAD_BYTES)?;
         let key = key.clone();
-        self.run(move |connection| sqlite::checkpoint(connection, &key, at_or_before))
+        self.run(&reservation, move |connection| {
+            sqlite::checkpoint(connection, &key, at_or_before)
+        })
     }
 
     fn commit(
@@ -222,23 +301,38 @@ impl RecoveryJournal for SqliteJournal {
             bytes += item.id.len() + item.payload.len();
             valid_bytes(bytes)?;
         }
+        let reservation = self.reserve(projection_bytes(key) + bytes + mem::size_of_val(outbox))?;
         let (key, checkpoint, outbox) = (key.clone(), checkpoint.clone(), outbox.to_vec());
-        self.run(move |connection| sqlite::commit(connection, &key, expected, &checkpoint, &outbox))
+        self.run(&reservation, move |connection| {
+            sqlite::commit(connection, &key, expected, &checkpoint, &outbox)
+        })
     }
 
     fn pending_outbox(&self, namespace: &str, limit: usize) -> Result<Vec<OutboxMessage>> {
         valid_key(namespace)?;
         valid_count(limit, MAX_PAGE_RECORDS)?;
+        let reservation = self.reserve(
+            namespace.len() + MAX_COMMAND_BYTES + limit * mem::size_of::<OutboxMessage>(),
+        )?;
         let namespace = namespace.to_owned();
-        self.run(move |connection| sqlite::pending_outbox(connection, &namespace, limit))
+        self.run(&reservation, move |connection| {
+            sqlite::pending_outbox(connection, &namespace, limit)
+        })
     }
 
     fn acknowledge_outbox(&self, namespace: &str, id: &str) -> Result<()> {
         valid_key(namespace)?;
         valid_key(id)?;
+        let reservation = self.reserve(namespace.len() + id.len())?;
         let (namespace, id) = (namespace.to_owned(), id.to_owned());
-        self.run(move |connection| sqlite::acknowledge_outbox(connection, &namespace, &id))
+        self.run(&reservation, move |connection| {
+            sqlite::acknowledge_outbox(connection, &namespace, &id)
+        })
     }
+}
+
+fn projection_bytes(key: &ProjectionKey) -> usize {
+    key.namespace.len() + key.consumer_id.len() + key.stream.len()
 }
 
 fn valid_projection(key: &ProjectionKey) -> Result<()> {
@@ -250,7 +344,7 @@ fn valid_projection(key: &ProjectionKey) -> Result<()> {
 fn validate_batch<'a>(
     size: usize,
     rows: impl Iterator<Item = (&'a Record, Option<&'a EventMetadata>)>,
-) -> Result<()> {
+) -> Result<usize> {
     valid_count(size, MAX_BATCH_RECORDS)?;
     let mut bytes = 0;
     for (record, metadata) in rows {
@@ -284,7 +378,7 @@ fn validate_batch<'a>(
         }
         valid_bytes(bytes)?;
     }
-    Ok(())
+    Ok(bytes)
 }
 
 fn valid_key(key: &str) -> Result<()> {

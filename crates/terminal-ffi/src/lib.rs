@@ -7,6 +7,8 @@ uniffi::setup_scaffolding!();
 
 mod admission;
 mod alerts;
+mod chart;
+mod owner_feed;
 mod positioning;
 mod review;
 mod snapshot;
@@ -14,6 +16,8 @@ mod subscriptions;
 mod workspace;
 pub use admission::*;
 pub use alerts::*;
+pub use chart::*;
+pub use owner_feed::*;
 pub use positioning::*;
 pub use review::{
     analyze_reviewed_v1, BiasV1, BriefV1, ObservationKindV1, ObservationV1, RangePositionV1,
@@ -34,7 +38,7 @@ pub use workspace::*;
 pub fn parity_fixture_v1() -> Result<Vec<ReviewedSeriesV1>, AnalyzeV2Error> {
     let bars = terminal_application::fixture::daily(1, 260);
     Ok(
-        terminal_application::analyze_reviewed_v1("d1", &bars, &[9, 21, 50, 100, 200])?
+        terminal_runtime::analyze_reviewed_v1("d1", &bars, &[9, 21, 50, 100, 200])?
             .into_iter()
             .map(ReviewedSeriesV1::from)
             .collect(),
@@ -235,6 +239,16 @@ pub enum AnalyzeV2Error {
         index: u32,
         timeframe: String,
     },
+    Calculation,
+}
+
+impl From<terminal_runtime::ReviewError> for AnalyzeV2Error {
+    fn from(error: terminal_runtime::ReviewError) -> Self {
+        match error {
+            terminal_runtime::ReviewError::Bars(error) => error.into(),
+            _ => Self::Calculation,
+        }
+    }
 }
 
 impl fmt::Display for AnalyzeV2Error {

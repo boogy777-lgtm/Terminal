@@ -12,6 +12,8 @@ pub enum Definition {
     MacroLeadLag(MacroRule),
     /// Experimental research only; not a production trading signal.
     Positioning(PositioningRule),
+    /// Experimental FerroChart EMA of the selected cohort's net position.
+    PositioningStudy(PositioningStudyRule),
 }
 
 impl Definition {
@@ -20,10 +22,22 @@ impl Definition {
             Self::EmaTest(_) => "H-EMA-TEST",
             Self::MacroLeadLag(_) => "H-MacroLeadLag",
             Self::Positioning(_) => "H-FUTOI-Positioning-v1",
+            Self::PositioningStudy(_) => "H-FUTOI-Positioning-EMA-FerroChart-0.8.0-v1",
         }
     }
 
     pub const VERSION: u32 = 1;
+    pub const EMA_VERSION: u32 = 2;
+
+    /// Definition-specific version; legacy profiles retain their original version.
+    pub fn version(&self) -> u32 {
+        match self {
+            Self::EmaTest(_) => Self::EMA_VERSION,
+            Self::MacroLeadLag(_) | Self::Positioning(_) | Self::PositioningStudy(_) => {
+                Self::VERSION
+            }
+        }
+    }
 
     pub(crate) fn valid(&self) -> bool {
         match self {
@@ -41,11 +55,9 @@ impl Definition {
                     && rule.threshold.is_finite()
                     && rule.threshold >= 0.0
             }
-            Self::Positioning(rule) => {
-                rule.lookback_seconds > 0
-                    && rule.target_span > 0
-                    && rule.threshold.is_finite()
-                    && rule.threshold >= 0.0
+            Self::Positioning(rule) => rule.valid(),
+            Self::PositioningStudy(rule) => {
+                rule.positioning.valid() && (1..=MAX_PERIOD as u32).contains(&rule.period)
             }
         }
     }
@@ -65,14 +77,19 @@ impl Definition {
                     && feature.decision_at.saturating_sub(feature.event_at) <= rule.max_age
                     && feature.signal == classify(expected, 0.0)
             }
-            Self::Positioning(rule) => {
+            Self::Positioning(rule)
+            | Self::PositioningStudy(PositioningStudyRule {
+                positioning: rule, ..
+            }) => {
                 let expected = if rule.inverse {
                     -feature.value
                 } else {
                     feature.value
                 };
-                i128::from(feature.decision_at) - i128::from(feature.event_at)
-                    <= i128::from(rule.max_age_seconds)
+                (!matches!(self, Self::PositioningStudy(_))
+                    || feature.available_at == feature.decision_at)
+                    && i128::from(feature.decision_at) - i128::from(feature.event_at)
+                        <= i128::from(rule.max_age_seconds)
                     && feature.signal == classify(expected, 0.0)
             }
         }
@@ -82,8 +99,9 @@ impl Definition {
     pub(crate) fn effect_weights(&self) -> [f64; 3] {
         match self {
             Self::EmaTest(_) => [0.0, 0.0, 1.0], // Difference in hold frequencies.
-            Self::MacroLeadLag(_) => [-1.0, 0.0, 1.0], // Difference in signed directions.
-            Self::Positioning(_) => [-1.0, 0.0, 1.0],
+            Self::MacroLeadLag(_) | Self::Positioning(_) | Self::PositioningStudy(_) => {
+                [-1.0, 0.0, 1.0]
+            } // Signed directions.
         }
     }
 }
@@ -125,6 +143,22 @@ pub struct PositioningRule {
     pub target_change: Change,
     pub threshold: f64,
     pub inverse: bool,
+}
+
+impl PositioningRule {
+    fn valid(&self) -> bool {
+        self.lookback_seconds > 0
+            && self.target_span > 0
+            && self.threshold.is_finite()
+            && self.threshold >= 0.0
+    }
+}
+
+/// Bounded, freshly seeded EMA on the selected cohort's signed net contracts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositioningStudyRule {
+    pub positioning: PositioningRule,
+    pub period: u32,
 }
 
 #[derive(Debug, Clone, Copy)]

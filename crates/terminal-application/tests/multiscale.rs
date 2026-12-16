@@ -174,11 +174,11 @@ fn period_above_byte_range_warms_up_and_equal_extreme_closes_are_ready_not_missi
 }
 
 #[test]
-fn period_one_tracks_the_close_even_after_an_extreme_price_drop() {
+fn native_ema_cancellation_never_publishes_zero_as_a_price() {
     let bars = hourly_bars(3, |i| [i64::MAX, 1, 2][i]);
     let series = analyze_v2("h1", &bars, &[1]).unwrap();
     assert_eq!(series[0].points[0].ema, [Some(i64::MAX as f64)]);
-    assert_eq!(series[0].points[1].ema, [Some(1.0)]);
+    assert_eq!(series[0].points[1].ema, [None]);
     assert_eq!(series[0].points[2].ema, [Some(2.0)]);
 }
 

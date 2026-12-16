@@ -1,9 +1,9 @@
 //! ASSISTANT round 6: causal historical observations (workspace Rust toolchain).
-//! Reproduce on Windows/Linux with `cargo test --locked -p terminal-application --test review`.
+//! Reproduce on Windows/Linux with `cargo test --locked -p terminal-analytics --test review`.
 
+use terminal_analytics::ferro::analyze_reviewed_v1;
 use terminal_application::{
-    analyze_reviewed_v1, analyze_v2, Bias, Observation, ObservationKind as Kind, RangePosition,
-    ReviewedSeries,
+    analyze_v2, Bias, Observation, ObservationKind as Kind, RangePosition, ReviewedSeries,
 };
 use terminal_domain::multiscale::TimedBar;
 use terminal_domain::Bar;
@@ -112,6 +112,18 @@ fn strict_range_equals_inside_and_excludes_current_and_future_bars() {
             observation(50, Kind::Volume, 1.5),
         ]
     );
+}
+
+#[test]
+fn donchian_preserves_adjacent_extremes_across_the_full_price_range() {
+    let mut bars = daily(std::iter::repeat_n([100, 110, 90, 0], 51));
+    bars[31].bar.high = i64::MAX - 1;
+    bars[32].bar.low = 1;
+    bars[50].bar.high = i64::MAX;
+    bars[50].bar.close = i64::MAX;
+    let brief = review_daily(&bars).brief.unwrap();
+    assert_eq!((brief.lower, brief.upper), (1, i64::MAX - 1));
+    assert_eq!(brief.position, RangePosition::Above);
 }
 
 #[test]

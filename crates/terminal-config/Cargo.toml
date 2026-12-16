@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 terminal-domain = { path = "../terminal-domain" }
+terminal-input = { path = "../terminal-input" }

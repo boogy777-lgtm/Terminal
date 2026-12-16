@@ -58,8 +58,8 @@ fn raw_change(journal: &SqliteJournal, stream: &str, view: HistoryView) -> Vec<J
 
 #[test]
 fn archived_close_revision_recomputes_without_rewriting_observed_forecast() {
-    let local = TestDir::new();
-    let db = local.db("runtime");
+    let local = tempfile::tempdir().unwrap();
+    let db = local.path().join("runtime.sqlite");
     let profile = profile();
     let scope = scope(&profile, 1);
     let stream = candle_stream(&profile);
@@ -178,11 +178,16 @@ fn archived_close_revision_recomputes_without_rewriting_observed_forecast() {
     };
     let mut objects = HashMap::new();
     let (base, revised, latest) = {
-        let mut writer = ArchiveWorker::open(&local.db("writer"), &local.0, id.clone()).unwrap();
+        let mut writer = ArchiveWorker::open(
+            &local.path().join("writer.sqlite"),
+            local.path(),
+            id.clone(),
+        )
+        .unwrap();
         let mut store = TestStore::connect(&id, &mut objects);
         let mut publish = |store: &mut TestStore<'_>, meta, rows: &[HistoryRow]| {
             let segment = seal(
-                &local.0,
+                local.path(),
                 &ExportAllowed,
                 &meta,
                 &mut ArchiveSnapshot(rows.iter().copied()),
@@ -228,10 +233,11 @@ fn archived_close_revision_recomputes_without_rewriting_observed_forecast() {
         (base, revised, latest)
     };
 
-    let cold = TestDir::new();
-    let reader = ArchiveWorker::open(&cold.db("reader"), &cold.0, id.clone()).unwrap();
+    let cold = tempfile::tempdir().unwrap();
+    let reader =
+        ArchiveWorker::open(&cold.path().join("reader.sqlite"), cold.path(), id.clone()).unwrap();
     assert_eq!(reader.status().unwrap().verified_local_ack, None);
-    let cache_path = cold.db("history");
+    let cache_path = cold.path().join("history.sqlite");
     {
         let mut cache = LocalHistory::open(&cache_path, id.clone()).unwrap();
         assert_eq!(cache.replay(&base).unwrap(), RawReplay::MissingRaw);

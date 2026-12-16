@@ -1,10 +1,13 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use chrono::NaiveDate;
 use clap::Args;
 use serde_json::{json, Value};
 use terminal_analytics::positioning::{
-    as_known, metrics, Measurement, MissingReason, Quality, METRICS_VERSION,
+    as_known, latest_run, metrics, Measurement, MissingReason, Pair, Quality, METRICS_VERSION,
 };
 use terminal_domain::positioning::{Family, PositionRow};
 use terminal_provider_moex::{
@@ -13,7 +16,7 @@ use terminal_provider_moex::{
     PublicIss,
 };
 
-use crate::Failure;
+use crate::{indicators, Failure};
 
 const REQUEST_BUDGET: usize = 12;
 
@@ -31,10 +34,24 @@ pub struct Options {
     /// Maximum age from market time, including the public delay.
     #[arg(long)]
     max_age_seconds: u64,
+    /// Apply a FerroChart chain to each cohort's signed net contracts.
+    #[arg(long, requires = "from", conflicts_with = "study")]
+    step: Vec<String>,
+    /// Versioned JSON definition of a signed-net indicator chain.
+    #[arg(long, requires = "from")]
+    study: Option<PathBuf>,
 }
 
 pub fn run(options: Options) -> Result<(), Failure> {
     let family = Family::new(&options.family)?;
+    let steps = match options.study {
+        Some(path) => indicators::definition(&path)?,
+        None if !options.step.is_empty() => indicators::steps(&options.step)?,
+        None => vec![],
+    };
+    if !steps.is_empty() {
+        terminal_chart::validate_count_steps(&steps)?;
+    }
     let range = match (options.from, options.till) {
         (Some(from), Some(till)) => Some((
             NaiveDate::parse_from_str(&from, "%Y-%m-%d")?,
@@ -68,7 +85,7 @@ pub fn run(options: Options) -> Result<(), Failure> {
         }
         result
     };
-    let result = match range {
+    let mut result = match range {
         Some((from, till)) => {
             futoi_history::history(&family, from, till, REQUEST_BUDGET, &mut fetch)
                 .map_err(|error| format!("invalid FUTOI history request: {error:?}"))?
@@ -93,7 +110,14 @@ pub fn run(options: Options) -> Result<(), Failure> {
         .into());
     }
     let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?;
-    let report = report(&family, range, options.max_age_seconds, now, &result);
+    let report = report(
+        &family,
+        range,
+        options.max_age_seconds,
+        now,
+        &mut result,
+        &steps,
+    )?;
     println!("{}", serde_json::to_string(&report)?);
     Ok(())
 }
@@ -172,8 +196,9 @@ fn report(
     range: Option<(NaiveDate, NaiveDate)>,
     max_age: u64,
     now: i64,
-    result: &ResultSet,
-) -> Value {
+    result: &mut ResultSet,
+    steps: &[terminal_chart::Step],
+) -> Result<Value, Failure> {
     let unresolved = result
         .gaps
         .iter()
@@ -200,7 +225,7 @@ fn report(
             json!({"reason": gap_reason(gap.reason), "from": from, "till": till})
         })
         .collect();
-    json!({
+    let mut output = json!({
         "family": family.as_str(),
         "unit": "contracts",
         "scope": "all_active_expiries",
@@ -224,7 +249,21 @@ fn report(
         "gaps": gaps,
         "physical": physical,
         "legal": legal
-    })
+    });
+    if !steps.is_empty() && selected.is_ok() {
+        let run = latest_run(&mut result.rows, family, now);
+        let study = |net: fn(&Pair<'_>) -> i64| {
+            terminal_chart::study_counts(steps, run.iter().map(|p| (p.physical.traded_at, net(p))))
+        };
+        let physical = study(|p| p.physical.position.net())?;
+        let legal = study(|p| p.legal.position.net())?;
+        output["net_study"] = json!({
+            "algorithm": terminal_chart::ALGORITHM, "steps": steps, "warmup": physical.warmup,
+            "gap_policy": "latest_contiguous_session", "observations": run.len(),
+            "physical": indicators::readings(&physical), "legal": indicators::readings(&legal)
+        });
+    }
+    Ok(output)
 }
 
 #[cfg(test)]
@@ -264,13 +303,75 @@ mod tests {
     }
 
     #[test]
+    fn signed_net_studies_use_only_the_visible_contiguous_session() {
+        let family = Family::new("Si").unwrap();
+        let steps = indicators::steps(&[
+            r#"{"name":"ema","period":2}"#.into(),
+            r#"{"name":"sma","period":2,"input":"ema"}"#.into(),
+        ])
+        .unwrap();
+        let mut history = result(vec![]);
+        history.rows.clear();
+        for i in [3_i64, 0, 4, 1, 2] {
+            for mut r in rows() {
+                let net = if r.cohort == Cohort::PhysicalPerson {
+                    4 * i - 6
+                } else {
+                    6 - 4 * i
+                };
+                r.position = Position::new(net, 20, net - 20, 2, 1).unwrap();
+                r.traded_at += i * 300;
+                r.published_at += i * 300;
+                r.received_at += i * 300;
+                r.available_at += i * 300;
+                history.rows.push(r);
+            }
+        }
+        let current = |h: &mut ResultSet| report(&family, None, 100, 1030, h, &steps).unwrap();
+        let out = current(&mut history);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("study.json");
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&json!({"algorithm": terminal_chart::ALGORITHM, "steps": steps}))
+                .unwrap(),
+        )
+        .unwrap();
+        let saved = indicators::definition(&path).unwrap();
+        assert_eq!(
+            out["net_study"],
+            report(&family, None, 100, 1030, &mut history, &saved).unwrap()["net_study"]
+        );
+        assert_eq!(out["net_study"]["observations"], 4);
+        assert_eq!(out["net_study"]["physical"][0]["value"], 2.);
+        assert_eq!(out["net_study"]["legal"][0]["value"], -2.);
+        for r in history.rows.iter_mut().filter(|r| r.traded_at < 700) {
+            r.session = 0;
+        }
+        let out = current(&mut history);
+        assert_eq!(out["net_study"]["observations"], 2);
+        assert!(out["net_study"]["legal"][0]["value"].is_null());
+        history
+            .rows
+            .retain(|r| r.traded_at != 700 || r.cohort == Cohort::PhysicalPerson);
+        assert_eq!(current(&mut history)["net_study"]["observations"], 1);
+        history.rows.retain(|r| r.traded_at != 700);
+        for r in &mut history.rows {
+            r.session = 1;
+        }
+        assert_eq!(current(&mut history)["net_study"]["observations"], 1);
+        let stale = report(&family, None, 29, 1030, &mut history, &steps).unwrap();
+        assert!(stale.get("net_study").is_none());
+    }
+
+    #[test]
     fn latest_is_not_history_but_has_exact_metrics() {
         let family = Family::new("Si").unwrap();
-        let result = result(vec![Gap {
+        let mut result = result(vec![Gap {
             query: Query::Latest,
             reason: GapReason::LatestIsNotHistory,
         }]);
-        let output = report(&family, None, 100, 130, &result);
+        let output = report(&family, None, 100, 130, &mut result, &[]).unwrap();
         assert_eq!(output["quality"], "ok");
         assert_eq!(output["query"]["history_coverage"], false);
         assert_eq!(output["physical"]["signed_short"], "-4");
@@ -284,24 +385,26 @@ mod tests {
     #[test]
     fn gap_stale_and_future_receipt_suppress_metrics() {
         let family = Family::new("Si").unwrap();
-        let complete = result(vec![]);
+        let mut complete = result(vec![]);
         assert_eq!(
-            report(&family, None, 100, 129, &complete)["quality"],
+            report(&family, None, 100, 129, &mut complete, &[]).unwrap()["quality"],
             "missing"
         );
         assert_eq!(
-            report(&family, None, 29, 130, &complete)["quality"],
+            report(&family, None, 29, 130, &mut complete, &[]).unwrap()["quality"],
             "stale"
         );
         let day = NaiveDate::from_ymd_opt(2026, 1, 9).unwrap();
-        let partial = result(vec![Gap {
+        let mut partial = result(vec![Gap {
             query: Query::History(DateRange {
                 from: day,
                 till: day,
             }),
             reason: GapReason::FetchFailed,
         }]);
-        let output = report(&family, Some((day, day)), 100, 130, &partial);
+        let steps = indicators::steps(&[r#"{"name":"ema","period":2}"#.into()]).unwrap();
+        let output = report(&family, Some((day, day)), 100, 130, &mut partial, &steps).unwrap();
+        assert!(output.get("net_study").is_none());
         assert_eq!(output["quality"], "gap");
         assert!(output["physical"].is_null());
         assert!(output["legal"].is_null());
@@ -312,7 +415,7 @@ mod tests {
         let family = Family::new("Si").unwrap();
         let mut incomplete = result(vec![]);
         incomplete.rows[0].session_date = None;
-        let output = report(&family, None, 100, 130, &incomplete);
+        let output = report(&family, None, 100, 130, &mut incomplete, &[]).unwrap();
         assert_eq!(output["missing_session_dates"], "1");
         assert_ne!(output["quality"], "ok");
         assert!(output["physical"].is_null());

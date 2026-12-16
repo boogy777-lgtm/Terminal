@@ -3,6 +3,22 @@
 version = 4
 
 [[package]]
+name = "ab_glyph"
+version = "0.2.33"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
+dependencies = [
+ "ab_glyph_rasterizer",
+ "owned_ttf_parser",
+]
+
+[[package]]
+name = "ab_glyph_rasterizer"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
+
+[[package]]
 name = "accesskit"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1520,6 +1536,45 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
+]
+
+[[package]]
+name = "ferrochart-core"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33c1479da7abca6252bef745e09d16aca2091a2be20aa06bbe825f2d07a259da"
+dependencies = [
+ "smallvec",
+]
+
+[[package]]
+name = "ferrochart-indicators"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a8680ab3aeb3c1863c92fb6f746ec6cd209aa371c130b82c4af668d1d18f1738"
+dependencies = [
+ "ferrochart-core",
+]
+
+[[package]]
+name = "ferrochart-render-cpu"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1672fd09258e5a71d8d10e615d9c467f2df4969acb70ef2b98e24d037f8625dc"
+dependencies = [
+ "ferrochart-core",
+ "ferrochart-text",
+ "tiny-skia",
+]
+
+[[package]]
+name = "ferrochart-text"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c9f56fd037ac77dbdf0440f8d4456c45956b71244cd7fb8b1c3ed205c828fea"
+dependencies = [
+ "ab_glyph",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -4744,6 +4799,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "owned_ttf_parser"
+version = "0.25.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
+dependencies = [
+ "ttf-parser",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6533,11 +6597,12 @@ dependencies = [
 name = "terminal-analytics"
 version = "0.1.0"
 dependencies = [
+ "ferrochart-core",
+ "ferrochart-indicators",
  "serde",
  "terminal-application",
  "terminal-domain",
  "terminal-graph",
- "yata",
 ]
 
 [[package]]
@@ -6548,23 +6613,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "terminal-chart"
+version = "0.1.0"
+dependencies = [
+ "ferrochart-core",
+ "ferrochart-indicators",
+ "ferrochart-render-cpu",
+ "serde",
+ "serde_json",
+ "terminal-domain",
+ "terminal-input",
+]
+
+[[package]]
 name = "terminal-config"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "terminal-domain",
+ "terminal-input",
 ]
 
 [[package]]
 name = "terminal-desktop"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "gpui",
  "gpui-kit",
+ "httparse",
+ "image",
  "serde",
  "serde_json",
  "terminal-application",
+ "terminal-chart",
  "terminal-domain",
  "terminal-protocol",
  "terminal-runtime",
@@ -6576,11 +6659,27 @@ name = "terminal-domain"
 version = "0.1.0"
 
 [[package]]
+name = "terminal-ema-spread"
+version = "0.1.0"
+dependencies = [
+ "terminal-analytics",
+ "terminal-domain",
+ "terminal-graph",
+]
+
+[[package]]
 name = "terminal-graph"
 version = "0.1.0"
 dependencies = [
  "terminal-application",
  "terminal-domain",
+]
+
+[[package]]
+name = "terminal-input"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -6612,7 +6711,9 @@ dependencies = [
  "terminal-application",
  "terminal-config",
  "terminal-domain",
+ "terminal-ema-spread",
  "terminal-graph",
+ "terminal-input",
  "terminal-research",
 ]
 
@@ -8290,12 +8391,6 @@ name = "y4m"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a5a4b21e1a62b67a2970e6831bc091d7b87e119e7f9791aef9702e3bef04448"
-
-[[package]]
-name = "yata"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b4ef8ddfa3ccd93454262c0e60a43a2bbf403d404174e1815f7581d5028229f"
 
 [[package]]
 name = "yazi"

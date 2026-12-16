@@ -9,6 +9,9 @@ use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
 };
 
+pub mod plan;
+pub mod readiness;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevisionPolicy {
     NativeOnly,
@@ -41,12 +44,39 @@ pub struct CandleLedger {
     series: SeriesId,
     scope: StreamScope,
     versions: BTreeMap<i64, Versions>,
+    native_slots: BTreeMap<Label, TimeRange>,
 }
 
 #[derive(Debug, Clone)]
 struct Versions {
+    // Native revisions are monotone and never mixed with unversioned records;
+    // at most provisional and final may share a native revision.
     records: Vec<Candle>,
     observed_through: i64,
+}
+
+impl Versions {
+    fn as_of(&self, at: i64) -> Option<&Candle> {
+        self.records
+            .iter()
+            .rev()
+            .find(|candle| candle.provenance.observed_at <= at)
+    }
+
+    fn revision_matches(&self, bar: &Candle) -> Option<bool> {
+        let revision = Some(bar.provenance.native_revision?);
+        let start = self
+            .records
+            .partition_point(|c| c.provenance.native_revision < revision);
+        let end = self
+            .records
+            .partition_point(|c| c.provenance.native_revision <= revision);
+        (start != end).then(|| {
+            self.records[start..end]
+                .iter()
+                .any(|c| c.same_delivery(bar))
+        })
+    }
 }
 
 impl CandleLedger {
@@ -55,6 +85,7 @@ impl CandleLedger {
             series,
             scope,
             versions: BTreeMap::new(),
+            native_slots: BTreeMap::new(),
         }
     }
     pub fn record(
@@ -63,11 +94,29 @@ impl CandleLedger {
         bar: Candle,
         policy: RevisionPolicy,
     ) -> Result<RevisionEffect, RevisionError> {
+        self.record_with_base(series, bar, policy, None)
+    }
+
+    fn record_with_base(
+        &mut self,
+        series: &SeriesId,
+        bar: Candle,
+        policy: RevisionPolicy,
+        base: Option<&Self>,
+    ) -> Result<RevisionEffect, RevisionError> {
         if series != &self.series || bar.provenance.scope != self.scope {
             return Err(RevisionError::WrongScope);
         }
         if !bar.values.valid() {
             return Err(RevisionError::InvalidCandle);
+        }
+        if self
+            .native_slots
+            .get(&bar.provenance.native_id)
+            .or_else(|| base.and_then(|ledger| ledger.native_slots.get(&bar.provenance.native_id)))
+            .is_some_and(|slot| *slot != bar.slot)
+        {
+            return Err(RevisionError::ConflictingRevision);
         }
         let at = bar.slot.start();
         let out_of_order = self
@@ -82,9 +131,12 @@ impl CandleLedger {
                 } else {
                     RevisionEffect::Inserted
                 };
+                self.native_slots
+                    .insert(bar.provenance.native_id.clone(), bar.slot);
+                let observed_at = bar.provenance.observed_at;
                 entry.insert(Versions {
-                    observed_through: bar.provenance.observed_at,
                     records: vec![bar],
+                    observed_through: observed_at,
                 });
                 return Ok(effect);
             }
@@ -116,6 +168,16 @@ impl CandleLedger {
             && bar.provenance.native_revision == old.provenance.native_revision
             && bar.provenance.observed_at > versions.observed_through;
         if order == Ordering::Less {
+            let staged_match = versions.revision_matches(&bar);
+            let base_match = base
+                .and_then(|ledger| ledger.versions.get(&at))
+                .and_then(|history| history.revision_matches(&bar));
+            if (staged_match.is_some() || base_match.is_some())
+                && staged_match != Some(true)
+                && base_match != Some(true)
+            {
+                return Err(RevisionError::ConflictingRevision);
+            }
             return Ok(RevisionEffect::Older);
         }
         if order == Ordering::Equal && !same_revision_close {
@@ -140,13 +202,9 @@ impl CandleLedger {
         self.versions.values().filter_map(|v| v.records.last())
     }
     pub fn as_of(&self, available_at: i64) -> impl Iterator<Item = &Candle> {
-        self.versions.values().filter_map(move |versions| {
-            versions
-                .records
-                .iter()
-                .rev()
-                .find(|c| c.provenance.observed_at <= available_at)
-        })
+        self.versions
+            .values()
+            .filter_map(move |versions| versions.as_of(available_at))
     }
 }
 
@@ -171,22 +229,41 @@ pub fn recovery_ranges(
                 .filter(|slot| c.requested.contains(*slot))
         })
         .collect();
-    let mut reads: Vec<TimeRange> = Vec::new();
-    for &slot in desired.slots() {
-        if verified.contains(&slot)
-            && !verify_from.is_some_and(|since| slot.end() > since)
-            && interrupted_slot != Some(slot.start())
-        {
+    let slots = desired.slots();
+    planned_ranges(slots, |i| {
+        let slot = slots[i];
+        !verified.contains(&slot)
+            || verify_from.is_some_and(|since| slot.end() > since)
+            || interrupted_slot == Some(slot.start())
+    })
+    .into_iter()
+    .map(|run| {
+        TimeRange::new(slots[run.start].start(), slots[run.end - 1].end())
+            .expect("nonempty scheduled run")
+    })
+    .collect()
+}
+
+// Indices preserve session breaks and let consumers page without searching again.
+fn planned_ranges(
+    slots: &[TimeRange],
+    mut include: impl FnMut(usize) -> bool,
+) -> Vec<std::ops::Range<usize>> {
+    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+    for (i, slot) in slots.iter().enumerate() {
+        if !include(i) {
             continue;
         }
-        // Preserve holes and session breaks instead of treating them as data.
-        if let Some(last) = reads.last_mut().filter(|last| last.end() == slot.start()) {
-            *last = TimeRange::new(last.start(), slot.end()).expect("consecutive nonempty slots");
+        if let Some(last) = runs
+            .last_mut()
+            .filter(|run| run.end == i && slots[i - 1].end() == slot.start())
+        {
+            last.end += 1;
         } else {
-            reads.push(slot);
+            runs.push(i..i + 1);
         }
     }
-    reads
+    runs
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,13 +283,32 @@ pub fn checkpoint_before<'a>(
     route_epoch: u64,
     correction_start: i64,
 ) -> Option<&'a Checkpoint> {
+    eligible_checkpoint(
+        checkpoints,
+        state_key,
+        series,
+        route_epoch,
+        Some(correction_start),
+        |_| true,
+    )
+}
+
+fn eligible_checkpoint<'a>(
+    checkpoints: &'a [Checkpoint],
+    state_key: &Label,
+    series: &SeriesId,
+    route_epoch: u64,
+    correction_start: Option<i64>,
+    eligible: impl Fn(&Checkpoint) -> bool,
+) -> Option<&'a Checkpoint> {
     checkpoints
         .iter()
         .filter(|c| {
             &c.state_key == state_key
                 && &c.series == series
                 && c.route_epoch == route_epoch
-                && c.applied_through < correction_start
+                && correction_start.is_none_or(|at| c.applied_through < at)
+                && eligible(c)
         })
         .max_by_key(|c| c.applied_through)
 }
@@ -268,7 +364,7 @@ pub fn drain_barrier(
             Entry::Occupied(mut slot) => {
                 let old = *slot.get();
                 let new = &event.candle;
-                if !old.same_delivery(new) || old.provenance.freshness != new.provenance.freshness {
+                if !old.same_delivery(new) {
                     return Err(BarrierError::ConflictingSequence);
                 }
                 if new.provenance.observed_at < old.provenance.observed_at {
@@ -380,6 +476,9 @@ impl CandleLedger {
         for (at, versions) in staged.map_err(HandoffError::Revision)? {
             match self.versions.entry(at) {
                 Entry::Vacant(entry) => {
+                    let bar = versions.records.first().expect("nonempty revision history");
+                    self.native_slots
+                        .insert(bar.provenance.native_id.clone(), bar.slot);
                     entry.insert(versions);
                 }
                 Entry::Occupied(mut entry) => {
@@ -396,7 +495,7 @@ impl CandleLedger {
         if job.request().series() != &self.series || job.request().scope() != &self.scope {
             return Err(HandoffError::WrongPartition);
         }
-        if !job.coverage().complete() {
+        if !job.complete() {
             return Err(HandoffError::UnverifiedBackfill);
         }
         Ok(())
@@ -421,7 +520,7 @@ impl CandleLedger {
                     observed_through: old.observed_through,
                 });
             }
-            staged.record(&self.series, row, RevisionPolicy::NativeOnly)?;
+            staged.record_with_base(&self.series, row, RevisionPolicy::NativeOnly, Some(self))?;
         }
         Ok(staged.versions)
     }

@@ -6,19 +6,23 @@ edition.workspace = true
 [dependencies]
 terminal-analytics = { path = "../../crates/terminal-analytics" }
 terminal-application = { path = "../../crates/terminal-application" }
+terminal-chart = { path = "../../crates/terminal-chart", default-features = false }
+terminal-data = { path = "../../crates/terminal-data" }
 terminal-domain = { path = "../../crates/terminal-domain" }
+terminal-graph = { path = "../../crates/terminal-graph" }
 terminal-runtime = { path = "../../crates/terminal-runtime" }
 terminal-runtime-api = { path = "../../adapters/runtime-api" }
 terminal-config = { path = "../../crates/terminal-config" }
 terminal-storage = { path = "../../crates/terminal-storage" }
 terminal-protocol = { path = "../../crates/terminal-protocol" }
 terminal-provider-moex = { path = "../../adapters/providers/moex" }
-chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
-serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 clap = { version = "=4.6.1", features = ["derive"] }
-tokio = { version = "=1.54.1", features = ["rt", "net", "time", "macros", "signal", "sync"] }
+tokio = { workspace = true, features = ["macros", "signal"] }
 
 [dev-dependencies]
+tempfile.workspace = true
 terminal-archive-yandex = { path = "../../adapters/archive/yandex-disk" }
 terminal-research = { path = "../../crates/terminal-research" }

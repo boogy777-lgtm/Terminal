@@ -208,7 +208,7 @@ impl<B: InferenceBackend> Work<B> {
                     {
                         return Err(Error::BackendContract);
                     }
-                    output.text.shrink_to_fit();
+                    output.text = output.text.into_boxed_str().into();
                     Ok(output)
                 })
         };
@@ -376,7 +376,7 @@ impl<B: InferenceBackend> Inference<B> {
 
     pub fn begin(&mut self, mut request: Request) -> Result<(u64, Work<B>), Error> {
         request.validate(self.capabilities()?)?;
-        request.prompt.shrink_to_fit();
+        request.prompt = request.prompt.into_boxed_str().into();
         let deadline = Instant::now()
             .checked_add(request.deadline)
             .ok_or(Error::InvalidLimits)?;

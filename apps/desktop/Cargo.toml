@@ -9,9 +9,11 @@ publish = false
 
 [features]
 default = ["gui"]
-gui = ["dep:gpui", "dep:gpui-kit"]
+gui = ["dep:gpui", "dep:gpui-kit", "dep:async-channel", "dep:terminal-chart", "dep:image"]
 
 [dependencies]
+terminal-chart = { path = "../../crates/terminal-chart", optional = true }
+image = { version = "=0.25.10", default-features = false, optional = true }
 terminal-application = { path = "../../crates/terminal-application" }
 terminal-domain = { path = "../../crates/terminal-domain" }
 terminal-protocol = { path = "../../crates/terminal-protocol" }
@@ -19,8 +21,17 @@ terminal-runtime = { path = "../../crates/terminal-runtime" }
 terminal-storage = { path = "../../crates/terminal-storage" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+httparse = "=1.10.1"
+async-channel = { version = "=2.5.0", optional = true }
 gpui = { version = "=0.3.0", optional = true, default-features = false }
 gpui-kit = { version = "=1.0.0", optional = true, default-features = false, features = ["gpui-pre", "component", "assets"] }
 
 [profile.dev]
 debug = 0
+
+# These loops touch every pixel on a pointer move, including in the GUI smoke run.
+[profile.dev.package.ferrochart-render-cpu]
+opt-level = 2
+
+[profile.dev.package.terminal-desktop]
+opt-level = 1

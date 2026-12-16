@@ -5,6 +5,15 @@ use terminal_domain::identity::{PriceUnit, Resolution, SeriesId};
 
 static NEXT_PLAN: AtomicU64 = AtomicU64::new(1);
 
+pub(crate) fn price_unit_matches(series: &SeriesId, ty: PortType) -> bool {
+    match ty.unit {
+        Unit::FixedPrice { currency, .. } => {
+            matches!(&series.shape.price_unit, PriceUnit::Currency(actual) if actual.as_str().as_bytes() == currency)
+        }
+        _ => true,
+    }
+}
+
 /// Caller-owned state namespace and instance, not a display name.
 #[derive(Clone, Copy, Debug)]
 pub struct BoundIdentity<'a> {
@@ -84,21 +93,18 @@ pub fn compile_bound(
                 },
             ));
         }
-        if !binding.series.shape.is_explicit() || binding.time_policy.is_empty() {
+        if !binding.series.is_explicit() || binding.time_policy.is_empty() {
             return Err(CompileError::new(
                 format!("series[{index}]"),
                 InvalidDefinition("incomplete series semantics"),
             ));
         }
         let shape = &binding.series.shape;
-        if let Unit::FixedPrice { currency, .. } = binding.ty.unit {
-            if !matches!(&shape.price_unit, PriceUnit::Currency(actual) if actual.as_str().as_bytes() == currency)
-            {
-                return Err(CompileError::new(
-                    format!("series[{index}].type"),
-                    InvalidDefinition("series price currency"),
-                ));
-            }
+        if !price_unit_matches(binding.series, binding.ty) {
+            return Err(CompileError::new(
+                format!("series[{index}].type"),
+                InvalidDefinition("series price currency"),
+            ));
         }
         let resolution_matches = match (
             binding.ty.timeframe,
@@ -195,6 +201,9 @@ impl Plan {
         inputs: &[SeriesValue],
         available_events: usize,
     ) -> Result<Snapshot<'_>, StepError> {
+        if context.journal_record.is_some() {
+            return Err(StepError::ExplicitCauseNotAllowed);
+        }
         self.step_bound(context, inputs, available_events)
     }
 }

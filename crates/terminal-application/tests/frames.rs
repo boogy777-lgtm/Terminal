@@ -478,3 +478,133 @@ fn config_and_step_fences_reject_old_generation_handles_and_partial_republicatio
     );
     assert_eq!(barrier.latest().unwrap().step(), step(6, 2));
 }
+
+#[test]
+fn window_timeout_retains_ready_but_unaligned_context_until_late_delivery() {
+    use terminal_domain::multiscale::Interval;
+
+    let mut barrier = barrier(&[1]);
+    let fast = barrier.frame_id("fast").unwrap();
+    let mid = barrier.frame_id("mid").unwrap();
+    let month = barrier.frame_id("context").unwrap();
+    let old_a = bar("2026-03-17", 0, 100);
+    let old_b = bar("2026-03-17", 15, 110);
+    let next_mid = bar("2026-03-17", 30, 120);
+    let next_fast = bar("2026-03-17", 0, 115);
+    let history = [
+        candle("m15", &old_a, 5, 5, 1),
+        candle("m15", &old_b, 10, 10, 2),
+    ];
+    let p = barrier
+        .commit(step(10, 2), &[mid], &[confirmed(mid, &history)])
+        .unwrap();
+    assert!(p.aligned(mid, Interval::Minutes(15), 0).unwrap().is_some());
+    assert!(p.aligned(mid, Interval::Minutes(5), 10).is_err());
+
+    let due = [fast, mid];
+    let fast_close = [candle("m5", &next_fast, 15, 16, 3)];
+    let updates = [
+        confirmed(fast, &fast_close),
+        Update {
+            frame: mid,
+            disposition: Disposition::AwaitingClose,
+        },
+    ];
+    let mut window = barrier.close_window(15, 3, &due).unwrap();
+    assert_eq!(window.deadline(), 18);
+    assert!(window.try_commit(step(16, 3), &updates).unwrap().is_none());
+    let p = window.try_commit(step(18, 3), &updates).unwrap().unwrap();
+    assert_eq!(p.step(), step(18, 3));
+    let previous = p.frame(mid).unwrap();
+    assert!(previous.awaiting_close);
+    assert!(matches!(previous.status, Status::Ready(_)));
+    assert_eq!(
+        (value(previous.status).age, value(previous.status).bar_count),
+        (8, 2)
+    );
+    assert!(p
+        .aligned(mid, Interval::Minutes(15), 100)
+        .unwrap()
+        .is_none());
+    assert_eq!(p.frame(month).unwrap().status, Status::NotYetReady);
+    assert!(window.try_commit(step(19, 3), &updates).is_err());
+
+    let late = [candle("m15", &next_mid, 15, 19, 4)];
+    let p = barrier
+        .commit(step(19, 4), &[mid], &[confirmed(mid, &late)])
+        .unwrap();
+    assert!(!p.frame(mid).unwrap().awaiting_close);
+    assert_eq!(
+        p.aligned(mid, Interval::Minutes(15), 4)
+            .unwrap()
+            .unwrap()
+            .age,
+        4
+    );
+    assert!(p.aligned(mid, Interval::Minutes(15), 3).unwrap().is_none());
+}
+
+#[test]
+fn window_rejects_bad_attempts_and_releases_all_confirmed_early() {
+    use terminal_domain::multiscale::Interval;
+
+    let mut barrier = barrier(&[1]);
+    let fast = barrier.frame_id("fast").unwrap();
+    let mid = barrier.frame_id("mid").unwrap();
+    let month = barrier.frame_id("context").unwrap();
+    let foreign_barrier = Barrier::new(
+        REV + 1,
+        vec![FrameSpec {
+            name: "fast".into(),
+            timeframe: tf("m5"),
+            ema_periods: vec![1],
+        }],
+    )
+    .unwrap();
+    let foreign = foreign_barrier.frame_id("fast").unwrap();
+    assert!(barrier.close_window(15, 3, &[]).is_err());
+    assert!(barrier.close_window(i64::MAX, 1, &[fast]).is_err());
+
+    let due = [fast, mid];
+    let fast_bar = bar("2026-03-17", 0, 100);
+    let mid_bar = bar("2026-03-17", 0, 101);
+    let fast_close = [candle("m5", &fast_bar, 15, 16, 2)];
+    let mid_close = [candle("m15", &mid_bar, 15, 17, 3)];
+    let awaiting = Update {
+        frame: mid,
+        disposition: Disposition::AwaitingClose,
+    };
+    let pending = [confirmed(fast, &fast_close), awaiting];
+    let mut window = barrier.close_window(15, 3, &due).unwrap();
+    assert!(window.try_commit(step(14, 2), &pending).is_err());
+    assert!(window.try_commit(step(16, 2), &pending[..1]).is_err());
+    let wrong = [candle("m15", &mid_bar, 14, 16, 2)];
+    assert!(window
+        .try_commit(step(16, 2), &[pending[0], confirmed(mid, &wrong)])
+        .is_err());
+    let forming = [Candle {
+        finality: Finality::Forming,
+        ..mid_close[0]
+    }];
+    assert!(window
+        .try_commit(step(17, 3), &[pending[0], confirmed(mid, &forming)])
+        .is_err());
+    let late = [candle("m15", &mid_bar, 15, 19, 3)];
+    assert!(window
+        .try_commit(step(20, 3), &[pending[0], confirmed(mid, &late)])
+        .is_err());
+    assert!(window.try_commit(step(16, 2), &pending).unwrap().is_none());
+    assert!(window.try_commit(step(15, 2), &pending).is_err());
+    assert!(window.try_commit(step(17, 1), &pending).is_err());
+    let p = window
+        .try_commit(step(17, 3), &[pending[0], confirmed(mid, &mid_close)])
+        .unwrap()
+        .unwrap();
+    assert_eq!(p.step(), step(17, 3));
+    assert_eq!(p.frame(month).unwrap().status, Status::NotYetReady);
+    assert!(p
+        .aligned(fast, Interval::Minutes(5), 100)
+        .unwrap()
+        .is_none()); // Still warming up.
+    assert!(p.aligned(foreign, Interval::Minutes(5), 100).is_err());
+}

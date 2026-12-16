@@ -17,6 +17,7 @@ required-features = ["cli"]
 
 [dependencies]
 terminal-application = { path = "../terminal-application" }
+terminal-chart = { path = "../terminal-chart" }
 terminal-domain = { path = "../terminal-domain" }
 terminal-protocol = { path = "../terminal-protocol" }
 terminal-runtime = { path = "../terminal-runtime" }

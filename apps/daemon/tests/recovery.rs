@@ -1,50 +1,18 @@
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::path::Path;
 use terminal_application::{
-    analyze_reviewed_v1, fixture,
+    fixture,
     journal::RecoveryJournal,
     snapshot::{AnalysisQueries, AnalysisSubscriptions, Binding, Delivery, Quality, Snapshot},
+    Ema,
 };
 use terminal_domain::multiscale::TimedBar;
+use terminal_runtime::analyze_reviewed_v1;
 use terminal_runtime::{ClosedBar, Error, Profile, Runtime, BATCH};
 use terminal_storage::{memory::MemoryJournal, SqliteJournal};
 
 const DAY: i64 = 86_400;
 // The first synthetic candle becomes available at the start of Jan 2, 2024.
 const EPOCH: i64 = 1_704_153_600;
-
-struct TestDir(PathBuf);
-
-impl TestDir {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "terminal-daemon-recovery-{}-{id}",
-                std::process::id()
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create test directory {}: {error}", path.display()),
-            }
-        }
-    }
-
-    fn database(&self) -> PathBuf {
-        self.0.join("journal.sqlite")
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn profile() -> Profile {
     let mut resolved =
@@ -90,8 +58,8 @@ fn ingest_all(runtime: &mut Runtime<impl RecoveryJournal>, events: &[ClosedBar])
 
 #[test]
 fn repeated_unversioned_history_only_advances_changed_dates() {
-    let dir = TestDir::new();
-    let database = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("journal.sqlite");
     let profile = profile();
     let mut bars = fixture::daily(2, 60);
     let mut input: Vec<_> = bars.iter().map(|b| b.bar.clone()).collect();
@@ -137,10 +105,139 @@ fn assert_matches_client(snapshot: &Snapshot, bars: &[TimedBar], periods: &[i32]
     assert!(snapshot.ema.iter().any(|(_, ema)| ema.is_some()));
 }
 
+fn assert_full_history_ema(snapshot: &Snapshot, bars: &[TimedBar], periods: &[i32]) {
+    let expected: Vec<_> = periods
+        .iter()
+        .map(|&period| {
+            let mut ema = Ema::new(period as usize);
+            let value = bars.iter().fold(None, |_, bar| ema.update(bar.bar.close));
+            (period, value)
+        })
+        .collect();
+    assert_eq!(snapshot.ema, expected);
+}
+
+#[test]
+fn sqlite_live_full_seed_matches_reopen_correction_activation_and_continuation() {
+    let direct_dir = tempfile::tempdir().unwrap();
+    let reopened_dir = tempfile::tempdir().unwrap();
+    let profile = profile();
+    let bars = fixture::daily(97, 86);
+    let checkpoint = 80;
+    let mut known = Vec::new();
+    let mut direct = file_runtime(&direct_dir.path().join("journal.sqlite"), &profile);
+    let mut restarted = file_runtime(&reopened_dir.path().join("journal.sqlite"), &profile);
+
+    for index in 0..checkpoint {
+        let input = event(&bars, index);
+        for runtime in [&mut direct, &mut restarted] {
+            assert_eq!(
+                runtime
+                    .ingest_observed(&input, input.available_at * 1000)
+                    .unwrap(),
+                1
+            );
+        }
+        known.push(bars[index].clone());
+        let published = direct.snapshot().unwrap();
+        assert_eq!(published, restarted.snapshot().unwrap());
+        assert_eq!(published.available_at, input.available_at);
+        assert_full_history_ema(&published, &known, &profile.periods);
+    }
+
+    let original = restarted.snapshot().unwrap();
+    assert!(original.ema.iter().any(|(_, value)| value.is_some()));
+    assert!(original.ema.iter().any(|(_, value)| value.is_none()));
+    drop(restarted);
+    let mut restarted = file_runtime(&reopened_dir.path().join("journal.sqlite"), &profile);
+    assert_eq!(restarted.snapshot().unwrap(), original);
+
+    let mut correction = event(&bars, 35);
+    correction.revision = 2;
+    correction.bar.close += 30_000;
+    correction.bar.high = correction.bar.high.max(correction.bar.close);
+    correction.available_at = original.available_at + 1;
+    known[35].bar = correction.bar.clone();
+    for runtime in [&mut direct, &mut restarted] {
+        assert_eq!(
+            runtime.ingest(std::slice::from_ref(&correction)).unwrap(),
+            1
+        );
+    }
+    let corrected = direct.snapshot().unwrap();
+    assert_eq!(corrected, restarted.snapshot().unwrap());
+    assert_eq!(corrected.available_at, correction.available_at);
+    assert_full_history_ema(&corrected, &known, &profile.periods);
+    assert_ne!(corrected.ema, original.ema);
+    for runtime in [&mut direct, &mut restarted] {
+        assert_eq!(
+            runtime.ingest(std::slice::from_ref(&correction)).unwrap(),
+            0
+        );
+        assert_eq!(runtime.snapshot().unwrap(), corrected);
+    }
+
+    let periods = vec![7, 21, 50, 100];
+    let activation_time = correction.available_at + 1;
+    for runtime in [&mut direct, &mut restarted] {
+        assert_eq!(
+            runtime
+                .configure(profile.revision, periods.clone(), activation_time)
+                .unwrap(),
+            profile.revision + 1
+        );
+    }
+    let activated = direct.snapshot().unwrap();
+    assert_eq!(activated, restarted.snapshot().unwrap());
+    assert_eq!(activated.available_at, activation_time);
+    assert_eq!(activated.ema.last(), Some(&(100, None)));
+    assert_full_history_ema(&activated, &known, &periods);
+
+    let mut truncated = Ema::new(21);
+    let slice_value = known[known.len() - 21..]
+        .iter()
+        .fold(None, |_, bar| truncated.update(bar.bar.close));
+    assert_ne!(
+        slice_value, activated.ema[1].1,
+        "last N closes cannot reconstruct a recursive EMA"
+    );
+
+    for index in checkpoint..bars.len() {
+        let input = event(&bars, index);
+        for runtime in [&mut direct, &mut restarted] {
+            assert_eq!(
+                runtime
+                    .ingest_observed(&input, input.available_at * 1000)
+                    .unwrap(),
+                1
+            );
+        }
+        known.push(bars[index].clone());
+        let published = direct.snapshot().unwrap();
+        assert_eq!(published, restarted.snapshot().unwrap());
+        assert_eq!(published.available_at, input.available_at);
+        assert_full_history_ema(&published, &known, &periods);
+        for runtime in [&mut direct, &mut restarted] {
+            assert_eq!(
+                runtime
+                    .ingest_observed(&input, input.available_at * 1000 + 1)
+                    .unwrap(),
+                0
+            );
+            assert_eq!(runtime.snapshot().unwrap(), published);
+        }
+    }
+    assert_eq!(
+        restarted.historical(original.seq).unwrap().as_ref(),
+        Some(original.as_ref())
+    );
+    assert_full_history_ema(&original, &bars[..checkpoint], &profile.periods);
+}
+
 #[test]
 fn rejected_activation_keeps_live_state_and_rollback_after_reopen_replays_to_current_cursor() {
-    let dir = TestDir::new();
-    let database = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("journal.sqlite");
     let profile = profile();
     let bars = fixture::daily(41, 214);
     let mut runtime = file_runtime(&database, &profile);
@@ -242,8 +339,8 @@ fn rejected_activation_keeps_live_state_and_rollback_after_reopen_replays_to_cur
 
 #[test]
 fn late_insert_and_correction_keep_old_views_and_match_memory_sqlite_and_client() {
-    let dir = TestDir::new();
-    let database = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("journal.sqlite");
     let profile = profile();
     let bars = fixture::daily(29, 213);
     let missing = 139;
@@ -352,8 +449,8 @@ fn late_insert_and_correction_keep_old_views_and_match_memory_sqlite_and_client(
 
 #[test]
 fn malformed_batch_has_no_durable_prefix_and_the_valid_event_can_be_retried() {
-    let dir = TestDir::new();
-    let database = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("journal.sqlite");
     let profile = profile();
     let bars = fixture::daily(7, 3);
     let mut runtime = file_runtime(&database, &profile);
@@ -387,8 +484,8 @@ fn malformed_batch_has_no_durable_prefix_and_the_valid_event_can_be_retried() {
 
 #[test]
 fn subscription_resyncs_after_a_sequence_gap_then_resumes_contiguous_delivery() {
-    let dir = TestDir::new();
-    let database = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("journal.sqlite");
     let profile = profile();
     // One committed bar, BATCH + 1 distinct rejected (then retried) inputs, one final bar.
     let bars = fixture::daily(17, BATCH + 3);

@@ -1,5 +1,5 @@
 //! Round 8 NFR-07 / AT-78,85,86. Run as a standalone release executable:
-//! cargo run --release -p terminal-graph --example candle_profile
+//! cargo run --offline --locked --release -p terminal-graph --example candle_profile
 //!
 //! Counts Rust allocations only (System's requested sizes, not allocator
 //! metadata, C/JVM heaps or RSS). This binary starts no worker or I/O runtime.
@@ -8,7 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 use terminal_application::Ema;
-use terminal_graph::CandlePlan;
+use terminal_domain::identity::{Adjustment, Label, PriceUnit, QuantityUnit, SeriesId, Versioned};
+use terminal_graph::{BoundIdentity, CandlePlan, Mode};
 
 #[path = "../../../TESTS/performance/meter.rs"]
 mod meter;
@@ -22,21 +23,23 @@ const SAMPLE_STRIDE: usize = 100;
 // Profile-local release regression budget, not an Android/server SLA.
 const P99_BUDGET: Duration = Duration::from_micros(100);
 
-fn compile() -> CandlePlan {
-    CandlePlan::compile(&PERIODS, BUDGET).expect("profile admission")
-}
-
-fn initialized(candles: &[i64]) -> CandlePlan {
+fn initialized(
+    candles: &[i64],
+    compile: &impl Fn() -> CandlePlan,
+    step: &impl Fn(&mut CandlePlan, u64, i64),
+) -> CandlePlan {
     let mut plan = compile();
     for (index, &close) in candles[..WARMUP].iter().enumerate() {
-        plan.push(index as u64 + 1, close).expect("warmup");
+        step(&mut plan, index as u64 + 1, close);
     }
     plan
 }
 
 fn main() {
     if cfg!(debug_assertions) {
-        panic!("use cargo run --release -p terminal-graph --example candle_profile");
+        panic!(
+            "use cargo run --offline --locked --release -p terminal-graph --example candle_profile"
+        );
     }
 
     // Fixture, reference buffer and latency samples are reserved outside the
@@ -64,7 +67,67 @@ fn main() {
         Counts::default(),
         "preallocated direct EMA baseline"
     );
+    println!("direct EMA {direct_time:?} {direct_stats:?}");
 
+    let mut series = SeriesId::stock(
+        "profile-venue",
+        "profile-board",
+        "profile-symbol",
+        "profile-provider",
+    )
+    .unwrap();
+    series.shape.price_unit = PriceUnit::Currency(Label::new("RUB").unwrap());
+    series.shape.quantity_unit = QuantityUnit::Shares;
+    series.shape.adjustment = Adjustment::Raw;
+    series.shape.calendar = Some(Versioned {
+        id: Label::new("profile-calendar").unwrap(),
+        version: 1,
+    });
+    let positional = profile(
+        "positional",
+        &candles,
+        &expected,
+        &mut latency_samples,
+        || CandlePlan::compile(&PERIODS, BUDGET).expect("profile admission"),
+        |plan, order, close| {
+            plan.push(order, close).expect("step");
+        },
+    );
+    let bound = profile(
+        "daily bound record",
+        &candles,
+        &expected,
+        &mut latency_samples,
+        || {
+            CandlePlan::for_daily_series(
+                &PERIODS,
+                BUDGET,
+                1,
+                BoundIdentity {
+                    namespace: "profile",
+                    instance: "daily",
+                },
+                &series,
+            )
+            .expect("profile admission")
+        },
+        |plan, order, close| {
+            plan.step_record(order, order + 10_000_000, 1, close, Mode::Live)
+                .expect("step");
+        },
+    );
+    assert_eq!(positional, bound, "positional and bound checksums");
+}
+
+fn profile(
+    name: &str,
+    candles: &[i64],
+    expected: &[[Option<f64>; 4]],
+    latency_samples: &mut Vec<Duration>,
+    compile: impl Fn() -> CandlePlan,
+    step: impl Fn(&mut CandlePlan, u64, i64),
+) -> u64 {
+    println!("{name}:");
     let cold_before = Counts::begin_peak();
     let start = Instant::now();
     let mut plan = compile();
@@ -77,22 +140,23 @@ fn main() {
         "admitted size versus allocator"
     );
     for (index, &close) in candles[..WARMUP].iter().enumerate() {
-        plan.push(index as u64 + 1, close).expect("warmup");
+        step(&mut plan, index as u64 + 1, close);
     }
 
     let mut elapsed = [Duration::ZERO; 2];
     let mut checksums = [0u64; 2];
     for (pass, time) in elapsed.iter_mut().enumerate() {
         if pass != 0 {
-            plan = initialized(&candles);
+            plan = initialized(candles, &compile, &step);
         }
         latency_samples.clear();
         let mut checksum = 0xcbf29ce484222325u64;
         let mark = Counts::read();
         let start = Instant::now();
-        for (index, (&close, reference)) in candles[WARMUP..].iter().zip(&expected).enumerate() {
+        for (index, (&close, reference)) in candles[WARMUP..].iter().zip(expected).enumerate() {
             let sample = (index % SAMPLE_STRIDE == 0).then(Instant::now);
-            let actual = plan.push((WARMUP + index + 1) as u64, close).expect("step");
+            step(&mut plan, (WARMUP + index + 1) as u64, close);
+            let actual = plan.values();
             if let Some(sample) = sample {
                 latency_samples.push(sample.elapsed());
             }
@@ -138,7 +202,7 @@ fn main() {
     let lifecycle = Counts::read();
     for iteration in 0..100 {
         let before = Counts::read();
-        let candidate = initialized(&candles);
+        let candidate = initialized(candles, &compile, &step);
         let combined = plan.allocated_bytes() + candidate.allocated_bytes();
         assert!(combined <= BUDGET);
         assert_eq!(before.since().retained_delta, held as isize);
@@ -155,9 +219,13 @@ fn main() {
     }
     drop(plan);
     assert_eq!(lifecycle.since().retained_delta, -(held as isize));
-    println!("checksum {:016x}; direct EMA {direct_time:?} {direct_stats:?}; cold {cold_time:?} {cold:?}, peak {cold_peak} bytes", checksums[0]);
+    println!(
+        "checksum {:016x}; cold {cold_time:?} {cold:?}, peak {cold_peak} bytes",
+        checksums[0]
+    );
     println!(
         "100 prepare/activate-or-discard cycles, released {held} bytes; {:?}",
         lifecycle.since()
     );
+    checksums[0]
 }

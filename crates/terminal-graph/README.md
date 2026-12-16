@@ -34,6 +34,13 @@ instead publishes its previous value on its explicit clock and captures its
 next value after all instantaneous work finishes. A new event with the same
 price is still evaluated. Reading a borrowed snapshot does not run the graph.
 
+The compiler resolves each trigger's exported positions from the same
+dependencies as its node schedule. A partial step copies only those positions,
+including every alias of a changed slot. A complete step can use a single
+contiguous pass. `Plan::last_work` reports committed node evaluations, input
+rows, full export scans and `Value` copies. Failure preserves the prior
+receipt. Restoring a checkpoint rebuilds all outputs and clears the receipt.
+
 Kernels stage a fixed-size change against borrowed committed state.
 Successful steps apply all changes and expose a borrowed value/event
 snapshot; kernel faults, output overflow or sink backpressure leave the
@@ -55,9 +62,10 @@ profile. Use `Plan` directly for multi-trigger graphs.
 ```shell
 cargo test -p terminal-graph
 cargo run --release -p terminal-graph --example candle_profile
+cargo run --release -p terminal-graph --example sparse_profile
 ```
 
-The release example measures cold compilation, two steady-state passes of
+The candle example measures cold compilation, two steady-state passes of
 1,000,000 prebuilt closes after warmup, and 100 prepare/activate-or-discard
 cycles. Each pass checks all outputs against direct `Ema`, checks actual Rust
 allocator calls/bytes and retained bytes, and samples step p95/p99. The
@@ -66,3 +74,10 @@ and 100 μs sampled p99; these are not device SLAs or whole-process memory
 measurements. The direct baseline includes writing reference results; graph
 throughput includes equivalence checks and sampling. I/O, FFI and UI are not
 part of the benchmark.
+
+`sparse_profile` compares 64 independent EMA clocks with one clock driving
+all 64 inputs. Before timing it verifies all 192 exported positions against
+direct EMA calculations on every step. Throughput includes row construction,
+work accounting and the checksum; latency samples include one output read.
+Sampling every 31 steps covers every clock. The counters cover graph work
+and copies of plain values, not the internals of arbitrary kernels.

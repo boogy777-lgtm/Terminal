@@ -247,7 +247,7 @@ pub struct PositionPlan {
 
 impl PositionPlan {
     pub fn compile(budget_bytes: usize) -> Result<Self, CompileError> {
-        Self::with_interval(budget_bytes, 360)
+        Self::with_interval(budget_bytes, crate::positioning::MAX_INTERVAL_SECONDS)
     }
 
     pub fn with_interval(
@@ -316,6 +316,7 @@ impl PositionPlan {
             StepContext {
                 trigger: TriggerId(0),
                 sequence,
+                journal_record: None,
                 time: window.at,
                 revision: 0,
                 generation: self.plan.generation(),
@@ -500,6 +501,7 @@ mod tests {
         let context = StepContext {
             trigger: TriggerId(0),
             sequence: 1,
+            journal_record: None,
             time: 0,
             revision: 0,
             generation: plan.plan.generation(),

@@ -13,6 +13,7 @@ import org.junit.Test
 import uniffi.terminal_ffi.BarV2
 import uniffi.terminal_ffi.BiasV1
 import uniffi.terminal_ffi.BriefV1
+import uniffi.terminal_ffi.LoadClassV1
 import uniffi.terminal_ffi.ObservationKindV1
 import uniffi.terminal_ffi.ObservationV1
 import uniffi.terminal_ffi.PointV2
@@ -488,5 +489,106 @@ class TerminalRepositoryTest {
         assertEquals(other, repository.market.value.selected)
         advanceUntilIdle()
         assertEquals(listOf(other to "d1", item to "d1"), calls)
+    }
+
+    @Test
+    fun largeReorderPrioritizesSelectionWithoutDuplicatingPendingWork() = runTest {
+        val list = (0 until 600).map { Instrument("T$it", "Instrument $it") }
+        val calls = mutableListOf<String>()
+        val release = Channel<Unit>(Channel.UNLIMITED)
+        val repository = TerminalRepository(this, true, list.first(), initialWatchlist = list) { instrument, _, source, _ ->
+            calls += instrument.key
+            release.receive()
+            listOf(series(source))
+        }
+        try {
+            runCurrent()
+            assertEquals(list.take(3).map { it.key }, calls)
+            repository.replaceWatchlist(list.reversed())
+            repository.select(list.last())
+            release.send(Unit)
+            runCurrent()
+            assertEquals(list.last().key, calls[3])
+        } finally {
+            repeat(list.size) { release.trySend(Unit).getOrThrow() }
+        }
+        advanceUntilIdle()
+        assertEquals(list.associate { it.key to 1 }, calls.groupingBy { it }.eachCount())
+        assertTrue(repository.market.value.quotes.values.none { it.pending })
+    }
+
+    @Test
+    fun selectingDuringAdmissionCancelsWaitingWorkAndNeverDuplicatesFetch() = runTest {
+        val list = (0 until 5).map { Instrument("T$it", "Instrument $it") }
+        val gate = CompletableDeferred<Unit>()
+        val calls = mutableListOf<String>()
+        var blocked = false
+        var cancelled = false
+        val admission = object : LoadAdmission {
+            override suspend fun <T> run(type: LoadClassV1, key: String, block: suspend () -> T): T {
+                if (type == LoadClassV1.BACKGROUND && !blocked) {
+                    blocked = true
+                    try {
+                        gate.await()
+                    } finally {
+                        cancelled = !gate.isCompleted
+                    }
+                }
+                return block()
+            }
+        }
+        val repository = TerminalRepository(
+            this, true, list.first(), initialWatchlist = list, admission = admission,
+        ) { instrument, _, source, _ ->
+            calls += instrument.key
+            listOf(series(source))
+        }
+        try {
+            runCurrent()
+            assertTrue(blocked)
+            repository.select(list.last())
+            runCurrent()
+            assertTrue(cancelled)
+            assertEquals(list.last().key, calls[1])
+        } finally {
+            gate.complete(Unit)
+        }
+        advanceUntilIdle()
+        assertEquals(list.associate { it.key to 1 }, calls.groupingBy { it }.eachCount())
+        assertTrue(repository.market.value.quotes.values.none { it.pending })
+    }
+
+    @Test
+    fun oversizedMetadataAndInvalidTickersNeverReachDailyOrStudyFetch() = runTest {
+        val invalid = listOf(
+            Instrument("X".repeat(17), "Ticker"),
+            Instrument("NAME", "😀".repeat(129)),
+            Instrument("ISIN", "Name", isin = "I".repeat(33)),
+        )
+        val valid = Instrument("VALID", "😀".repeat(128), isin = "I".repeat(32))
+        val watchlist = invalid + valid
+        val calls = mutableListOf<Pair<String, String>>()
+        val repository = TerminalRepository(this, true, invalid.first(), initialWatchlist = watchlist) {
+            instrument, _, source, _ ->
+            calls += instrument.key to source
+            listOf(series(source))
+        }
+        for (instrument in invalid) {
+            repository.select(instrument)
+            repository.request("w1")
+            runCurrent()
+            val daily = repository.market.value.quotes.getValue(instrument.key)
+            val study = requireNotNull(repository.market.value.study("w1"))
+            assertFalse(daily.pending)
+            assertNotNull(daily.error)
+            assertFalse(study.pending)
+            assertNotNull(study.error)
+        }
+        repository.select(valid)
+        repository.request("w1")
+        advanceUntilIdle()
+        assertEquals(watchlist, repository.market.value.watchlist)
+        assertEquals(setOf(valid.key to "d1", valid.key to "w1"), calls.toSet())
+        assertEquals(2, calls.size)
     }
 }

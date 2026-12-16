@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.dp
@@ -88,7 +89,7 @@ class ReadySnapshotTest {
             .put("warmup_switches", WARMUP).put("sample_count", samples.size)
             .put("p50_us", percentile(50)).put("p95_us", p95).put("p99_us", percentile(99))
             .put("target_p95_us", TARGET_P95_US).put("p95_within_target", p95 <= TARGET_P95_US)
-            .put("frame_scope", "ui_selection_to_paired_compose_draw_completion_monotonic")
+            .put("frame_scope", "ui_selection_to_paired_ferrochart_image_draw_completion_monotonic")
             .put("main_symbols", "SBER,GAZP").put("pinned_symbol", "GAZP")
             .put("bars_per_series", sber.points.size)
         instrumentation.sendStatus(2, Bundle().apply { putString("ready_snapshot_profile", profile.toString()) })
@@ -99,12 +100,15 @@ class ReadySnapshotTest {
         series: ReadySeries, overlays: Set<Int>, pair: DrawPair, isMain: Boolean, modifier: Modifier,
     ) {
         val points = series.points
-        PriceChart(points, series.timeframe, overlays, -1, series.brief, onInspect = {},
-            modifier = modifier.drawWithContent {
+        val imageProbe = remember(pair, isMain, points) {
+            Modifier.drawWithContent {
                 drawContent()
-                // Same minimum as PriceChart; a collapsed pane has not painted any candles.
+                // A collapsed pane has not painted a usable chart.
                 if (size.minDimension >= 24.dp.toPx()) pair.afterDraw(isMain, points)
-            })
+            }
+        }
+        PriceChart(points, series.timeframe, overlays, -1, series.brief, onInspect = {},
+            modifier = modifier, imageModifier = imageProbe)
     }
 
     // Keep only read-only rendering inputs to the two completed Rust reviews.

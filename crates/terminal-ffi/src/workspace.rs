@@ -5,6 +5,7 @@ use terminal_protocol::{
     workspace::{self as wire, Context, Tab, Widget, Workspace},
     ProtocolError,
 };
+use terminal_runtime::widgets;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct WorkspaceV1 {
@@ -30,6 +31,41 @@ pub struct WorkspaceWidgetV1 {
     pub binding: SnapshotBindingV1,
     pub output: String,
     pub time_mode: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WorkspacePresentationV1 {
+    pub title: String,
+    pub overlays: Vec<i32>,
+    pub spread: bool,
+    pub min_width: u16,
+    pub min_height: u16,
+}
+
+/// Negotiate an Android presentation without modifying the portable document.
+#[uniffi::export]
+pub fn workspace_widget_v1(widget: WorkspaceWidgetV1) -> Option<WorkspacePresentationV1> {
+    let spec = widgets::ALL.iter().find(|spec| {
+        spec.supports("android.compose")
+            && spec.accepts(
+                &widget.renderer,
+                widget.renderer_version,
+                &widget.output,
+                &widget.time_mode,
+            )
+    })?;
+    Some(WorkspacePresentationV1 {
+        title: spec.title.into(),
+        overlays: spec.overlays.to_vec(),
+        spread: spec.renderer == widgets::SPREAD.renderer,
+        min_width: spec.min_width,
+        min_height: spec.min_height,
+    })
+}
+
+#[uniffi::export]
+pub fn workspace_spread_v1(periods: Vec<i32>, ema: Vec<Option<f64>>) -> Option<f64> {
+    widgets::ema_spread(&periods, &ema)
 }
 
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
@@ -261,6 +297,90 @@ mod tests {
             decode_workspace_v1(wire::encode(&portable).unwrap()).unwrap(),
             expected
         );
+    }
+
+    #[test]
+    fn presentation_negotiates_android_independently_of_binding() {
+        let mut widget = sample().tabs[0].widgets[0].clone();
+        widget.id = "another-instance".into();
+        for spec in [widgets::FAST, widgets::SLOW, widgets::SPREAD] {
+            widget.renderer = spec.renderer.into();
+            widget.renderer_version = spec.version;
+            widget.output = spec.output.into();
+            let presentation = workspace_widget_v1(widget.clone()).unwrap();
+            assert_eq!(presentation.title, spec.title);
+            assert_eq!(presentation.overlays, spec.overlays);
+            assert_eq!(presentation.spread, spec == widgets::SPREAD);
+            assert_eq!(
+                (presentation.min_width, presentation.min_height),
+                (spec.min_width, spec.min_height)
+            );
+        }
+        widget.renderer = widgets::JOURNAL.renderer.into();
+        widget.output = widgets::JOURNAL.output.into();
+        assert_eq!(workspace_widget_v1(widget.clone()), None);
+        widget.renderer = widgets::SPREAD.renderer.into();
+        widget.output = widgets::SPREAD.output.into();
+        for invalid in [
+            WorkspaceWidgetV1 {
+                renderer: "unknown".into(),
+                ..widget.clone()
+            },
+            WorkspaceWidgetV1 {
+                renderer_version: 2,
+                ..widget.clone()
+            },
+            WorkspaceWidgetV1 {
+                output: "ohlcv".into(),
+                ..widget.clone()
+            },
+            WorkspaceWidgetV1 {
+                time_mode: "history".into(),
+                ..widget.clone()
+            },
+        ] {
+            assert_eq!(workspace_widget_v1(invalid), None);
+        }
+        for invalid_binding in [
+            SnapshotBindingV1 {
+                namespace: "live".into(),
+                ..binding(8)
+            },
+            SnapshotBindingV1 {
+                timeframe: "h1".into(),
+                ..binding(8)
+            },
+            SnapshotBindingV1 {
+                series: "fixture.daily.v1:08".into(),
+                ..binding(8)
+            },
+        ] {
+            assert!(workspace_widget_v1(WorkspaceWidgetV1 {
+                binding: invalid_binding.clone(),
+                ..widget.clone()
+            })
+            .is_some());
+            assert_eq!(
+                workspace_demo_bars_v1(invalid_binding),
+                Err(WorkspaceV1Error::UnsupportedDemoBinding)
+            );
+        }
+    }
+
+    #[test]
+    fn spread_ffi_delegates_missing_and_invalid_values() {
+        for (periods, ema) in [
+            (vec![21, 50], vec![Some(120.0), Some(100.0)]),
+            (vec![50, 21], vec![Some(100.0), Some(120.0)]),
+            (vec![21, 50], vec![None, Some(100.0)]),
+            (vec![21], vec![Some(120.0)]),
+            (vec![21, 50], vec![Some(f64::NAN), Some(100.0)]),
+        ] {
+            assert_eq!(
+                workspace_spread_v1(periods.clone(), ema.clone()),
+                widgets::ema_spread(&periods, &ema)
+            );
+        }
     }
 
     #[test]

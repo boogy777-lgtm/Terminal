@@ -3,32 +3,43 @@
 pub mod agent;
 mod alerts;
 pub mod analyst;
+pub use terminal_analytics::{ferro::analyze_reviewed_v1, Error as ReviewError};
+pub mod declarative;
 pub mod forecast;
 pub mod forming;
 pub mod inference;
 pub mod input;
 pub mod intrabar;
+#[cfg(test)]
+mod isolation;
+#[cfg(test)]
+mod journal_fixture;
 pub mod loads;
 pub mod news;
 mod persistence;
 pub mod positioning;
 pub mod preset;
+#[cfg(test)]
+#[path = "../../../TESTS/support/pressure_journal.rs"]
+pub mod pressure_journal;
 mod recovery;
 pub mod risk;
 mod subscriptions;
+pub mod widgets;
 
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt, sync::Arc};
 pub use subscriptions::{Reader, Subscription};
 use terminal_application::{
-    journal::{JournalEntry, OutboxMessage, ProjectionKey, Record, RecoveryJournal},
+    journal::{JournalEntry, JournalError, OutboxMessage, ProjectionKey, Record, RecoveryJournal},
     snapshot::{AnalysisQueries, AnalysisSubscriptions, Binding, Quality, Snapshot},
 };
 use terminal_domain::{
+    identity::SeriesId,
     multiscale::{validate_periods, TimedBar, MAX_INPUT_BARS},
     validate_daily_bars, Bar,
 };
-use terminal_graph::{Admission, CandlePlan, Interval, Mode};
+use terminal_graph::{Admission, BoundIdentity, CandlePlan, EvaluationId, Interval, Mode};
 
 pub const BATCH: usize = 128;
 const MAX_PLANS: usize = 32 * 1024 * 1024;
@@ -39,6 +50,8 @@ pub enum Error {
     Invalid(&'static str),
     Conflict(String),
     Capacity(&'static str),
+    /// The daily input was not accepted because the journal queue was full.
+    Backpressure,
     Storage(String),
     Computation(String),
     Closed,
@@ -55,6 +68,14 @@ fn storage(e: impl fmt::Display) -> Error {
 }
 fn computation(e: impl fmt::Display) -> Error {
     Error::Computation(e.to_string())
+}
+
+// Only trusted in-process graph calls are isolated; aborts and native crashes
+// cannot be recovered with unwind catching.
+fn graph_call<T, E: fmt::Display>(f: impl FnOnce() -> Result<T, E>) -> Result<T, Error> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .map_err(|_| Error::Computation("graph computation panicked".into()))?
+        .map_err(computation)
 }
 
 fn plan_budget(owner_budget: usize) -> usize {
@@ -135,6 +156,12 @@ impl Event {
     }
 }
 
+#[derive(Clone, Copy)]
+struct BarMetadata {
+    revision: u32,
+    sequence: u64,
+}
+
 struct State {
     seq: u64,
     available_at: i64,
@@ -142,21 +169,45 @@ struct State {
     previous: Option<Vec<i32>>,
     periods: Vec<i32>,
     bars: Vec<TimedBar>,
-    revisions: Vec<u32>,
+    metadata: Vec<BarMetadata>,
     plan: CandlePlan,
+    binding: Binding,
+    series: Option<SeriesId>,
 }
 
 impl State {
-    fn new(profile: &Profile) -> Result<Self, Error> {
+    fn compile(
+        binding: &Binding,
+        series: Option<&SeriesId>,
+        periods: &[i32],
+        revision: u64,
+        budget: usize,
+    ) -> Result<CandlePlan, Error> {
+        graph_call(|| match series {
+            Some(series) => CandlePlan::for_daily_series(
+                periods,
+                budget,
+                revision,
+                BoundIdentity {
+                    namespace: &binding.namespace,
+                    instance: &binding.instance,
+                },
+                series,
+            ),
+            None => CandlePlan::for_frame(periods, budget, Interval::Day, revision),
+        })
+    }
+
+    fn new(profile: &Profile, series: Option<&SeriesId>) -> Result<Self, Error> {
         let periods = &profile.periods;
         validate_periods(periods).map_err(computation)?;
-        let plan = CandlePlan::for_frame(
+        let plan = Self::compile(
+            &profile.binding,
+            series,
             periods,
-            plan_budget(profile.budget),
-            Interval::Day,
             profile.revision,
-        )
-        .map_err(computation)?;
+            plan_budget(profile.budget),
+        )?;
         Ok(Self {
             seq: 0,
             available_at: i64::MIN,
@@ -164,13 +215,15 @@ impl State {
             periods: periods.clone(),
             previous: None,
             bars: vec![],
-            revisions: vec![],
+            metadata: vec![],
             plan,
+            binding: profile.binding.clone(),
+            series: series.cloned(),
         })
     }
 
     fn replay_bytes(&self) -> Option<usize> {
-        let vectors = vec_bytes(&self.bars)?.checked_add(vec_bytes(&self.revisions)?)?;
+        let vectors = vec_bytes(&self.bars)?.checked_add(vec_bytes(&self.metadata)?)?;
         self.bars.iter().try_fold(vectors, |total, bar| {
             total.checked_add(bar.bar.date.capacity())
         })
@@ -183,13 +236,26 @@ impl State {
         candidate_budget: usize,
     ) -> Result<CandlePlan, Error> {
         validate_periods(periods).map_err(computation)?;
-        let mut candidate =
-            CandlePlan::for_frame(periods, candidate_budget, Interval::Day, revision)
-                .map_err(computation)?;
-        for (i, bar) in self.bars.iter().enumerate() {
-            candidate
-                .step(i as u64 + 1, bar.bar.close, Mode::Replay)
-                .map_err(computation)?;
+        let mut candidate = Self::compile(
+            &self.binding,
+            self.series.as_ref(),
+            periods,
+            revision,
+            candidate_budget,
+        )?;
+        for (i, (bar, metadata)) in self.bars.iter().zip(&self.metadata).enumerate() {
+            let id = graph_call(|| {
+                candidate.step_record(
+                    i as u64 + 1,
+                    metadata.sequence,
+                    metadata.revision,
+                    bar.bar.close,
+                    Mode::Replay,
+                )
+            })?;
+            if id.generation != revision || id.sequence != metadata.sequence {
+                return Err(Error::Invalid("graph evaluation identity"));
+            }
         }
         Ok(candidate)
     }
@@ -226,6 +292,9 @@ impl State {
                 volume,
                 detected_at,
             } => {
+                if persistence::day_key(&date)? != record.timestamp {
+                    return Err(Error::Invalid("journal date"));
+                }
                 let bar = Bar {
                     date,
                     open,
@@ -251,9 +320,12 @@ impl State {
                 let timed = TimedBar { bar, minute: 0 };
                 let mut replay = true;
                 match pos {
-                    Ok(i) if record.revision > self.revisions[i] => {
+                    Ok(i) if record.revision > self.metadata[i].revision => {
                         self.bars[i] = timed;
-                        self.revisions[i] = record.revision;
+                        self.metadata[i] = BarMetadata {
+                            revision: record.revision,
+                            sequence: record.sequence,
+                        };
                     }
                     Ok(_) => return Err(Error::Invalid("non-advancing correction")),
                     Err(i) => {
@@ -262,19 +334,36 @@ impl State {
                         }
                         replay = i != self.bars.len();
                         self.bars.insert(i, timed);
-                        self.revisions.insert(i, record.revision);
+                        self.metadata.insert(
+                            i,
+                            BarMetadata {
+                                revision: record.revision,
+                                sequence: record.sequence,
+                            },
+                        );
                     }
                 }
                 if replay {
                     self.plan = self.prepare(&self.periods, self.revision, plan_budget(budget))?;
                 } else {
-                    let values = self
-                        .plan
-                        .step(self.bars.len() as u64, close, mode)
-                        .map_err(computation)?;
+                    let evaluation = graph_call(|| {
+                        self.plan.step_record(
+                            self.bars.len() as u64,
+                            record.sequence,
+                            record.revision,
+                            close,
+                            mode,
+                        )
+                    })?;
+                    if evaluation.generation != self.revision
+                        || evaluation.sequence != record.sequence
+                    {
+                        return Err(Error::Invalid("graph evaluation identity"));
+                    }
+                    let values = self.plan.values();
                     if let Some(detected_at) = detected_at {
                         crossing = alerts::Crossing::detect(
-                            record.sequence,
+                            evaluation,
                             &self.bars[self.bars.len() - 1].bar.date,
                             detected_at,
                             previous,
@@ -306,7 +395,8 @@ impl State {
         let Some(last) = self.bars.last() else {
             return Ok(None);
         };
-        let context = terminal_analytics::review(&self.bars).map_err(computation)?;
+        let (atr, rsi) =
+            terminal_analytics::ferro::snapshot_indicators(&self.bars).map_err(computation)?;
         Ok(Some(Snapshot {
             binding: profile.binding.clone(),
             seq: self.seq,
@@ -321,8 +411,8 @@ impl State {
                 .copied()
                 .zip(self.plan.values().iter().copied())
                 .collect(),
-            atr: context.atr,
-            rsi: context.rsi,
+            atr,
+            rsi,
         }))
     }
 }
@@ -345,33 +435,54 @@ pub struct Runtime<J> {
 fn replay<J: RecoveryJournal>(
     journal: &J,
     profile: &Profile,
+    series: Option<&SeriesId>,
     key: &ProjectionKey,
     through: u64,
     mut crossings: Option<&mut Vec<alerts::Crossing>>,
 ) -> Result<(State, u64), Error> {
-    let (mut state, applied) = persistence::restore(journal, profile, key, through)?;
+    let mut restored = persistence::restore(journal, profile, series, key, through)?;
     let mut page = Vec::with_capacity(BATCH);
-    while state.seq < through {
-        let n = (through - state.seq).min(BATCH as u64) as usize;
+    while restored.state.seq < through {
+        let n = (through - restored.state.seq).min(BATCH as u64) as usize;
         journal
-            .read_events_into(&key.stream, state.seq, n, &mut page)
+            .read_events_into(&key.stream, restored.state.seq, n, &mut page)
             .map_err(storage)?;
         if page.is_empty() || page.len() > n {
             return Err(Error::Invalid("missing journal page"));
         }
         for record in &page {
-            if let Some(crossing) = state.apply(record, profile.budget, Mode::Replay)? {
-                if let Some(crossings) = &mut crossings {
-                    crossings.push(crossing);
+            if let Some(crossing) = restored.state.apply(record, profile.budget, Mode::Replay)? {
+                if record.record.sequence > restored.suppress_through {
+                    if let Some(crossings) = &mut crossings {
+                        crossings.push(crossing);
+                    }
                 }
             }
         }
     }
-    Ok((state, applied))
+    Ok((restored.state, restored.applied))
 }
 
 impl<J: RecoveryJournal> Runtime<J> {
     pub fn open(journal: J, profile: Profile) -> Result<Self, Error> {
+        if profile.binding.series.starts_with("series/1/") {
+            return Err(Error::Invalid("canonical series requires open_bound"));
+        }
+        Self::open_inner(journal, profile, None)
+    }
+
+    /// Open a series whose catalog and calendar were already confirmed by the caller.
+    pub fn open_bound(journal: J, profile: Profile, series: SeriesId) -> Result<Self, Error> {
+        if !CandlePlan::accepts_daily_series(&series)
+            || profile.binding.series != series.key()
+            || profile.binding.instrument != series.shape.instrument.code.as_str()
+        {
+            return Err(Error::Invalid("series binding"));
+        }
+        Self::open_inner(journal, profile, Some(series))
+    }
+
+    fn open_inner(journal: J, profile: Profile, series: Option<SeriesId>) -> Result<Self, Error> {
         let b = &profile.binding;
         if b.timeframe != "d1" || profile.revision == 0 {
             return Err(Error::Invalid("daily profile"));
@@ -393,12 +504,19 @@ impl<J: RecoveryJournal> Runtime<J> {
         let end = journal.cursor(&stream).map_err(storage)?;
         let key = ProjectionKey {
             namespace: alerts::namespace(&stream),
-            consumer_id: "daily.v1".into(),
+            consumer_id: format!("daily.v{}", terminal_application::snapshot::GRAPH_VERSION),
             config_generation: profile.revision,
             stream,
         };
         let mut crossings = Vec::new();
-        let (state, applied) = replay(&journal, &profile, &key, end, Some(&mut crossings))?;
+        let (state, applied) = replay(
+            &journal,
+            &profile,
+            series.as_ref(),
+            &key,
+            end,
+            Some(&mut crossings),
+        )?;
         let mut runtime = Self {
             journal,
             alert_prefix: alerts::id_prefix(&key.stream),
@@ -425,6 +543,22 @@ impl<J: RecoveryJournal> Runtime<J> {
         self.committed_rows
     }
 
+    /// Evaluation of the current committed graph for a retained date.
+    pub fn evaluation(&self, date: &str) -> Result<Option<(&str, EvaluationId)>, Error> {
+        if self.recovery_required {
+            return Err(Error::Closed);
+        }
+        Ok(self.state.lookup(date).ok().map(|i| {
+            (
+                &*self.key.stream,
+                EvaluationId {
+                    generation: self.state.revision,
+                    sequence: self.state.metadata[i].sequence,
+                },
+            )
+        }))
+    }
+
     /// Oldest pending notifications for this exact input stream.
     pub fn pending_alerts(&self, limit: usize) -> Result<Vec<OutboxMessage>, Error> {
         if self.recovery_required {
@@ -439,9 +573,19 @@ impl<J: RecoveryJournal> Runtime<J> {
         if through > self.applied {
             return Err(Error::Invalid("future cursor"));
         }
-        replay(&self.journal, &self.profile, &self.key, through, None)?
-            .0
-            .snapshot(&self.profile)
+        if through == self.applied {
+            return Ok(self.channel.snapshot().as_deref().cloned());
+        }
+        replay(
+            &self.journal,
+            &self.profile,
+            self.state.series.as_ref(),
+            &self.key,
+            through,
+            None,
+        )?
+        .0
+        .snapshot(&self.profile)
     }
 
     /// For an unversioned history source, changes receive local observation
@@ -458,7 +602,8 @@ impl<J: RecoveryJournal> Runtime<J> {
         for bar in bars {
             let revision = match self.state.lookup(&bar.date) {
                 Ok(i) if &self.state.bars[i].bar == bar => continue,
-                Ok(i) => self.state.revisions[i]
+                Ok(i) => self.state.metadata[i]
+                    .revision
                     .checked_add(1)
                     .ok_or(Error::Capacity("observation revision"))?,
                 Err(_) => 1,
@@ -486,6 +631,15 @@ impl<J: RecoveryJournal> Runtime<J> {
         self.ingest_candles(std::slice::from_ref(input), Some(detected_at))
     }
 
+    fn append_daily(&self, entries: &[JournalEntry]) -> Result<(), Error> {
+        self.journal
+            .append_events(&self.key.stream, entries)
+            .map_err(|error| match error {
+                JournalError::QueueFull => Error::Backpressure,
+                other => storage(other),
+            })
+    }
+
     fn ingest_candles(
         &mut self,
         input: &[ClosedBar],
@@ -511,7 +665,7 @@ impl<J: RecoveryJournal> Runtime<J> {
                     self.state
                         .lookup(&bar.date)
                         .ok()
-                        .map(|i| (self.state.revisions[i], &self.state.bars[i].bar))
+                        .map(|i| (self.state.metadata[i].revision, &self.state.bars[i].bar))
                 });
             if let Some((revision, old)) = existing {
                 if revision == event.revision && old == bar {
@@ -568,9 +722,7 @@ impl<J: RecoveryJournal> Runtime<J> {
         if records.is_empty() {
             return Ok(0);
         }
-        self.journal
-            .append_events(&self.key.stream, &records)
-            .map_err(storage)?;
+        self.append_daily(&records)?;
         self.recovery_required = true;
         let mut crossings = Vec::new();
         let mode = if detected_at.is_some() {
@@ -667,9 +819,7 @@ impl<J: RecoveryJournal> Runtime<J> {
             },
             revision,
         );
-        self.journal
-            .append_events(&self.key.stream, &[entry])
-            .map_err(storage)?;
+        self.append_daily(&[entry])?;
         self.recovery_required = true;
         self.state.activate(plan, periods, revision);
         self.state.seq = sequence;

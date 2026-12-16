@@ -7,6 +7,15 @@ thread. A full command queue returns `QueueFull` before accepting the command;
 the caller must apply backpressure or retry, not discard input. Pages stop at
 the requested row count or a byte budget. Continue to the first empty page.
 
+One open store admits at most nine concurrent calls (eight waiting, one
+executing) and reserves at most 32 MiB for their combined transport. The
+reservation starts before copying the input and lasts until the caller
+receives the result. It covers keys, payloads, vector capacity and up to
+1,024 diagnostic bytes per call. Reads reserve space for their largest
+permitted reply. The byte limit can therefore reject work even when a queue
+slot is free. Caller buffers, returned results, fixed channel overhead and
+SQLite's internal allocations are separate. See V227–228 for measurements.
+
 - Use the full source/route, partition and normalization lineage as the stream
   identity. Keep ingest sequences contiguous; corrections/finalizations get
   new sequences and preserve earlier revisions. A legacy `Record` carries no
@@ -29,6 +38,7 @@ the requested row count or a byte budget. Continue to the first empty page.
   another SQLite client while owned; use a local filesystem with SQLite locking.
 - Policy: WAL, `synchronous=FULL`, auto-checkpoint at 1,000 pages and a 16 MiB
   post-checkpoint retained journal size target (not a hard WAL growth limit).
-  These settings prioritize durability; they are not a performance claim.
-  Representative latency/throughput and checkpoint measurements remain a
-  deployment benchmark.
+  `sqlite_policy_and_wal_checkpoint_survive_reopen` reads these values on the
+  worker connection, commits input and checks checkpoint progress before and
+  after reopening. Run `python -B TESTS/performance/history_profiles.py
+  --profile backfill` on Windows for the bounded synthetic history workload.

@@ -201,7 +201,10 @@ pub enum Mode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StepContext {
     pub trigger: TriggerId,
+    /// Strictly increasing position in this plan run.
     pub sequence: u64,
+    /// Stable journal record identity, set only by the candle adapter.
+    pub journal_record: Option<std::num::NonZeroU64>,
     pub time: i64,
     pub revision: u64,
     pub generation: u64,
@@ -210,10 +213,10 @@ pub struct StepContext {
 
 /// Identity of a graph evaluation within one caller-owned input stream.
 ///
-/// The owner must use a stable generation and monotonically increasing,
-/// nonzero sequence for that stream. Different streams require an external
-/// namespace. A failed attempt can be retried with the same identity; the
-/// identity alone does not assert that the attempt committed.
+/// The owner must use a stable generation and a nonzero, unique cause for
+/// that stream. Ordinary plans use their monotonically increasing sequence;
+/// candle journal replay may supply a separate stable record. Different streams
+/// require an external namespace. An identity alone does not assert a commit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct EvaluationId {
     pub generation: u64,
@@ -224,7 +227,9 @@ impl StepContext {
     pub fn evaluation_id(self) -> EvaluationId {
         EvaluationId {
             generation: self.generation,
-            sequence: self.sequence,
+            sequence: self
+                .journal_record
+                .map_or(self.sequence, |record| record.get()),
         }
     }
 }
@@ -360,6 +365,10 @@ pub enum NodeDiagnostic {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StepError {
+    /// Ordinary plan entry points cannot override the evaluation cause.
+    ExplicitCauseNotAllowed,
+    /// A journal record identity must be nonzero.
+    InvalidCause,
     /// Positional evaluation is unavailable for an explicitly bound plan.
     BoundInputsRequired,
     /// A handle is foreign, stale, duplicated, or not at this trigger's slot.

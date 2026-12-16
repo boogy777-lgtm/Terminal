@@ -47,7 +47,7 @@ class ChartLoadTest {
         val (first, second) = runBlocking {
             withTimeout(TIMEOUT_MS) {
                 val first = preview(fast, null) as WorkspacePreview.Chart
-                first to (preview(slow, first) as WorkspacePreview.Chart)
+                first to (preview(slow, first.series) as WorkspacePreview.Chart)
             }
         }
         assertSame(first.series, second.series)
@@ -71,14 +71,17 @@ class ChartLoadTest {
                         val selected = cursor.intValue
                         Column(Modifier.fillMaxSize()) {
                             overlays.forEachIndexed { pane, periods ->
+                                val imageProbe = remember(pane, selected) {
+                                    Modifier.drawWithContent {
+                                        drawContent()
+                                        probe.afterDraw(pane, selected)
+                                    }
+                                }
                                 PriceChart(points, fast.binding.timeframe, periods, selected, first.series.brief,
                                     onInspect = { cursor.intValue = it },
                                     modifier = Modifier.weight(1f).fillMaxWidth()
-                                        .onPlaced { probe.bounds[pane] = it.boundsInWindow() }
-                                        .drawWithContent {
-                                            drawContent()
-                                            probe.afterDraw(pane, selected)
-                                        })
+                                        .onPlaced { probe.bounds[pane] = it.boundsInWindow() },
+                                    imageModifier = imageProbe)
                             }
                         }
                         LaunchedEffect(Unit) {
@@ -97,7 +100,7 @@ class ChartLoadTest {
                 .put("bars", points.size).put("charts", 2).put("close", close)
                 .put("peak_rss_bytes", peakRssBytes())
                 .put("managed_bytes", managed).put("native_bytes", native)
-                .put("frame_scope", "paired_compose_draw_completion_monotonic")
+                .put("frame_scope", "paired_ferrochart_image_draw_completion_monotonic")
                 .put("peak_rss_scope", "process_lifetime_VmHWM")
                 .put("heap_scope", "process_allocated_after_workload")
                 .put("fixture", fast.binding.series).put("warmup_frames", WARMUP)

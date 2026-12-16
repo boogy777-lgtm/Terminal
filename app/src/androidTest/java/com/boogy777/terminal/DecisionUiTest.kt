@@ -10,12 +10,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -182,6 +189,7 @@ class DecisionUiTest {
             PointV2(bar, List(5) { null }, null)
         }
         withChartModel { model ->
+            ui.waitUntil(20_000) { model.indicatorReady }
             val item = model.market.value.selected
             val market = Market(model.market.value.demo, item, mapOf(item.key to Quote(points, pending = false)),
                 start.plusDays(95), watchlist = listOf(item))
@@ -192,6 +200,7 @@ class DecisionUiTest {
             ui.runOnIdle {
                 model.openChart("d1")
                 model.interval(1)
+                model.updateIndicatorChain(emptyList())
             }
             assertMonthlyDepth()
             ui.activityRule.scenario.onActivity { activity ->
@@ -209,6 +218,9 @@ class DecisionUiTest {
             ui.onNodeWithText("101,00 ₽").assertExists()
             ui.onNodeWithText("195,00 ₽").assertDoesNotExist()
             // Far outside the latest viewport: the first wick must belong to day one.
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithTag(FERROCHART_READY, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
             ui.onNodeWithContentDescription("Свечной график и объём, 1 день")
                 .performTouchInput { click(Offset(1f, center.y)) }
             ui.onNodeWithText("100,00 ₽").assertExists()
@@ -220,12 +232,107 @@ class DecisionUiTest {
             assertMonthlyDepth()
             // The latest date is 6 April, so the one-month window starts on 6 March.
             val firstMonthly = points.first { it.bar.date == "2026-03-06" }
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithTag(FERROCHART_READY, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
             ui.onNodeWithContentDescription("Свечной график и объём, 1 день")
                 .performScrollTo()
                 .performTouchInput { click(Offset(1f, center.y)) }
             ui.onNodeWithText("164,00 ₽").assertExists()
             ui.onNodeWithText("1Д · ${firstMonthly.bar.timestamp("d1")}").assertExists()
             assertMonthlyDepth()
+            // SMA20 on the first visible date needs 19 closes outside the viewport.
+            ui.waitUntil(20_000) {
+                ui.onAllNodes(hasText("Индикаторы") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("Индикаторы").performScrollTo().performClick()
+            ui.onNodeWithText("SMA").performScrollTo().performClick()
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithText("154,50", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNode(hasText("FerroChart", substring = true) and hasText("154,50", substring = true))
+                .assertExists()
+            ui.waitUntil(20_000) {
+                ui.onAllNodes(hasText("+ шаг") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("+ шаг").performScrollTo().performClick()
+            ui.onNodeWithText("SMA").performScrollTo().performClick()
+            // The second SMA20 averages the preceding 20 SMA20 values, 135.50..154.50.
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithText("145,00", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNode(hasText("FerroChart", substring = true) and hasText("145,00", substring = true))
+                .assertExists()
+            ui.onNodeWithText("Отменить шаг").performScrollTo().performClick()
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithText("154,50", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("Период").performScrollTo().performClick()
+            ui.onNode(hasSetTextAction()).performTextReplacement("0")
+            ui.onNodeWithText("Применить").assertIsNotEnabled()
+            ui.onNode(hasSetTextAction()).performTextReplacement("20")
+            ui.onNodeWithText("Применить").performClick()
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithText("154,50", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithContentDescription("Сбросить индикаторы").performScrollTo().performClick()
+            ui.onNodeWithText("FerroChart", substring = true).assertDoesNotExist()
+            ui.onNodeWithText("Индикаторы").performScrollTo().performClick()
+            ui.onNodeWithText("BOLL").performScrollTo().performClick()
+            ui.waitUntil(20_000) {
+                ui.onAllNodes(hasText("+ шаг") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("+ шаг").performScrollTo().performClick()
+            ui.onNodeWithText("Линия 2").performClick()
+            ui.onNodeWithText("VWAP").performScrollTo().assertIsNotEnabled()
+            ui.onNodeWithText("SMA").performScrollTo().performClick()
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithText("Цепочка: BOLL → линия 2 → SMA").fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("Цепочка: BOLL → линия 2 → SMA").assertExists()
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithText("145,00", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNode(hasText("FerroChart", substring = true) and hasText("145,00", substring = true))
+                .assertExists()
+            ui.onNodeWithContentDescription("Сбросить индикаторы").performScrollTo().performClick()
+        }
+    }
+
+    @Test
+    fun indicatorDocumentSurvivesNavigationAndNewSessionButInvalidDataIsNotRestored() = withChartModel { model ->
+        val prefs = ui.activity.getSharedPreferences("study-restoration-test", Context.MODE_PRIVATE)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val steps = listOf(ChartModel.Step("boll", period = 20), ChartModel.Step("sma", "mid", 3, 2))
+        val canonical = """{"algorithm":"ferrochart-indicators/0.8.0","steps":[{"name":"boll","period":20},{"name":"sma","input":"mid","period":3}]}"""
+        lateinit var first: TerminalSession
+        lateinit var restored: TerminalSession
+        lateinit var invalid: TerminalSession
+        try {
+            ui.runOnIdle {
+                prefs.edit().clear().commit()
+                first = TerminalSession(ui.activity.application as TerminalApplication, scope, prefs, model.book, null)
+            }
+            ui.waitUntil(20_000) { first.indicatorReady }
+            ui.runOnIdle { first.updateIndicatorChain(steps) }
+            ui.waitUntil(20_000) { prefs.getString("indicatorStudy", null) == canonical }
+            ui.runOnIdle {
+                first.navigate(Destination.CHART)
+                first.navigate(Destination.OVERVIEW)
+                first.navigate(Destination.CHART)
+                assertEquals(steps, first.indicatorChain)
+                restored = TerminalSession(ui.activity.application as TerminalApplication, scope, prefs, model.book, null)
+            }
+            ui.waitUntil(20_000) { restored.indicatorReady }
+            ui.runOnIdle {
+                assertEquals(steps, restored.indicatorChain)
+                prefs.edit().putString("indicatorStudy", """{"algorithm":"future","steps":[{"name":"ema"}]}""").commit()
+                invalid = TerminalSession(ui.activity.application as TerminalApplication, scope, prefs, model.book, null)
+            }
+            ui.waitUntil(20_000) { invalid.indicatorReady }
+            ui.runOnIdle { assertEquals(emptyList<ChartModel.Step>(), invalid.indicatorChain) }
+        } finally {
+            ui.runOnIdle { scope.cancel(); prefs.edit().clear().commit() }
         }
     }
 
@@ -254,6 +361,66 @@ class DecisionUiTest {
         ui.onNodeWithText("Подтверждён").assertDoesNotExist()
         ui.onNodeWithText("Повторить загрузку").performClick()
         ui.onNodeWithText("Подтверждён").assertExists()
+    }
+
+    // Round 19, API 26+ PixelCopy: every checkbox must change the rendered chart.
+    @Test
+    @SdkSuppress(minSdkVersion = 26)
+    fun methodologyKeepsPeriodsAndScrollAndControlsEachChartLayer() = withChartModel { model ->
+        val original = model.chartLayers
+        val periods = model.enabled
+        val book = model.book
+        val prefs = ui.activity.getSharedPreferences("viewer", Context.MODE_PRIVATE)
+        val rules = ui.onNode(hasText("Правила разбора") and hasText("Методика"))
+        fun chart(): Bitmap {
+            ui.waitUntil(20_000) {
+                ui.onAllNodesWithTag(FERROCHART_READY, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            return ui.onNodeWithTag(FERROCHART_READY, useUnmergedTree = true)
+                .performScrollTo().captureToImage().asAndroidBitmap()
+        }
+        try {
+            ui.runOnIdle {
+                model.switchSource(true)
+                if (book.active.items.isEmpty()) model.updateLists(book.add(book.activeId, instruments.take(1)))
+                model.openChart("d1")
+                if (21 !in periods) model.toggle(21)
+                for (layer in ChartLayer.entries) model.showLayer(layer, true)
+            }
+            ui.waitUntil(20_000) { model.market.value.study("d1")?.usableBrief != null }
+            val brief = model.market.value.study("d1")?.usableBrief
+            tab("Ещё").performClick()
+            rules.performScrollTo().performClick()
+            Destination.entries.forEach { tab(it.title).assertIsDisplayed() }
+            for (layer in ChartLayer.entries) {
+                ui.onNode(hasText(layer.title) and isToggleable()).performScrollTo()
+                    .assertIsOn().performClick().assertIsOff()
+                assertFalse(prefs.getBoolean(layer.preference, true))
+            }
+            ui.onNodeWithText("RISK_UNKNOWN").performScrollTo()
+            ui.activityRule.scenario.recreate()
+            ui.onNodeWithText("RISK_UNKNOWN").assertIsDisplayed()
+            ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
+            rules.assertIsDisplayed()
+            tab("График").performClick()
+            ui.onNodeWithText("Настроить EMA").assertExists()
+            var previous = chart()
+            for (layer in ChartLayer.entries) {
+                ui.runOnIdle { model.showLayer(layer, true) }
+                val next = chart()
+                assertFalse(layer.name, previous.sameAs(next))
+                previous = next
+            }
+            ui.onNodeWithText("EMA (21)").assertExists()
+            assertEquals(periods + 21, model.enabled)
+            assertEquals(brief, model.market.value.study("d1")?.usableBrief)
+        } finally {
+            ui.runOnIdle {
+                if (21 !in periods) model.toggle(21)
+                for (layer in ChartLayer.entries) model.showLayer(layer, layer in original)
+                model.updateLists(book)
+            }
+        }
     }
 
     @Test

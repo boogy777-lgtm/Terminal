@@ -8,10 +8,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.terminal_ffi.OwnerFeedV1
 import uniffi.terminal_ffi.decodeSnapshotV1
 import uniffi.terminal_ffi.encodeSnapshotV1
 import java.io.Closeable
@@ -121,16 +123,40 @@ class OwnerUiTest {
         val token = UUID.randomUUID().toString()
         Peer(token).use { peer ->
             val client = OwnerClient(peer.port, token)
-            assertThrows(AccessDenied::class.java) {
-                runBlocking { OwnerClient(peer.port, token.reversed()).fetch() }
+            OwnerFeedV1().use { feed ->
+                val reader = OwnerFeedReader()
+                assertThrows(AccessDenied::class.java) {
+                    runBlocking { OwnerClient(peer.port, token.reversed()).fetch(feed, reader) }
+                }
+                for (stage in listOf("redirect", "oversize")) {
+                    peer.stage = stage
+                    assertThrows(InvalidPublication::class.java) {
+                        runBlocking { client.fetch(feed, reader) }
+                    }
+                }
+                peer.stage = "version"
+                assertThrows(uniffi.terminal_ffi.SnapshotV1Exception.UnsupportedVersion::class.java) {
+                    runBlocking { client.fetch(feed, reader) }
+                }
             }
-            for (stage in listOf("redirect", "oversize")) {
-                peer.stage = stage
-                assertThrows(InvalidPublication::class.java) { runBlocking { client.fetch() } }
-            }
-            peer.stage = "version"
-            assertThrows(uniffi.terminal_ffi.SnapshotV1Exception.UnsupportedVersion::class.java) {
-                runBlocking { client.fetch() }
+        }
+    }
+
+    @Test
+    fun ownerClientUsesFeedForAlertsAndDropsMismatchedPages() {
+        val token = UUID.randomUUID().toString()
+        Peer(token).use { peer ->
+            OwnerFeedV1().use { feed ->
+                val client = OwnerClient(peer.port, token)
+                val reader = OwnerFeedReader()
+                peer.stage = "alerts"
+                assertNotNull(runBlocking { client.fetch(feed, reader) }.alerts)
+                peer.stage = "alerts-stale"
+                assertNull(runBlocking { client.fetch(feed, reader) }.alerts)
+                peer.stage = "alerts-denied"
+                assertThrows(AccessDenied::class.java) {
+                    runBlocking { client.fetch(feed, reader) }
+                }
             }
         }
     }
@@ -156,21 +182,31 @@ class OwnerUiTest {
                         val request = reader.readLine()
                         val headers = generateSequence { reader.readLine() }.takeWhile { it.isNotEmpty() }.toList()
                         val state = stage
+                        val isAlert = request == "GET /v1/alerts HTTP/1.1"
                         val code = when {
-                            request != "GET /v1/snapshot HTTP/1.1" -> 404
                             "Authorization: Bearer $token" !in headers -> 401
+                            isAlert && state == "alerts-denied" -> 403
+                            isAlert && state.startsWith("alerts") -> 200
+                            request != "GET /v1/snapshot HTTP/1.1" -> 404
                             state == "disconnect" -> 503
                             state == "redirect" -> 302
                             else -> 200
                         }
-                        val body = when (state) {
+                        val body = if (isAlert) {
+                            val id = if (state == "alerts-stale") "different"
+                                else JSONObject(demo.decodeToString()).getString("snapshot_id")
+                            """{"version":1,"snapshot_id":"$id","more":false,"alerts":[]}""".toByteArray()
+                        } else when (state) {
                             "resume" -> next
                             "version" -> demo.decodeToString().replace("\"version\":1", "\"version\":2").toByteArray()
                             "oversize" -> ByteArray(65_537)
                             else -> demo // Both "initial" and "compatible" use the same v1 snapshot.
                         }
+                        val link = if (!isAlert && state.startsWith("alerts")) {
+                            "Link: </v1/alerts>; rel=\"alerts\"\r\n"
+                        } else ""
                         val head = "HTTP/1.1 $code Test\r\nContent-Type: application/json\r\n" +
-                            "Content-Length: ${body.size}\r\nConnection: close\r\nLocation: /other\r\n\r\n"
+                            "Content-Length: ${body.size}\r\nConnection: close\r\nLocation: /other\r\n$link\r\n"
                         socket.getOutputStream().apply { write(head.toByteArray()); write(body) }
                     }
                 } catch (_: IOException) {

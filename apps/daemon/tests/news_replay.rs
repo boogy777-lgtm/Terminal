@@ -1,8 +1,3 @@
-use std::{
-    fs, io,
-    path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
-};
 use terminal_application::{
     fixture,
     journal::{Journal, Record},
@@ -18,34 +13,6 @@ use terminal_storage::SqliteJournal;
 const AS_OF: i64 = 1_708_300_800;
 const LIVE_STREAM: &str = "news.v1:live:main";
 const RESEARCH_STREAM: &str = "news.v1:research:main";
-
-struct TestDir(PathBuf);
-
-impl TestDir {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir()
-                .join(format!("terminal-news-replay-{}-{id}", std::process::id()));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create test directory {}: {error}", path.display()),
-            }
-        }
-    }
-
-    fn open(&self) -> SqliteJournal {
-        SqliteJournal::open(self.0.join("journal.sqlite")).unwrap()
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn live() -> Namespace {
     Namespace::Live("main".into())
@@ -74,10 +41,10 @@ fn original() -> Extraction {
 
 #[test]
 fn sqlite_reopen_replays_live_inputs_without_replacing_the_original_output() {
-    let dir = TestDir::new();
+    let dir = tempfile::tempdir().unwrap();
     let original = original();
     let (decision_inputs, original_rows) = {
-        let journal = dir.open();
+        let journal = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
         let live = NewsLog::new(&journal, live()).unwrap();
         let receipt = live.record(1, &original).unwrap();
         let point = live.pin(AS_OF).unwrap();
@@ -105,7 +72,11 @@ fn sqlite_reopen_replays_live_inputs_without_replacing_the_original_output() {
         budget: 64 * 1024 * 1024,
     };
     let (at_decision, current, outbox) = {
-        let mut owner = Runtime::open(dir.open(), profile.clone()).unwrap();
+        let mut owner = Runtime::open(
+            SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap(),
+            profile.clone(),
+        )
+        .unwrap();
         let candles: Vec<_> = fixture::daily(41, 50)
             .into_iter()
             .enumerate()
@@ -131,7 +102,7 @@ fn sqlite_reopen_replays_live_inputs_without_replacing_the_original_output() {
     newer.completed_at = AS_OF + 10;
     newer.available_at = AS_OF + 11;
     let research_input = {
-        let journal = dir.open();
+        let journal = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
         let research = NewsLog::new(&journal, research()).unwrap();
         assert_eq!(journal.cursor(RESEARCH_STREAM).unwrap(), 0);
         let receipt = research.record(1, &newer).unwrap();
@@ -141,7 +112,7 @@ fn sqlite_reopen_replays_live_inputs_without_replacing_the_original_output() {
     };
 
     {
-        let journal = dir.open();
+        let journal = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
         let live = NewsLog::new(&journal, live()).unwrap();
         let research = NewsLog::new(&journal, research()).unwrap();
         let (point, receipt) = serde_json::from_slice(&decision_inputs).unwrap();
@@ -162,7 +133,11 @@ fn sqlite_reopen_replays_live_inputs_without_replacing_the_original_output() {
         assert_eq!(journal.read(RESEARCH_STREAM, 0, 8).unwrap(), research_rows);
     }
 
-    let owner = Runtime::open(dir.open(), profile).unwrap();
+    let owner = Runtime::open(
+        SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap(),
+        profile,
+    )
+    .unwrap();
     assert_eq!(
         owner.historical(at_decision.seq).unwrap().as_ref(),
         Some(at_decision.as_ref())
@@ -173,8 +148,8 @@ fn sqlite_reopen_replays_live_inputs_without_replacing_the_original_output() {
 
 #[test]
 fn replay_requires_both_durability_and_actual_availability() {
-    let dir = TestDir::new();
-    let journal = dir.open();
+    let dir = tempfile::tempdir().unwrap();
+    let journal = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     let live = NewsLog::new(&journal, live()).unwrap();
     let original = original();
     let before_append = live.pin(AS_OF).unwrap();
@@ -204,8 +179,8 @@ fn replay_requires_both_durability_and_actual_availability() {
 
 #[test]
 fn rejects_invalid_inputs_and_corrupt_journal_rows() {
-    let dir = TestDir::new();
-    let journal = dir.open();
+    let dir = tempfile::tempdir().unwrap();
+    let journal = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     let live = NewsLog::new(&journal, live()).unwrap();
     let original = original();
     assert!(NewsLog::new(&journal, Namespace::Research("\0".into())).is_err());

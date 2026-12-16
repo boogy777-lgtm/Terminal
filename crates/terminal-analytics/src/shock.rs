@@ -46,7 +46,7 @@ pub struct ShockState {
     pub normalized_move: Option<f64>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Detector {
     recovery: f64,
     warning: f64,
@@ -84,6 +84,18 @@ impl Detector {
     pub fn acknowledge(&mut self) -> ShockState {
         self.state.acknowledged = self.state.phase != Phase::Normal;
         self.state
+    }
+
+    /// Discard the current condition after an explicitly reported discontinuity.
+    /// Keep chronology so that old observations cannot become new ones.
+    pub fn reset(&mut self) {
+        self.recovered_since = None;
+        self.state = ShockState {
+            phase: Phase::Normal,
+            direction: None,
+            acknowledged: false,
+            normalized_move: None,
+        };
     }
 
     pub fn observe(&mut self, input: ShockInput) -> Result<ShockState, Error> {

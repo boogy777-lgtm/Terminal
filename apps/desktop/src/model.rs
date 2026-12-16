@@ -95,6 +95,8 @@ pub struct Tab {
     pub volume: bool,
     pub grid: bool,
     pub events: bool,
+    #[serde(default)]
+    pub spread: bool,
 }
 
 impl Tab {
@@ -108,6 +110,7 @@ impl Tab {
             volume: true,
             grid: true,
             events: true,
+            spread: false,
         }
     }
 
@@ -116,11 +119,13 @@ impl Tab {
         primary: Symbol,
         pinned: Option<Symbol>,
         events: bool,
+        spread: bool,
     ) -> Self {
         let mut tab = Self::new(name, primary);
         tab.pinned = pinned.map(View::new);
         tab.columns = pinned.is_some();
         tab.events = events;
+        tab.spread = spread;
         tab
     }
 
@@ -176,11 +181,13 @@ pub struct Workspace {
 
 impl Default for Workspace {
     fn default() -> Self {
+        let mut overview = Tab::new("Обзор", Symbol::Sber);
+        overview.spread = true;
         Self {
             version: 1,
             tabs: vec![
-                Tab::new("Обзор", Symbol::Sber),
-                Tab::from_bindings("Сравнение", Symbol::Sber, Some(Symbol::Gazp), true),
+                overview,
+                Tab::from_bindings("Сравнение", Symbol::Sber, Some(Symbol::Gazp), true, false),
             ],
             active: 0,
             watch: Symbol::ALL.to_vec(),
@@ -189,7 +196,7 @@ impl Default for Workspace {
 }
 
 pub fn valid_name(name: &str) -> bool {
-    !name.trim().is_empty() && name.chars().count() <= 24 && !name.contains(char::is_control)
+    name.chars().nth(24).is_none() && !name.trim().is_empty() && !name.contains(char::is_control)
 }
 
 impl Workspace {

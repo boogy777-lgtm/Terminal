@@ -1,6 +1,6 @@
 use crate::format::{Definition, Layer, Operation, ParameterPatch, PriceBasis, RegionPatch};
 use crate::{
-    fingerprint, id_check, invalid, ConfigError, RegionParameters, ResolvedRegion, ValueSource,
+    content_hash, id_check, invalid, ConfigError, RegionParameters, ResolvedRegion, ValueSource,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use terminal_domain::multiscale::{validate_periods, Source};
@@ -37,7 +37,7 @@ fn defaults(definition: Definition) -> RegionParameters {
 }
 
 pub(crate) fn module_hash(definition: Definition) -> Result<String, ConfigError> {
-    fingerprint(&(
+    content_hash(&(
         definition,
         true,
         defaults(definition),
@@ -257,6 +257,7 @@ impl State {
         );
         let ops = check_operations(&layer.operations, &self.regions, at)?;
         for (id, update) in &layer.regions {
+            let update = &update.0;
             id_check(at, id)?;
             if ops.contains_key(id.as_str()) {
                 return Err(invalid(
@@ -292,6 +293,7 @@ impl State {
             let Some(replacement) = replacement else {
                 return Ok(None);
             };
+            let replacement = &replacement.0;
             let at = format!("{at} region {id}");
             let definition = replacement
                 .definition

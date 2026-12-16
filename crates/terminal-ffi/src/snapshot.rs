@@ -1,13 +1,11 @@
 use std::fmt;
 use terminal_application::snapshot::{Binding, Quality, Snapshot};
-use terminal_protocol::{decode, encode, ProtocolError, VERSION};
+use terminal_protocol::{decode, encode, ProtocolError, GRAPH_VERSION, PRICE_SCALE, VERSION};
 
-// The v1 protocol decoder admits only this graph and scale. The wire tests
-// below keep these FFI-visible metadata values aligned with the encoder.
+// The v1 FFI remains pinned to the v1 protocol, not a future wire format.
 const WIRE_VERSION: u16 = 1;
-const GRAPH_VERSION: &str = "1";
-const PRICE_SCALE: u8 = 4;
 const _: () = assert!(VERSION == WIRE_VERSION);
+const _: () = assert!(PRICE_SCALE == 4);
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RemoteSnapshotV1 {
@@ -61,6 +59,16 @@ pub enum SnapshotReadingReasonV1 {
 impl SnapshotReadingReasonV1 {
     fn for_ema(value: Option<f64>) -> Option<Self> {
         value.is_none().then_some(Self::Warmup)
+    }
+}
+
+impl From<(i32, Option<f64>)> for SnapshotReadingV1 {
+    fn from((period, value): (i32, Option<f64>)) -> Self {
+        Self {
+            period,
+            value,
+            reason: SnapshotReadingReasonV1::for_ema(value),
+        }
     }
 }
 
@@ -139,14 +147,7 @@ impl From<Snapshot> for RemoteSnapshotV1 {
                 Quality::Reconstructed => SnapshotQualityV1::Reconstructed,
             },
             close,
-            ema: ema
-                .into_iter()
-                .map(|(period, value)| SnapshotReadingV1 {
-                    period,
-                    value,
-                    reason: SnapshotReadingReasonV1::for_ema(value),
-                })
-                .collect(),
+            ema: ema.into_iter().map(Into::into).collect(),
             atr,
             rsi,
         }
@@ -266,9 +267,19 @@ mod tests {
     fn version_and_number_failures_are_typed() {
         let wire = encode(&sample()).unwrap();
         let text = std::str::from_utf8(&wire).unwrap();
+        for graph in ["1", "3"] {
+            let mut dto: RemoteSnapshotV1 = sample().into();
+            dto.graph_version = graph.into();
+            assert_eq!(
+                encode_snapshot_v1(dto),
+                Err(SnapshotV1Error::UnsupportedVersion)
+            );
+        }
         for (old, new) in [
             (r#""version":1"#, r#""version":2"#),
-            (r#""graph_version":"1""#, r#""graph_version":"2""#),
+            (r#""graph_version":"2""#, r#""graph_version":"1""#),
+            (r#""graph_version":"2""#, r#""graph_version":"3""#),
+            (r#""model_version":null"#, r#""model_version":"unknown""#),
         ] {
             assert_eq!(
                 decode_snapshot_v1(text.replace(old, new).into_bytes()),

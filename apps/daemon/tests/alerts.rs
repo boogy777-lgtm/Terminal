@@ -1,12 +1,8 @@
 //! AT-42 / REC-10, round 8. `cargo test --offline --locked -j 2 -p terminal-daemon --test alerts`
 //! Windows x64, Rust 1.100.1, workspace-pinned bundled SQLite, synthetic fixture.daily.v1.
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::path::Path;
 use terminal_application::{
-    analyze_reviewed_v1, fixture,
+    fixture,
     journal::{
         ApplyOutcome, Checkpoint, HistoryRange, Journal, JournalEntry, JournalError, OutboxMessage,
         ProjectionKey, Record, RecoveryJournal,
@@ -20,6 +16,7 @@ use terminal_research::{
     hypotheses::{Definition, EmaRule},
     Scope,
 };
+use terminal_runtime::analyze_reviewed_v1;
 use terminal_runtime::{
     forecast::{
         EventDispatch, EventKind, EventPermission, EventPolicy, Inputs, TargetSeries, View,
@@ -36,36 +33,6 @@ const UP: usize = 280;
 const STREAM: &str = "candles.v1:Demo:1:4:demo:5:owner:4:SBER:18:fixture.daily.v1:1:2:d1";
 const REVIEW_PERIODS: [i32; 2] = [50, 21];
 type Result<T> = std::result::Result<T, JournalError>;
-
-struct TestDir(PathBuf);
-
-impl TestDir {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "terminal-daemon-alerts-{}-{id}",
-                std::process::id()
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create test directory {}: {error}", path.display()),
-            }
-        }
-    }
-
-    fn database(&self) -> PathBuf {
-        self.0.join("journal.sqlite")
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn profile() -> Profile {
     Profile {
@@ -299,7 +266,14 @@ fn touching_ema21_is_silent_and_leaving_it_crosses_in_both_paths() {
 
 #[test]
 fn large_close_crossings_match_review_without_rounding_the_close() {
-    let base = (1_i64 << 53) + 4;
+    // At +4, FerroChart's f64 seed rounds down by two units. Neither
+    // following close is below that EMA, so there must be no false cross.
+    let rounded = (1_i64 << 53) + 4;
+    let review = assert_price_path(rounded, &[rounded - 1, rounded + 1], &[]);
+    assert_eq!(review.series.points[49].ema[1], Some((rounded - 2) as f64));
+
+    // The seed at +32 is exact; both +/-1 still round to it as f64.
+    let base = (1_i64 << 53) + 32;
     assert_price_path(
         base,
         &[base - 1, base + 1],
@@ -380,8 +354,8 @@ fn warmup_and_historical_paths_do_not_emit_alerts() {
 
 #[test]
 fn sqlite_pending_page_follows_the_open_stream_not_just_its_namespace() {
-    let dir = TestDir::new();
-    let db = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("journal.sqlite");
     let left = profile();
     let mut right = left.clone();
     right.binding.instance = "other-owner".into();
@@ -414,8 +388,8 @@ fn sqlite_pending_page_follows_the_open_stream_not_just_its_namespace() {
 
 #[test]
 fn legacy_checkpoint_is_a_seed_not_a_source_of_new_alerts() {
-    let dir = TestDir::new();
-    let db = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("journal.sqlite");
     let profile = profile();
     let inputs = events(UP);
     {
@@ -448,9 +422,9 @@ fn legacy_checkpoint_is_a_seed_not_a_source_of_new_alerts() {
 
 #[test]
 fn sqlite_rollback_and_restart_recover_the_exact_alert_once() {
-    let dir = TestDir::new();
-    let db = dir.database();
-    let baseline_db = dir.0.join("baseline.sqlite");
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("journal.sqlite");
+    let baseline_db = dir.path().join("baseline.sqlite");
     let profile = profile();
     let inputs = events(DOWN);
     let expected = {
@@ -538,7 +512,13 @@ fn sqlite_rollback_and_restart_recover_the_exact_alert_once() {
     }
     let journal = SqliteJournal::open(&db).unwrap();
     journal
-        .acknowledge_outbox(&format!("daily-alerts.v1:{STREAM}"), &expected[0].id)
+        .acknowledge_outbox(
+            &format!(
+                "daily-alerts.v{}:{STREAM}",
+                terminal_application::snapshot::GRAPH_VERSION
+            ),
+            &expected[0].id,
+        )
         .unwrap();
     drop(journal);
     let runtime = open(&db, &profile);
@@ -551,8 +531,8 @@ fn sqlite_rollback_and_restart_recover_the_exact_alert_once() {
 
 #[test]
 fn sqlite_lost_commit_ack_does_not_expose_outbox_ahead_of_snapshot() {
-    let dir = TestDir::new();
-    let db = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("journal.sqlite");
     let profile = profile();
     let inputs = events(DOWN);
     {
@@ -588,8 +568,8 @@ fn sqlite_lost_commit_ack_does_not_expose_outbox_ahead_of_snapshot() {
 
 #[test]
 fn sqlite_failed_correction_batch_preserves_committed_history() {
-    let dir = TestDir::new();
-    let db = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("journal.sqlite");
     let profile = profile();
     let inputs = events(3);
     let mut correction = inputs[0].clone();
@@ -629,8 +609,8 @@ fn sqlite_failed_correction_batch_preserves_committed_history() {
 
 #[test]
 fn sqlite_failed_activation_keeps_all_projection_reads_committed() {
-    let dir = TestDir::new();
-    let db = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("journal.sqlite");
     let profile = profile();
     let scope = forecast_scope(&profile);
     let input = events(1).pop().unwrap();
@@ -695,8 +675,8 @@ fn sqlite_failed_activation_keeps_all_projection_reads_committed() {
 
 #[test]
 fn sqlite_failed_activation_without_bars_keeps_committed_revision() {
-    let dir = TestDir::new();
-    let db = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("journal.sqlite");
     let profile = profile();
     {
         let mut runtime = Runtime::open(
@@ -725,7 +705,7 @@ fn sqlite_failed_activation_without_bars_keeps_committed_revision() {
 
 #[test]
 fn sqlite_forecast_append_rollback_and_lost_ack_are_replay_safe() {
-    let dir = TestDir::new();
+    let dir = tempfile::tempdir().unwrap();
     let profile = profile();
     let scope = forecast_scope(&profile);
     let input = events(1).pop().unwrap();
@@ -733,7 +713,7 @@ fn sqlite_forecast_append_rollback_and_lost_ack_are_replay_safe() {
         ("abort-forecast", CommitBehavior::AbortForecast, false),
         ("lost-forecast-ack", CommitBehavior::LostForecastAck, true),
     ] {
-        let db = dir.0.join(format!("{name}.sqlite"));
+        let db = dir.path().join(format!("{name}.sqlite"));
         let publication;
         {
             let mut runtime = Runtime::open(
@@ -796,8 +776,8 @@ fn sqlite_forecast_append_rollback_and_lost_ack_are_replay_safe() {
 
 #[test]
 fn sqlite_news_survives_interrupted_event_forecast_without_partial_publication() {
-    let dir = TestDir::new();
-    let db = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("journal.sqlite");
     let profile = profile();
     let scope = forecast_scope(&profile);
     let input = events(1).pop().unwrap();
@@ -995,6 +975,7 @@ impl RecoveryJournal for TestJournal {
                 assert!(outbox.is_empty());
                 let legacy = ProjectionKey {
                     namespace: "demo".into(),
+                    consumer_id: "daily.v1".into(),
                     ..key.clone()
                 };
                 self.0.commit(&legacy, expected, checkpoint, outbox)

@@ -5,11 +5,12 @@ import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import uniffi.terminal_ffi.OwnerBatchV1
+import uniffi.terminal_ffi.OwnerFeedV1
+import uniffi.terminal_ffi.OwnerUpdateV1
 import uniffi.terminal_ffi.PendingAlertsV1
 import uniffi.terminal_ffi.RemoteSnapshotV1
 import uniffi.terminal_ffi.SnapshotV1Exception
-import uniffi.terminal_ffi.decodeAlertsV1
-import uniffi.terminal_ffi.decodeSnapshotV1
 
 private const val maxSnapshotBytes = 64 * 1024L
 
@@ -27,6 +28,48 @@ internal class InvalidPublication : IOException()
 
 internal data class OwnerPublication(val snapshot: RemoteSnapshotV1, val alerts: PendingAlertsV1?)
 
+// One instance per feed/collection. Native owns validation and delta selection;
+// this side reconstructs the full value before any flow conflation.
+internal class OwnerFeedReader {
+    var cursor: ULong? = null
+        private set
+    var snapshot: RemoteSnapshotV1? = null
+        private set
+    var resynced: Boolean = false
+        private set
+
+    fun reset() {
+        cursor = null
+    }
+
+    fun accept(batch: OwnerBatchV1): RemoteSnapshotV1 {
+        val previous = snapshot
+        val update = batch.update
+        val next = when (update) {
+            is OwnerUpdateV1.Full -> update.snapshot
+            OwnerUpdateV1.Unchanged -> {
+                if (cursor == null || previous == null || batch.cursor != cursor) throw InvalidPublication()
+                previous
+            }
+            is OwnerUpdateV1.Delta -> {
+                if (cursor == null || previous == null || previous.seq == ULong.MAX_VALUE ||
+                    update.seq != previous.seq + 1uL
+                ) throw InvalidPublication()
+                val changed = update.ema.associateBy { it.period }
+                previous.copy(
+                    seq = update.seq, asOf = update.asOf, availableAt = update.availableAt,
+                    close = update.close, atr = update.atr, rsi = update.rsi,
+                    ema = previous.ema.map { changed[it.period] ?: it },
+                )
+            }
+        }
+        cursor = batch.cursor
+        snapshot = next
+        resynced = previous != null && update is OwnerUpdateV1.Full
+        return next
+    }
+}
+
 // Keep the credential out of generated toString(), saved state, URLs and errors.
 internal class OwnerClient(port: Int, private val token: String) {
     init {
@@ -35,13 +78,14 @@ internal class OwnerClient(port: Int, private val token: String) {
 
     private val origin = "http://127.0.0.1:$port/v1"
 
-    suspend fun fetch(): OwnerPublication {
+    suspend fun fetch(feed: OwnerFeedV1, reader: OwnerFeedReader): OwnerPublication {
         val (bytes, offered) = get("snapshot")
-        val snapshot = decodeSnapshotV1(bytes)
+        val batch = feed.nextBatch(reader.cursor, bytes)
+        val snapshot = reader.accept(batch)
         if (!offered) return OwnerPublication(snapshot, null)
         // A tick can win the race between GETs. Never attach a page from a different snapshot.
         val alerts = try {
-            decodeAlertsV1(get("alerts").first, snapshot)
+            feed.alerts(batch.cursor, get("alerts").first)
         } catch (e: AccessDenied) {
             throw e
         } catch (_: SnapshotV1Exception) {

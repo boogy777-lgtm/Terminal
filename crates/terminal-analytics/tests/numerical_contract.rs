@@ -8,10 +8,6 @@ use terminal_domain::{
     Bar, SeriesError,
 };
 
-// S49 / terminal.context.v1 uses pinned Yata 0.7.0. Check the effective type
-// without reading manifests or using Yata to calculate the reference values.
-const _: yata::core::PeriodType = 0_u32;
-
 const TOLERANCE: f64 = 1e-10; // Absolute; allows f64 rounding and fused updates.
 const MIXED: [[i64; 4]; 12] = [
     [100, 104, 97, 101],
@@ -69,17 +65,15 @@ fn near_adx(actual: Adx, [value, plus_di, minus_di]: [f64; 3]) {
     near("-DI", actual.minus_di, minus_di);
 }
 
-// Exact Python Fraction reference for the mixed fixture, independent of Rust
-// and Yata: with q=1-1/N, smooth k updates as q^k*seed + (1-q)*sum(q^(k-j)*x_j)
-// for j=1..k. First six TRs [7,10,15,19,6,15]; +DM [5,0,0,0,12] and -DM
-// [0,6,0,0,0] after the first bar. RMA seeds: TR=7, DM=ADX=0; DI=DM/TR,
-// DX=abs(+DM_smooth - -DM_smooth)/(+DM_smooth + -DM_smooth), or 0 at zero sum.
-// ATR/RSI seed the first N ranges/deltas by mean; EMA uses q=1-2/(N+1).
-const FIRST_ADX: [f64; 3] = [230_369.0 / 508_599.0, 1052.0 / 2967.0, 48.0 / 989.0];
+// Independent exact-rational oracle from FerroChart 0.8.0's published kernels:
+// first TR/DM and close delta are absent, Wilder sums seed after N moves;
+// ATR/RSI use the mean of N moves, ADX the mean of N DX values.
+// EMA seeds from N closes, then uses alpha=2/(N+1). DI and ADX are fractions.
+const FIRST_ADX: [f64; 3] = [181.0 / 627.0, 128.0 / 347.0, 24.0 / 347.0];
 
 #[test]
-fn v1_mixed_golden_separates_ema_atr_rsi_seeds_and_adx_warmup() {
-    assert_eq!(NUMERICAL_CONTRACT, "terminal.context.v1");
+fn v2_mixed_golden_separates_ema_atr_rsi_seeds_and_adx_warmup() {
+    assert_eq!(NUMERICAL_CONTRACT, "terminal.context.ferrochart-0.8.0.v2");
     let rows = mixed(8);
     let at = |n| review_with(&rows[..n], settings(3, &[3])).unwrap();
     for n in 0..3 {
@@ -91,28 +85,33 @@ fn v1_mixed_golden_separates_ema_atr_rsi_seeds_and_adx_warmup() {
         );
     }
     let seeded = at(3);
-    near("ATR seed", seeded.atr.unwrap(), 32.0 / 3.0);
+    assert!(seeded.atr.is_none());
     near("EMA seed", seeded.ema[0].value.unwrap(), 304.0 / 3.0);
     assert!(seeded.rsi.is_none());
     assert!(seeded.adx.is_none());
+    near("ATR seed", at(4).atr.unwrap(), 44.0 / 3.0);
     near("RSI seed", at(4).rsi.unwrap(), 48.0);
     assert!(at(4).adx.is_none());
     assert!(at(5).adx.is_none());
 
     let ready = at(6);
     assert_eq!(ready.candle.unwrap().volume, 0);
-    near("ATR", ready.atr.unwrap(), 997.0 / 81.0);
+    near("ATR", ready.atr.unwrap(), 347.0 / 27.0);
     near("RSI", ready.rsi.unwrap(), 16_500.0 / 217.0);
     near("EMA", ready.ema[0].value.unwrap(), 320.0 / 3.0);
     near_adx(ready.adx.unwrap(), FIRST_ADX);
     near_adx(
         at(8).adx.unwrap(),
-        [0.219_753_497_306_253_1, 4937.0 / 25_233.0, 1650.0 / 8411.0],
+        [
+            528_221_627.0 / 3_626_897_175.0,
+            593.0 / 2873.0,
+            582.0 / 2873.0,
+        ],
     );
 }
 
 #[test]
-fn v1_adx_fractional_thresholds_survive_price_rescaling_and_rebasing() {
+fn v2_adx_fractional_thresholds_survive_price_rescaling_and_rebasing() {
     let mut rows = mixed(9);
     for row in &mut rows {
         let b = &mut row.bar;
@@ -124,20 +123,40 @@ fn v1_adx_fractional_thresholds_survive_price_rescaling_and_rebasing() {
     let at = |n| review_with(&rows[..n], settings(3, &[])).unwrap();
     let first = at(6);
     near_adx(first.adx.unwrap(), FIRST_ADX);
-    near("scaled ATR", first.atr.unwrap(), 37.0 * 997.0 / 81.0);
+    near("scaled ATR", first.atr.unwrap(), 37.0 * 347.0 / 27.0);
     near("unscaled RSI", first.rsi.unwrap(), 16_500.0 / 217.0);
 
     // A caller with UI levels 20/25 must use 0.20/0.25 against this API.
     let above = first.adx.unwrap().value;
-    let between = at(8).adx.unwrap().value;
-    let below = at(9).adx.unwrap().value;
+    let between = at(7).adx.unwrap().value;
+    let below = at(8).adx.unwrap().value;
     assert!(above > 0.25 && above <= 1.0);
     assert!((0.20..0.25).contains(&between));
     assert!((0.0..0.20).contains(&below));
 }
 
 #[test]
-fn v1_mixed_period_4096_is_ready_only_at_the_declared_bar_counts() {
+fn v2_ema_uses_ferrochart_f64_seed_at_large_prices() {
+    let mut rows = mixed(3);
+    let closes = [
+        9_007_199_254_741_940_i64,
+        9_007_199_254_742_247,
+        9_007_199_254_741_756,
+    ];
+    for (row, close) in rows.iter_mut().zip(closes) {
+        row.bar.open = close;
+        row.bar.high = close + 2;
+        row.bar.low = close - 2;
+        row.bar.close = close;
+    }
+    // FerroChart converts each input to f64 before summing the seed. An exact
+    // integer seed rounded only once would instead give 9_007_199_254_741_980.
+    let ema = review_with(&rows, settings(3, &[3])).unwrap().ema[0].value;
+    assert_eq!(ema, Some(9_007_199_254_741_982.0));
+}
+
+#[test]
+fn v2_mixed_period_4096_is_ready_only_at_the_declared_bar_counts() {
     const PERIOD: usize = 4096;
     let rows = mixed(2 * PERIOD);
     let at = |n| review_with(&rows[..n], settings(PERIOD, &[PERIOD])).unwrap();
@@ -147,21 +166,23 @@ fn v1_mixed_period_4096_is_ready_only_at_the_declared_bar_counts() {
         (None, None, None)
     );
     let seeded = at(PERIOD);
-    near("long ATR seed", seeded.atr.unwrap(), 11.584_472_656_25);
+    assert!(seeded.atr.is_none());
     near(
         "long EMA seed",
         seeded.ema[0].value.unwrap(),
         104.829_589_843_75,
     );
     assert!(seeded.rsi.is_none());
-    assert!(at(PERIOD + 1).rsi.is_some());
+    let first = at(PERIOD + 1);
+    near("long ATR seed", first.atr.unwrap(), 11.584_228_515_625);
+    near("long RSI seed", first.rsi.unwrap(), 49.998_168_833_546_97);
     assert!(at(2 * PERIOD - 1).adx.is_none());
 
     // Independent Python Decimal reference (70-digit precision); repeat MIXED
-    // cyclically, including the last-to-first gap; use the stated seeds and
-    // y=(1-1/N)*y+x/N for RMA (no Yata or Runtime output in the oracle).
+    // cyclically, including the last-to-first gap; seed the first N moves,
+    // then update RMA with y+(x-y)/N and Wilder sums with s-s/N+x.
     let ready = at(2 * PERIOD);
-    near("long ATR", ready.atr.unwrap(), 11.583_934_837_507_146);
+    near("long ATR", ready.atr.unwrap(), 11.584_346_639_055_928);
     near("long RSI", ready.rsi.unwrap(), 50.010_211_375_507_765);
     near(
         "long EMA",
@@ -171,15 +192,15 @@ fn v1_mixed_period_4096_is_ready_only_at_the_declared_bar_counts() {
     near_adx(
         ready.adx.unwrap(),
         [
-            0.060_137_967_182_859_166,
-            0.131_524_420_602_407_8,
-            0.151_199_801_999_431_4,
+            0.069_614_171_592_618_2,
+            0.143_965_807_929_864_1,
+            0.165_491_516_305_186_1,
         ],
     );
 }
 
 #[test]
-fn v1_sparse_stamps_and_missing_bars_do_not_impute_samples() {
+fn v2_sparse_stamps_and_missing_bars_do_not_impute_samples() {
     let mut rows = mixed(6);
     let settings = settings(3, &[3]);
     let expected = review_with(&rows, settings).unwrap();
@@ -194,7 +215,7 @@ fn v1_sparse_stamps_and_missing_bars_do_not_impute_samples() {
 }
 
 #[test]
-fn v1_corrected_ohlc_replays_as_a_replacement_snapshot() {
+fn v2_corrected_ohlc_replays_as_a_replacement_snapshot() {
     let rows = mixed(6);
     let settings = settings(3, &[3]);
     let old = review_with(&rows, settings).unwrap();
@@ -204,17 +225,19 @@ fn v1_corrected_ohlc_replays_as_a_replacement_snapshot() {
     corrected[4].bar.close = 106;
     let new = review_with(&corrected, settings).unwrap();
     assert_eq!(new.bar_count, old.bar_count);
-    // Same exact-rational oracle, with corrected TRs [7,10,15,19,10,9]
-    // and +DM [5,0,0,0,8]. This is replay, not streaming revision ingestion.
-    near("corrected ATR", new.atr.unwrap(), 907.0 / 81.0);
+    // Corrected TRs [10,15,19,10,9] and +DM [5,0,0,0,8].
+    // This is replay, not streaming revision ingestion.
+    near("corrected ATR", new.atr.unwrap(), 317.0 / 27.0);
+    near("corrected RSI", new.rsi.unwrap(), 14_700.0 / 199.0);
+    near("corrected EMA", new.ema[0].value.unwrap(), 649.0 / 6.0);
     near_adx(
         new.adx.unwrap(),
-        [78_451.0 / 185_409.0, 728.0 / 2697.0, 48.0 / 899.0],
+        [245.0 / 957.0, 92.0 / 317.0, 24.0 / 317.0],
     );
 }
 
 #[test]
-fn v1_period_limits_and_integral_ohlcv_are_validated_at_the_public_boundary() {
+fn v2_period_limits_and_integral_ohlcv_are_validated_at_the_public_boundary() {
     let rows = mixed(4);
     let min = review_with(&rows, settings(2, &[1])).unwrap();
     assert_eq!(min.ema[0].value, Some(100.0));
@@ -257,7 +280,7 @@ fn v1_period_limits_and_integral_ohlcv_are_validated_at_the_public_boundary() {
 }
 
 #[test]
-fn v1_float_baseline_distinguishes_unavailable_invalid_and_overflow() {
+fn v2_float_baseline_distinguishes_unavailable_invalid_and_overflow() {
     // The detector takes a real f64 baseline (for example ATR). Candle OHLCV
     // cannot represent NaN/Inf. A valid zero baseline is not a usable divisor.
     let mut detector = Detector::new(0.5, 2.0, 4.0, 5).unwrap();

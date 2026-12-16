@@ -1,9 +1,4 @@
 //! Point-in-time live events and macro vintages, with synthetic SQLite data.
-use std::{
-    fs,
-    path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
-};
 use terminal_application::{
     fixture,
     snapshot::{AnalysisQueries, Binding, Quality, Snapshot},
@@ -24,28 +19,6 @@ use terminal_runtime::{
 use terminal_storage::SqliteJournal;
 
 const AT: i64 = 1_704_412_800;
-
-struct TestDir(PathBuf);
-impl TestDir {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "terminal-event-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-    fn journal(&self) -> SqliteJournal {
-        SqliteJournal::open(self.0.join("journal.sqlite")).unwrap()
-    }
-}
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn profile() -> Profile {
     Profile {
@@ -208,9 +181,10 @@ fn policy() -> EventPolicy {
 
 #[test]
 fn sqlite_live_events_preserve_prior_forecasts_and_technical_snapshot() {
-    let dir = TestDir::new();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
     let namespace = Namespace::Live("main".into());
-    let journal = dir.journal();
+    let journal = SqliteJournal::open(&path).unwrap();
     let news = NewsLog::new(&journal, namespace.clone()).unwrap();
     let first = news.record(1, &extraction(AT + 10)).unwrap();
     let research_receipt = NewsLog::new(&journal, Namespace::Research("main".into()))
@@ -233,7 +207,7 @@ fn sqlite_live_events_preserve_prior_forecasts_and_technical_snapshot() {
     let macro_log = MacroLog::new(&journal, namespace).unwrap();
     let macro_receipt = macro_log.record(1, &vintage).unwrap();
     drop(journal);
-    let mut runtime = Runtime::open(dir.journal(), profile()).unwrap();
+    let mut runtime = Runtime::open(SqliteJournal::open(&path).unwrap(), profile()).unwrap();
     let bars: Vec<_> = fixture::daily(2, 4)
         .into_iter()
         .enumerate()
@@ -397,7 +371,7 @@ fn sqlite_live_events_preserve_prior_forecasts_and_technical_snapshot() {
         .unwrap();
     assert_eq!(*runtime.snapshot().unwrap(), *snapshot);
     drop(runtime);
-    let runtime = Runtime::open(dir.journal(), profile()).unwrap();
+    let runtime = Runtime::open(SqliteJournal::open(&path).unwrap(), profile()).unwrap();
     assert_eq!(*runtime.snapshot().unwrap(), *snapshot);
     for (time, expected) in [
         (AT - 1, None),
@@ -424,8 +398,9 @@ fn sqlite_live_events_preserve_prior_forecasts_and_technical_snapshot() {
 
 #[test]
 fn receipt_dispatch_derives_macro_vintages_and_preserves_confirmed_structure() {
-    let dir = TestDir::new();
-    let journal = dir.journal();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
+    let journal = SqliteJournal::open(&path).unwrap();
     let baseline = MacroVintage {
         source: "macro".into(),
         instrument: "SYN-M".into(),
@@ -441,7 +416,7 @@ fn receipt_dispatch_derives_macro_vintages_and_preserves_confirmed_structure() {
         .record(1, &baseline)
         .unwrap();
     drop(journal);
-    let mut runtime = Runtime::open(dir.journal(), profile()).unwrap();
+    let mut runtime = Runtime::open(SqliteJournal::open(&path).unwrap(), profile()).unwrap();
     let bars: Vec<_> = fixture::daily(2, 9)
         .into_iter()
         .zip([100, 120, 90, 130, 100, 140, 110, 150, 145])
@@ -559,7 +534,7 @@ fn receipt_dispatch_derives_macro_vintages_and_preserves_confirmed_structure() {
         technical
     );
     drop(runtime);
-    let mut runtime = Runtime::open(dir.journal(), profile()).unwrap();
+    let mut runtime = Runtime::open(SqliteJournal::open(&path).unwrap(), profile()).unwrap();
     assert_eq!(
         runtime.review_technical_structure(settings).unwrap(),
         technical
@@ -589,8 +564,9 @@ fn receipt_dispatch_derives_macro_vintages_and_preserves_confirmed_structure() {
 
 #[test]
 fn news_dispatch_rejects_bad_evidence_and_exposes_stale_features() {
-    let dir = TestDir::new();
-    let mut runtime = Runtime::open(dir.journal(), profile()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
+    let mut runtime = Runtime::open(SqliteJournal::open(&path).unwrap(), profile()).unwrap();
     let bars: Vec<_> = fixture::daily(2, 4)
         .into_iter()
         .enumerate()
@@ -652,7 +628,7 @@ fn news_dispatch_rejects_bad_evidence_and_exposes_stale_features() {
         .unwrap();
     assert!(matches!(fresh.outcome, Outcome::Ready(_)));
     drop(runtime);
-    let mut runtime = Runtime::open(dir.journal(), profile()).unwrap();
+    let mut runtime = Runtime::open(SqliteJournal::open(&path).unwrap(), profile()).unwrap();
     assert_eq!(
         runtime
             .replay_forecast(&original.key, View::KnownAt(AT + 20))
@@ -669,8 +645,9 @@ fn news_dispatch_rejects_bad_evidence_and_exposes_stale_features() {
 
 #[test]
 fn macro_vintage_receipt_is_pinned_to_real_ingestion_and_stream() {
-    let dir = TestDir::new();
-    let journal = dir.journal();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
+    let journal = SqliteJournal::open(&path).unwrap();
     let log = MacroLog::new(&journal, Namespace::Live("main".into())).unwrap();
     let mut vintage = MacroVintage {
         source: "macro".into(),
@@ -700,7 +677,7 @@ fn macro_vintage_receipt_is_pinned_to_real_ingestion_and_stream() {
     let research = MacroLog::new(&journal, Namespace::Research("main".into())).unwrap();
     assert!(research.replay(&point, &receipt).is_err());
     drop(journal);
-    let journal = dir.journal();
+    let journal = SqliteJournal::open(&path).unwrap();
     let log = MacroLog::new(&journal, Namespace::Live("main".into())).unwrap();
     assert_eq!(
         log.replay(&log.pin(AT + 200).unwrap(), &later).unwrap(),
@@ -710,14 +687,15 @@ fn macro_vintage_receipt_is_pinned_to_real_ingestion_and_stream() {
 
 #[test]
 fn correction_after_live_event_never_replaces_known_live_history() {
-    let dir = TestDir::new();
-    let journal = dir.journal();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
+    let journal = SqliteJournal::open(&path).unwrap();
     let receipt = NewsLog::new(&journal, Namespace::Live("main".into()))
         .unwrap()
         .record(1, &extraction(AT + 10))
         .unwrap();
     drop(journal);
-    let mut runtime = Runtime::open(dir.journal(), profile()).unwrap();
+    let mut runtime = Runtime::open(SqliteJournal::open(&path).unwrap(), profile()).unwrap();
     let bars: Vec<_> = fixture::daily(2, 4)
         .into_iter()
         .enumerate()
@@ -816,7 +794,7 @@ fn correction_after_live_event_never_replaces_known_live_history() {
         next
     );
     drop(runtime);
-    let mut runtime = Runtime::open(dir.journal(), profile()).unwrap();
+    let mut runtime = Runtime::open(SqliteJournal::open(&path).unwrap(), profile()).unwrap();
     assert_eq!(
         runtime
             .replay_forecast(&original.key, View::KnownAt(AT + 49))

@@ -1,12 +1,14 @@
 //! One-generation publication barrier for normalized, confirmed candle inputs.
 //!
-//! The caller owns the calendar, watermark/deadline, ordering and publication
-//! lifecycle. Seal all dispositions for one logical step in a single `commit`.
-//! This module starts no tasks and does not persist or infer candle finalization.
+//! The caller owns the source calendar, candle finality and authoritative
+//! watermark. Seal all dispositions for one logical step in a single `commit`
+//! or a close window. This module starts no tasks and does not infer finality.
 
 use crate::{change, journal::Finality, snapshot::Cursor, Ema};
 use std::{error, fmt};
-use terminal_domain::multiscale::{validate_periods, MultiscaleError, Source, TimedBar, Timeframe};
+use terminal_domain::multiscale::{
+    validate_periods, Interval, MultiscaleError, Source, TimedBar, Timeframe,
+};
 
 #[derive(Debug)]
 pub struct FrameSpec {
@@ -75,6 +77,15 @@ pub enum Error {
     },
     StepNotAscending,
     CursorRegressed,
+    EmptyDue,
+    DeadlineOverflow,
+    BeforeClose,
+    WindowCompleted,
+    IntervalMismatch {
+        frame: FrameId,
+        expected: Interval,
+        actual: Interval,
+    },
     DueMismatch {
         index: usize,
         expected: Option<FrameId>,
@@ -101,6 +112,8 @@ pub enum CandleError {
     BeforePublishedCut,
     InvalidCursor,
     NonAscendingBar,
+    WrongClose,
+    AfterDeadline,
 }
 
 impl fmt::Display for Error {
@@ -128,6 +141,35 @@ impl<'a> Publication<'a> {
             .then(|| self.barrier.frames.get(id.slot))
             .flatten()?;
         Some(frame.view(id, self.step.as_of))
+    }
+
+    /// Map only ready, sufficiently fresh context to an as-of input. A missed
+    /// close is never aligned; its previous raw context remains in `frame`.
+    pub fn aligned(
+        &self,
+        id: FrameId,
+        expected: Interval,
+        max_age: u64,
+    ) -> Result<Option<FrameValue<'a>>, Error> {
+        self.barrier.check_generation(id.revision)?;
+        let frame = self
+            .barrier
+            .frames
+            .get(id.slot)
+            .ok_or(Error::UnknownFrame(id))?;
+        let actual = frame.timeframe.interval();
+        if actual != expected {
+            return Err(Error::IntervalMismatch {
+                frame: id,
+                expected,
+                actual,
+            });
+        }
+        let view = frame.view(id, self.step.as_of);
+        Ok(match view.status {
+            Status::Ready(value) if !view.awaiting_close && value.age <= max_age => Some(value),
+            _ => None,
+        })
     }
 
     pub fn frames(&self) -> impl ExactSizeIterator<Item = FrameSnapshot<'a>> + 'a {
@@ -197,6 +239,82 @@ pub struct Barrier {
     published: Option<Step>,
 }
 
+/// One sealed close and its immutable deadline, borrowing its barrier and due
+/// list until dropped. Each check supplies the complete current dispositions.
+#[derive(Debug)]
+pub struct CloseWindow<'a> {
+    barrier: &'a mut Barrier,
+    close_at: i64,
+    deadline: i64,
+    due: &'a [FrameId],
+    pending: Option<Step>,
+    completed: bool,
+}
+
+impl CloseWindow<'_> {
+    pub fn deadline(&self) -> i64 {
+        self.deadline
+    }
+
+    /// `step.as_of` is the caller's authoritative monotonic watermark, not a
+    /// wall clock. Pending checks may repeat a step but must never regress it
+    /// or its cursor. Calendar, source finality and watermark correctness remain
+    /// the caller's responsibility.
+    pub fn try_commit(
+        &mut self,
+        step: Step,
+        updates: &[Update<'_>],
+    ) -> Result<Option<Publication<'_>>, Error> {
+        if self.completed {
+            return Err(Error::WindowCompleted);
+        }
+        if step.as_of < self.close_at {
+            return Err(Error::BeforeClose);
+        }
+        if let Some(previous) = self.pending {
+            if step.as_of < previous.as_of {
+                return Err(Error::StepNotAscending);
+            }
+            if step.cursor.seq < previous.cursor.seq {
+                return Err(Error::CursorRegressed);
+            }
+        }
+        self.barrier.validate(step, self.due, updates)?;
+        let mut complete = true;
+        for update in updates {
+            match update.disposition {
+                Disposition::AwaitingClose => complete = false,
+                Disposition::Confirmed(candles) => {
+                    // Shared validation proves the batch is nonempty.
+                    let last = &candles[candles.len() - 1];
+                    if last.event_at != self.close_at {
+                        return Err(Error::InvalidCandle {
+                            frame: update.frame,
+                            index: candles.len() - 1,
+                            cause: CandleError::WrongClose,
+                        });
+                    }
+                    for (index, candle) in candles.iter().enumerate() {
+                        if candle.available_at > self.deadline {
+                            return Err(Error::InvalidCandle {
+                                frame: update.frame,
+                                index,
+                                cause: CandleError::AfterDeadline,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        if !complete && step.as_of < self.deadline {
+            self.pending = Some(step);
+            return Ok(None);
+        }
+        self.completed = true;
+        Ok(Some(self.barrier.publish(step, updates)))
+    }
+}
+
 impl Barrier {
     pub fn new(config_revision: u64, specs: Vec<FrameSpec>) -> Result<Self, Error> {
         if specs.is_empty() {
@@ -233,6 +351,39 @@ impl Barrier {
         })
     }
 
+    /// Latch a nonempty, ordered due list and a checked deadline in the same
+    /// units as `Step::as_of`. The caller defines the source calendar.
+    pub fn close_window<'a>(
+        &'a mut self,
+        close_at: i64,
+        wait: u32,
+        due: &'a [FrameId],
+    ) -> Result<CloseWindow<'a>, Error> {
+        if due.is_empty() {
+            return Err(Error::EmptyDue);
+        }
+        let deadline = close_at
+            .checked_add(i64::from(wait))
+            .ok_or(Error::DeadlineOverflow)?;
+        let mut previous = None;
+        for &id in due {
+            self.check_generation(id.revision)?;
+            self.frames.get(id.slot).ok_or(Error::UnknownFrame(id))?;
+            if previous.is_some_and(|earlier| id <= earlier) {
+                return Err(Error::UpdateOrder(id));
+            }
+            previous = Some(id);
+        }
+        Ok(CloseWindow {
+            barrier: self,
+            close_at,
+            deadline,
+            due,
+            pending: None,
+            completed: false,
+        })
+    }
+
     /// `due` is the caller's sealed list of frames due for this step, in
     /// activation order. Every listed frame needs exactly one disposition.
     /// A frame with no due close is omitted; an overdue frame that missed
@@ -248,6 +399,11 @@ impl Barrier {
         due: &[FrameId],
         updates: &[Update<'_>],
     ) -> Result<Publication<'_>, Error> {
+        self.validate(step, due, updates)?;
+        Ok(self.publish(step, updates))
+    }
+
+    fn validate(&self, step: Step, due: &[FrameId], updates: &[Update<'_>]) -> Result<(), Error> {
         self.check_generation(step.cursor.config_revision)?;
         if let Some(last) = self.published {
             if step.as_of <= last.as_of {
@@ -281,6 +437,10 @@ impl Barrier {
                 self.validate_candles(step, id, frame, candles)?;
             }
         }
+        Ok(())
+    }
+
+    fn publish(&mut self, step: Step, updates: &[Update<'_>]) -> Publication<'_> {
         for update in updates {
             let frame = &mut self.frames[update.frame.slot];
             match update.disposition {
@@ -289,10 +449,10 @@ impl Barrier {
             }
         }
         self.published = Some(step);
-        Ok(Publication {
+        Publication {
             step,
             barrier: self,
-        })
+        }
     }
 
     fn check_generation(&self, actual: u64) -> Result<(), Error> {

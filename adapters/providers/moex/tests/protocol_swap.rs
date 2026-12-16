@@ -4,15 +4,19 @@ use chrono::{DateTime, FixedOffset};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
+    num::{NonZeroU32, NonZeroU64},
     sync::{Arc, Mutex},
 };
+use terminal_application::journal::{HistoryRange, HistoryView, JournalError, RecoveryJournal};
 use terminal_data::{
     coverage::{Backfill, BackfillStore, CommitError, CoverageError, HistoryRequest},
     identity::*,
+    journal::{Acceptance, CandlePartition},
     provider::*,
 };
 use terminal_domain::{validate_daily_bars, Bar};
 use terminal_provider_moex::{IssListing, Moex};
+use terminal_storage::SqliteJournal;
 
 const CAPTURE: &str = include_str!("fixtures/sber-tqbr-daily.json");
 
@@ -431,4 +435,215 @@ fn protocol_finality_and_http_failures_remain_distinct_from_empty_history() {
         api.get_history(&request, None),
         Err(ProviderError::NotFound)
     );
+}
+
+#[test]
+fn captured_candles_survive_partitioned_sqlite_history_and_reject_tampering() {
+    let capture: Value = serde_json::from_str(CAPTURE).unwrap();
+    let api = adapter(
+        Script::new(vec![(0, 200, capture.clone()), (0, 200, capture)]),
+        FinalityPolicy::Unconfirmed,
+    );
+    let req = request(series(), scope());
+    let mut next_scope = scope();
+    next_scope.epoch += 1;
+    let next_req = request(series(), next_scope);
+    let page = api.get_history(&req, None).unwrap();
+    let next_page = api.get_history(&next_req, None).unwrap();
+    let namespace = label("tenant/α");
+    let version = NonZeroU32::new(1).unwrap();
+    let partition = CandlePartition::new(&req, &namespace, version).unwrap();
+    let next_partition = CandlePartition::new(&next_req, &namespace, version).unwrap();
+    assert_ne!(partition.key(), next_partition.key());
+    let mut unknown = page.candles[0].clone();
+    unknown.provenance.native_revision = Some(u64::MAX);
+    unknown.provenance.freshness = Freshness::Unknown;
+    let mut initial = page.candles[1].clone();
+    initial.provenance.freshness = Freshness::Delayed { seconds: 900 };
+    let mut corrected = initial.clone();
+    corrected.values.close = corrected.values.open;
+    corrected.finality = Finality::Final;
+    let received = initial.provenance.observed_at;
+    let stamp = |sequence, revision, available_at, source_sequence| Acceptance {
+        sequence: NonZeroU64::new(sequence).unwrap(),
+        source_sequence,
+        revision,
+        available_at,
+    };
+    let inputs = [
+        (unknown, stamp(1, 0, None, Some(u64::MAX))),
+        (initial, stamp(2, 0, Some(received + 100), None)),
+        (corrected, stamp(3, 1, Some(received + 900), Some(123))),
+    ];
+    let entries: Vec<_> = inputs
+        .iter()
+        .map(|(c, s)| partition.encode(&page.series, c, *s).unwrap())
+        .collect();
+    let other = next_partition
+        .encode(
+            &next_page.series,
+            &next_page.candles[0],
+            stamp(1, 0, None, None),
+        )
+        .unwrap();
+    assert!(partition.decode(&other).is_err());
+    assert!(next_partition.decode(&entries[0]).is_err());
+    assert!(partition
+        .encode(
+            &next_page.series,
+            &next_page.candles[0],
+            stamp(4, 0, None, None)
+        )
+        .is_err());
+    let mut wrong_slot = page.candles[0].clone();
+    wrong_slot.slot = range(start(), start() + 1);
+    assert!(partition
+        .encode(&page.series, &wrong_slot, stamp(4, 0, None, None))
+        .is_err());
+    let different = request(
+        {
+            let mut s = series();
+            s.shape.instrument.code = label("OTHER");
+            s
+        },
+        scope(),
+    );
+    let different_partition = CandlePartition::new(&different, &namespace, version).unwrap();
+    assert_ne!(partition.key(), different_partition.key());
+    assert!(different_partition.decode(&entries[0]).is_err());
+    assert!(partition
+        .encode(
+            different.series(),
+            &page.candles[0],
+            stamp(4, 0, None, None)
+        )
+        .is_err());
+    let different_version =
+        CandlePartition::new(&req, &namespace, NonZeroU32::new(2).unwrap()).unwrap();
+    assert!(different_version.decode(&entries[0]).is_err());
+    assert_ne!(
+        partition.key(),
+        CandlePartition::new(&req, &label("tenant/α:1"), version)
+            .unwrap()
+            .key()
+    );
+    let mut connection = scope();
+    connection.connection = label("free:7");
+    let mut stream = scope();
+    stream.stream = label("candles:7");
+    let mut mapping = scope();
+    mapping.mapping_version += 1;
+    for changed_scope in [connection, stream, mapping] {
+        let changed_request = request(series(), changed_scope);
+        let changed_partition =
+            CandlePartition::new(&changed_request, &namespace, version).unwrap();
+        assert_ne!(partition.key(), changed_partition.key());
+        assert!(changed_partition.decode(&entries[0]).is_err());
+    }
+    let mut exact = page.candles[0].clone();
+    let tiny: Decimal = "0.00000000000000000000000000000000000001".parse().unwrap();
+    exact.values = Ohlcv {
+        open: tiny,
+        high: tiny,
+        low: tiny,
+        close: tiny,
+        volume: "170141183460469231731687303715884105727".parse().unwrap(),
+    };
+    let exact_stamp = stamp(4, u32::MAX, None, Some(u64::MAX));
+    let exact_entry = partition.encode(&page.series, &exact, exact_stamp).unwrap();
+    assert_eq!(
+        partition.decode(&exact_entry).unwrap(),
+        (exact, exact_stamp)
+    );
+    assert!(partition
+        .encode(
+            &page.series,
+            &page.candles[0],
+            stamp(4, 0, Some(received - 1), None)
+        )
+        .is_err());
+    let mut changed = entries[0].clone();
+    changed.metadata.as_mut().unwrap().available_at = Some(received);
+    assert!(partition.decode(&changed).is_err());
+    for edit in ["schema", "partition", "slot_end", "extra"] {
+        let mut bad = entries[0].clone();
+        let mut body: Value = serde_json::from_slice(&bad.record.payload).unwrap();
+        match edit {
+            "schema" => body["schema"] = json!(2),
+            "partition" => body["partition"] = json!("foreign"),
+            "slot_end" => body["slot_end"] = json!(start() + 1),
+            _ => body["extra"] = json!(true),
+        }
+        bad.record.payload = serde_json::to_vec(&body).unwrap();
+        assert!(partition.decode(&bad).is_err(), "{edit}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
+    {
+        let db = SqliteJournal::open(&path).unwrap();
+        db.append_events(partition.key(), &entries).unwrap();
+        db.append_events(next_partition.key(), std::slice::from_ref(&other))
+            .unwrap();
+        let mut conflict = entries[0].clone();
+        conflict.record.payload.push(b' ');
+        assert!(matches!(
+            db.append_events(partition.key(), &[conflict]),
+            Err(JournalError::Conflict(_))
+        ));
+    }
+    {
+        let db = SqliteJournal::open(&path).unwrap();
+        let history = |view| {
+            let mut rows = Vec::new();
+            db.history_into(
+                partition.key(),
+                HistoryRange {
+                    from: window().start(),
+                    to: window().end(),
+                    after: None,
+                    ingested_through: None,
+                    view,
+                },
+                10,
+                &mut rows,
+            )
+            .unwrap();
+            rows
+        };
+        let all = history(HistoryView::AllRevisions);
+        assert_eq!(all, entries);
+        for (row, expected) in all.iter().zip(&inputs) {
+            assert_eq!(partition.decode(row).unwrap(), *expected);
+        }
+        assert!(history(HistoryView::KnownAt(received + 99)).is_empty());
+        assert_eq!(
+            history(HistoryView::KnownAt(received + 100)),
+            vec![entries[1].clone()]
+        );
+        assert_eq!(
+            history(HistoryView::KnownAt(received + 900)),
+            vec![entries[2].clone()]
+        );
+        assert_eq!(
+            history(HistoryView::Corrected),
+            vec![entries[0].clone(), entries[2].clone()]
+        );
+        let mut rows = Vec::new();
+        db.history_into(
+            next_partition.key(),
+            HistoryRange {
+                from: window().start(),
+                to: window().end(),
+                after: None,
+                ingested_through: None,
+                view: HistoryView::AllRevisions,
+            },
+            10,
+            &mut rows,
+        )
+        .unwrap();
+        assert_eq!(rows, vec![other]);
+    }
+    dir.close().unwrap();
 }

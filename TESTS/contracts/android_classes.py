@@ -15,7 +15,7 @@ VIEW_TYPES = {
     "BiasV1", "RemoteSnapshotV1", "SnapshotBindingV1", "SnapshotQualityV1", "SnapshotReadingV1",
     "SnapshotReadingReasonV1", "WorkspaceV1", "WorkspaceTabV1", "WorkspaceWidgetV1",
     "PendingAlertsV1", "OwnerAlertV1",
-    "PositionSeriesV1", "PositionPointV1", "PositionSideV1",
+    "PositionSeriesV1", "PositionPointV1", "PositionSideV1", "ChartStyleV1",
 }
 ADAPTERS = {APP + name for name in (
     "MarketData", "MarketDataKt", "OwnerClient", "OwnerClientKt", "ReviewBridge",

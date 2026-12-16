@@ -11,7 +11,7 @@ mod series;
 mod types;
 
 pub use candle::{CandlePlan, EmaFactory};
-pub use graph::{compile, Checkpoint, Plan, Snapshot};
+pub use graph::{compile, Checkpoint, OutputDependencies, Plan, Snapshot, StepWork};
 pub use kernel::{
     CheckpointKernel, DelayFactory, Factory, Kernel, KernelIo, PreparedKernel, Registry,
 };

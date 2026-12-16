@@ -5,7 +5,7 @@ use gpui::{
     ScrollDelta, ScrollEvent, Window, point, px,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::{Arc, Weak},
     time::Instant,
@@ -38,10 +38,15 @@ pub(super) fn start(
     success: Rc<Cell<bool>>,
 ) {
     let painted = PaintedCharts::default();
-    view.update(cx, |view, _| view.paint_probe = Some(painted.clone()));
+    let spread = Rc::new(RefCell::new(None));
+    view.update(cx, |view, _| {
+        view.paint_probe = Some(painted.clone());
+        view.spread_probe = Some(spread.clone());
+    });
     Probe {
         view,
         painted,
+        spread,
         success,
         frame: 0,
         before: 0..0,
@@ -58,6 +63,7 @@ pub(super) fn start(
 struct Probe {
     view: Entity<Desktop>,
     painted: PaintedCharts,
+    spread: Rc<RefCell<Option<String>>>,
     success: Rc<Cell<bool>>,
     frame: usize,
     before: std::ops::Range<usize>,
@@ -76,6 +82,25 @@ impl Probe {
         expected: [Symbol; 2],
     ) -> Result<(), &'static str> {
         let tab = desktop.ws.tab();
+        let painted_spread = self.spread.borrow_mut().take();
+        if tab.spread {
+            let last = desktop
+                .data
+                .get(tab.symbol())
+                .series
+                .points
+                .last()
+                .ok_or("missing history")?;
+            let expected = terminal_runtime::widgets::ema_spread(&PERIODS, &last.ema)
+                .map(super::price)
+                .unwrap_or_else(|| "—".into());
+            if painted_spread.as_deref() != Some(format!("Ширина EMA 21/50  {expected} ₽").as_str())
+            {
+                return Err("spread row did not paint the primary latest value");
+            }
+        } else if painted_spread.is_some() {
+            return Err("disabled spread row painted");
+        }
         let mut elapsed = 0;
         for ((slot, pane), symbol) in self
             .painted
@@ -91,8 +116,21 @@ impl Probe {
                 elapsed = elapsed.max(duration.as_micros());
             }
             let view = chart.view();
-            if chart.pane() != pane || view.symbol != symbol || view != tab.view(pane) {
-                return Err("CandleChart painted the wrong binding or viewport");
+            let current = tab.view(pane);
+            if chart.pane() != pane {
+                return Err("CandleChart painted the wrong pane");
+            }
+            if view.symbol != symbol || view.symbol != current.symbol {
+                return Err("CandleChart painted the wrong binding");
+            }
+            if view != current {
+                return Err(if view.range() != current.range() {
+                    "CandleChart painted the wrong viewport range"
+                } else if view.cursor != current.cursor {
+                    "CandleChart painted the wrong viewport cursor"
+                } else {
+                    "CandleChart painted the wrong viewport"
+                });
             }
             let publication = chart.publication();
             // Exact allocation identity guarantees both the snapshot and the owned
@@ -168,13 +206,44 @@ impl Probe {
         };
         match self.frame {
             0 => {
-                self.check_painted(desktop, [Symbol::Sber; 2])?;
-                window.dispatch_event(move_mouse(fast.center(), None), cx);
+                if super::spread_text(&[None; PERIODS.len()]) != "Ширина EMA 21/50  — ₽" {
+                    return Err("unready spread did not show warmup");
+                }
+                let points = &desktop.data.get(Symbol::Sber).series.points;
+                let last = points.last().ok_or("missing SBER history")?;
+                let spread = terminal_runtime::widgets::ema_spread(&PERIODS, &last.ema)
+                    .ok_or("missing SBER latest spread")?;
+                // Independent Decimal(prec=60) reference, SBER seed=1, scale 4.
+                if points.len() != 260
+                    || Symbol::Sber.identity().2 != 1
+                    || !spread.is_finite()
+                    || (spread - 2778.626452916306).abs() > 1e-8
+                    || super::spread_text(&last.ema) != "Ширина EMA 21/50  0.28 ₽"
+                {
+                    return Err("SBER latest spread differs from the independent reference");
+                }
+                let (position, expected) = [
+                    fast.center(),
+                    fast.center() + point(fast.size.width / 4., px(0.)),
+                ]
+                .into_iter()
+                .find_map(|p| {
+                    let index = a.index(crate::chart::fraction(fast, p.x));
+                    (a.cursor != Some(index) && index != BARS - 1).then_some((p, index))
+                })
+                .ok_or("initial hover input does not target a new non-latest bar")?;
+                for slot in self.painted.iter() {
+                    slot.take();
+                }
+                self.spread.borrow_mut().take();
+                self.pending_hover = Some((now, expected));
+                window.dispatch_event(move_mouse(position, None), cx);
             }
             1 => {
-                if b.cursor.is_none() {
-                    return Err("hover was not linked");
+                if b.cursor.is_none() || b.cursor == Some(BARS - 1) {
+                    return Err("hover did not select a non-latest bar");
                 }
+                self.check_painted(desktop, [Symbol::Sber; 2])?;
                 self.before = b.range();
                 window.dispatch_event(
                     PlatformInput::Scroll(ScrollEvent {
@@ -222,6 +291,7 @@ impl Probe {
                 self.view.update(cx, |view, cx| {
                     // No paint receipts during the existing cursor benchmark.
                     view.paint_probe = None;
+                    view.spread_probe = None;
                     view.ws.tab_mut().view_mut(Pane::Fast).latest(VISIBLE_BARS);
                     cx.notify();
                 });
@@ -254,6 +324,7 @@ impl Probe {
                 }
                 self.view.update(cx, |view, cx| {
                     view.paint_probe = Some(self.painted.clone());
+                    view.spread_probe = Some(self.spread.clone());
                     view.settings = true;
                     view.ws.tab_mut().columns = true;
                     view.save(cx);
@@ -266,7 +337,10 @@ impl Probe {
                 self.check_painted(desktop, [Symbol::Sber; 2])?;
                 self.view.update(cx, |view, cx| {
                     view.settings = false;
-                    view.edit(window, cx, |ws| ws.activate(1));
+                    view.edit(window, cx, |ws| {
+                        ws.activate(1);
+                        ws.tab_mut().spread = true;
+                    });
                 });
             }
             SELECT_GAZP..=CHECK_RETURN => {

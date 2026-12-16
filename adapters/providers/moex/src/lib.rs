@@ -10,7 +10,10 @@ pub mod futoi_history;
 mod listing;
 mod public_iss;
 
-pub use daily::{daily_tqbr, DailyHistory, DailyHistoryError};
+pub use daily::{
+    daily_tqbr, daily_tqbr_series, prepare_daily_tqbr, DailyHistory, DailyHistoryError,
+    PreparedDaily,
+};
 pub use public_iss::PublicIss;
 
 #[derive(Debug, Clone)]
@@ -35,6 +38,15 @@ fn label(s: &str) -> Label {
 }
 fn malformed(reason: &str) -> ProviderError {
     ProviderError::InvalidResponse(reason.into())
+}
+
+fn iss_decimal(value: &Value) -> Result<Decimal, ProviderError> {
+    value
+        .as_number()
+        .ok_or_else(|| malformed("missing ISS numeric field"))?
+        .as_str()
+        .parse()
+        .map_err(|_| malformed("invalid exact ISS decimal"))
 }
 
 impl<T: ReadTransport> Moex<T> {
@@ -339,15 +351,7 @@ fn decode(
         if !slot.contains_time(source_end) {
             return Err(malformed("ISS candle end outside declared slot"));
         }
-        let decimal = |i: usize| -> Result<Decimal, ProviderError> {
-            let value = row[i]
-                .as_number()
-                .ok_or_else(|| malformed("missing ISS numeric field"))?;
-            value
-                .to_string()
-                .parse()
-                .map_err(|_| malformed("invalid exact ISS decimal"))
-        };
+        let decimal = |i: usize| iss_decimal(&row[i]);
         let values = Ohlcv {
             open: decimal(open)?,
             high: decimal(high)?,

@@ -8,6 +8,7 @@ use terminal_domain::positioning::{Cohort, Family, Position, PositionRow};
 
 /// Formula, revision-selection, pairing and quality policy implemented here.
 pub const METRICS_VERSION: u32 = 1;
+pub const MAX_INTERVAL_SECONDS: i64 = 360;
 
 /// An exact ratio. Denominators are strictly positive; no floating-point rounding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -207,13 +208,10 @@ pub fn as_known<'a>(
     let mut latest = None;
     let mut physical = Candidate::default();
     let mut legal = Candidate::default();
-    for row in rows.iter().filter(|r| {
-        &r.family == family
-            && r.traded_at <= at
-            && r.published_at <= at
-            && r.received_at <= at
-            && r.available_at <= at
-    }) {
+    for row in rows
+        .iter()
+        .filter(|r| &r.family == family && observed_at(r) <= at)
+    {
         if latest.is_none_or(|t| row.traded_at > t) {
             latest = Some(row.traded_at);
             physical = Candidate::default();
@@ -300,6 +298,56 @@ pub enum WindowError {
     Gap,
 }
 
+/// Rows ordered by trade time. Keep a visible partial pair as a barrier;
+/// a future revision cannot create a gap in either direction of traversal.
+pub fn pairs_as_known<'a>(
+    rows: &'a [PositionRow],
+    family: &'a Family,
+    at: i64,
+) -> impl DoubleEndedIterator<Item = Result<Pair<'a>, Quality>> {
+    rows.chunk_by(|a, b| a.traded_at == b.traded_at)
+        .filter(move |g| {
+            g.iter()
+                .any(|r| &r.family == family && observed_at(r) <= at)
+        })
+        .map(move |g| as_known(g, family, at, u64::MAX, &[]))
+}
+
+/// Newest-first contiguous suffix at one cut. `rows` must be ordered by trade
+/// time, as for `pairs_as_known`; traversal stops at the first quality or
+/// session/calendar barrier.
+pub fn latest_run_ordered<'a>(
+    rows: &'a [PositionRow],
+    family: &'a Family,
+    at: i64,
+) -> impl Iterator<Item = Pair<'a>> {
+    pairs_as_known(rows, family, at)
+        .rev()
+        .scan(None, |newer: &mut Option<Pair<'a>>, pair| {
+            let pair = pair.ok()?;
+            let current = pair.physical;
+            if let Some(newer) = newer.as_ref().map(|p| p.physical) {
+                if newer.session != current.session
+                    || newer.session_date != current.session_date
+                    || newer.traded_at.abs_diff(current.traded_at) > MAX_INTERVAL_SECONDS as u64
+                {
+                    return None;
+                }
+            }
+            *newer = Some(pair);
+            Some(pair)
+        })
+        .fuse()
+}
+
+/// Contiguous suffix for retrospective indicators, as known at a single cut.
+pub fn latest_run<'a>(rows: &'a mut [PositionRow], family: &'a Family, at: i64) -> Vec<Pair<'a>> {
+    rows.sort_unstable_by_key(|r| r.traded_at);
+    let mut run: Vec<_> = latest_run_ordered(rows, family, at).collect();
+    run.reverse();
+    run
+}
+
 /// Compare last admissible stocks at two query times; the elapsed duration is
 /// between actual snapshots, not the requested endpoints. Both joins use only
 /// data known at their own endpoint, so later revisions cannot leak backwards.
@@ -364,6 +412,31 @@ mod tests {
             row(Cohort::PhysicalPerson, traded, 10, -4),
             row(Cohort::LegalEntity, traded, 4, -10),
         ]
+    }
+
+    #[test]
+    fn ordered_reverse_suffix_matches_sorting_wrapper_and_stops_at_barriers() {
+        let family = Family::new("Si").unwrap();
+        let mut rows = pair(10);
+        rows.extend(pair(20));
+        rows.push(row(Cohort::PhysicalPerson, 30, 10, -4));
+        rows.extend(pair(40));
+        let ordered: Vec<_> = latest_run_ordered(&rows, &family, 50)
+            .map(|pair| pair.physical.traded_at)
+            .collect();
+        assert_eq!(ordered, [40]);
+        rows.reverse();
+        let wrapped: Vec<_> = latest_run(&mut rows, &family, 50)
+            .into_iter()
+            .map(|pair| pair.physical.traded_at)
+            .collect();
+        assert_eq!(wrapped, [40]);
+
+        // The partial pair is in the future at this cut, not a barrier.
+        let ordered: Vec<_> = latest_run_ordered(&rows, &family, 23)
+            .map(|pair| pair.physical.traded_at)
+            .collect();
+        assert_eq!(ordered, [20, 10]);
     }
 
     #[test]

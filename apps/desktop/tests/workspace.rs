@@ -74,6 +74,26 @@ fn default_fixture_is_stable_and_uses_the_canonical_demo_bindings() {
     assert_eq!(widgets[0].group.as_deref(), Some("primary"));
     assert_eq!(widgets[1].group.as_deref(), Some("primary"));
     assert_eq!(widgets[2].renderer, "desktop.journal");
+    assert_eq!(
+        (
+            &*widgets[3].id,
+            &*widgets[3].renderer,
+            widgets[3].renderer_version,
+            &*widgets[3].output,
+            &*widgets[3].time_mode,
+            widgets[3].group.as_deref()
+        ),
+        (
+            "spread",
+            "ema.spread",
+            1,
+            "spread",
+            "latest",
+            Some("primary")
+        )
+    );
+    assert_eq!(widgets[3].binding, widgets[0].binding);
+    assert_eq!(doc.tabs[1].widgets.len(), 3);
     assert_eq!(doc.tabs[1].widgets[1].group, None);
     assert_eq!(doc.tabs[1].widgets[1].binding.instrument, "GAZP");
     assert_eq!(workspace::decode(&bytes).unwrap(), profile);
@@ -119,6 +139,78 @@ fn default_fixture_is_stable_and_uses_the_canonical_demo_bindings() {
         "existing export was overwritten"
     );
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn legacy_profiles_and_all_optional_widget_layouts_round_trip() {
+    let default = Workspace::default();
+    assert!(default.tabs()[0].spread);
+    assert!(!default.tabs()[1].spread);
+
+    let mut legacy = serde_json::to_value(&default).unwrap();
+    for tab in legacy["tabs"].as_array_mut().unwrap() {
+        tab.as_object_mut().unwrap().remove("spread");
+    }
+    let legacy: Workspace = serde_json::from_value(legacy).unwrap();
+    assert!(legacy.tabs().iter().all(|tab| !tab.spread));
+
+    for events in [false, true] {
+        for spread in [false, true] {
+            let mut profile = default.clone();
+            profile.tab_mut().events = events;
+            profile.tab_mut().spread = spread;
+            let bytes = workspace::encode(&profile).unwrap();
+            let doc = wire::decode(&bytes).unwrap();
+            let ids: Vec<_> = doc.tabs[0].widgets.iter().map(|w| w.id.as_str()).collect();
+            let mut expected = vec!["fast", "slow"];
+            if events {
+                expected.push("journal");
+            }
+            if spread {
+                expected.push("spread");
+            }
+            assert_eq!(ids, expected);
+            let decoded = workspace::decode(&bytes).unwrap();
+            assert_eq!(decoded.tab().events, events);
+            assert_eq!(decoded.tab().spread, spread);
+            assert_eq!(workspace::encode(&decoded).unwrap(), bytes);
+        }
+    }
+    let bytes = workspace::encode(&legacy).unwrap();
+    assert_eq!(
+        workspace::encode(&workspace::decode(&bytes).unwrap()).unwrap(),
+        bytes
+    );
+}
+
+#[test]
+fn spread_rejects_bad_settings_bindings_order_and_duplicates() {
+    let valid = workspace::encode(&Workspace::default()).unwrap();
+    let original = wire::decode(&valid).unwrap();
+    for field in 0..7 {
+        let mut bad = original.clone();
+        let w = &mut bad.tabs[0].widgets[3];
+        match field {
+            0 => w.renderer = "ema.other".into(),
+            1 => w.renderer_version += 1,
+            2 => w.output = "other".into(),
+            3 => w.time_mode = "history".into(),
+            4 => w.group = None,
+            5 => w.binding.instrument = "GAZP".into(),
+            6 => w.id = "other".into(),
+            _ => unreachable!(),
+        }
+        assert!(
+            workspace::decode(&serde_json::to_vec(&bad).unwrap()).is_err(),
+            "field {field}"
+        );
+    }
+    let mut reordered = original.clone();
+    reordered.tabs[0].widgets.swap(2, 3);
+    assert!(workspace::decode(&serde_json::to_vec(&reordered).unwrap()).is_err());
+    let mut duplicate = original;
+    duplicate.tabs[0].widgets[2] = duplicate.tabs[0].widgets[3].clone();
+    assert!(workspace::decode(&serde_json::to_vec(&duplicate).unwrap()).is_err());
 }
 
 fn changed() -> Workspace {

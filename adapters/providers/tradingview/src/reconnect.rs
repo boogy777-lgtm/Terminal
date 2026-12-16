@@ -22,24 +22,7 @@ pub struct Bar {
 
 impl Bar {
     fn valid(&self) -> bool {
-        let prices = [self.open, self.high, self.low, self.close];
-        if prices
-            .into_iter()
-            .flatten()
-            .any(|v| !v.is_finite() || v <= 0.0)
-            || self.volume.is_some_and(|v| !v.is_finite() || v < 0.0)
-        {
-            return false;
-        }
-        if let (Some(low), Some(high)) = (self.low, self.high) {
-            if low > high
-                || self.open.is_some_and(|v| v < low || v > high)
-                || self.close.is_some_and(|v| v < low || v > high)
-            {
-                return false;
-            }
-        }
-        true
+        crate::valid_ohlcv(self.open, self.high, self.low, self.close, self.volume)
     }
 
     fn covers(&self) -> bool {
@@ -161,6 +144,7 @@ pub trait Clock {
 pub enum Stop {
     Complete,
     ExhaustedWithGaps,
+    Cancelled,
     Timeout,
     Closed,
     Quota,
@@ -277,28 +261,37 @@ impl Controller {
 
     // Validate the entire page before committing any observation.
     fn merge(&mut self, incoming: Vec<Bar>) -> Result<(), Error> {
-        let mut next = self.rows.clone();
+        let mut staged = BTreeMap::new();
         for row in incoming {
             if self.slots.binary_search(&row.slot).is_err() || !row.valid() {
                 return Err(Error::Invalid);
             }
-            match next.get(&row.slot) {
+            match staged.get(&row.slot).or_else(|| self.rows.get(&row.slot)) {
                 Some(old) if old == &row => {}
-                Some(old) if old.finality == Finality::Final && row.finality == Finality::Final => {
-                    next.insert(row.slot, old.enrich(&row)?);
-                }
-                Some(old)
-                    if old.finality == Finality::Provisional && row.finality == Finality::Final =>
-                {
-                    next.insert(row.slot, row);
-                }
-                Some(_) => return Err(Error::Conflict),
+                Some(old) => match (old.finality, row.finality) {
+                    (Finality::Final, Finality::Final) | (Finality::Unknown, Finality::Unknown) => {
+                        staged.insert(row.slot, old.enrich(&row)?);
+                    }
+                    (Finality::Unknown, Finality::Final) => {
+                        let mut merged = old.enrich(&row)?;
+                        merged.finality = Finality::Final;
+                        staged.insert(row.slot, merged);
+                    }
+                    (Finality::Provisional, Finality::Final) => {
+                        staged.insert(row.slot, row);
+                    }
+                    (Finality::Unknown, Finality::Provisional)
+                    | (Finality::Provisional, Finality::Unknown | Finality::Provisional)
+                    | (Finality::Final, Finality::Unknown | Finality::Provisional) => {
+                        return Err(Error::Conflict);
+                    }
+                },
                 None => {
-                    next.insert(row.slot, row);
+                    staged.insert(row.slot, row);
                 }
             }
         }
-        self.rows = next;
+        self.rows.extend(staged);
         Ok(())
     }
 
@@ -321,6 +314,11 @@ impl Controller {
             return false;
         }
         true
+    }
+
+    /// Stops future steps without changing observations or an existing terminal reason.
+    pub fn cancel(&mut self) {
+        self.stop.get_or_insert(Stop::Cancelled);
     }
 
     /// Performs at most one nonblocking transport poll. No background work is started.
@@ -430,13 +428,11 @@ impl Controller {
     }
 
     pub fn report(&self) -> Report {
-        let gaps = self.gaps();
-        let covered = self
+        let (covered, gaps) = self
             .slots
             .iter()
             .copied()
-            .filter(|slot| !gaps.contains(slot))
-            .collect();
+            .partition(|slot| self.rows.get(slot).is_some_and(Bar::covers));
         Report {
             requested: self.requested,
             covered,

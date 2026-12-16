@@ -208,6 +208,7 @@ fn context(sequence: u64, trigger: usize) -> StepContext {
     StepContext {
         trigger: TriggerId(trigger),
         sequence,
+        journal_record: None,
         time: sequence as i64,
         revision: 1,
         generation: 1,

@@ -42,6 +42,9 @@ impl Key {
                 Definition::EmaTest(rule) => Horizon::TradingBars(rule.horizon_bars),
                 Definition::MacroLeadLag(rule) => Horizon::Seconds(rule.target_span),
                 Definition::Positioning(rule) => Horizon::Seconds(rule.target_span),
+                Definition::PositioningStudy(rule) => {
+                    Horizon::Seconds(rule.positioning.target_span)
+                }
             },
         }
     }
@@ -283,12 +286,14 @@ impl TryFrom<&Scope> for Context {
                 inverse: rule.inverse,
             },
             // A research fold is not a calibrated production forecast profile.
-            Definition::Positioning(_) => return Err(Error::Invalid("research-only hypothesis")),
+            Definition::Positioning(_) | Definition::PositioningStudy(_) => {
+                return Err(Error::Invalid("research-only hypothesis"))
+            }
         };
         Ok(Self {
             calendar_revision: scope.calendar_revision.clone(),
             regime: scope.regime.clone(),
-            definition_version: Definition::VERSION,
+            definition_version: scope.definition.version(),
             settings,
         })
     }
@@ -296,8 +301,7 @@ impl TryFrom<&Scope> for Context {
 
 impl Context {
     fn valid(&self, horizon: Horizon) -> bool {
-        self.definition_version != 0
-            && label(&self.calendar_revision)
+        label(&self.calendar_revision)
             && label(&self.regime)
             && match (&self.settings, horizon) {
                 (
@@ -308,7 +312,8 @@ impl Context {
                     },
                     Horizon::TradingBars(_),
                 ) => {
-                    (1..=terminal_domain::multiscale::MAX_PERIOD as usize).contains(period)
+                    matches!(self.definition_version, 1 | Definition::EMA_VERSION)
+                        && (1..=terminal_domain::multiscale::MAX_PERIOD as usize).contains(period)
                         && *zone >= 0
                         && *rearm_bars > 0
                 }
@@ -322,7 +327,8 @@ impl Context {
                     },
                     Horizon::Seconds(_),
                 ) => {
-                    factor.iter().all(|field| label(field))
+                    self.definition_version == Definition::VERSION
+                        && factor.iter().all(|field| label(field))
                         && *lag > 0
                         && *max_age >= 0
                         && (0.0..=f64::MAX).contains(&f64::from_bits(*threshold_bits))
@@ -476,6 +482,8 @@ impl<J: RecoveryJournal> Runtime<J> {
             let model_matches = match (request.model, &recorded.calibration) {
                 (None, None) => true,
                 (Some(model), Some(calibration)) => model.dataset_revision == calibration.dataset_revision
+                    && (!matches!(&recorded.outcome, Outcome::Ready(_))
+                        || model.model_version() == calibration.model_version)
                     && model.usable_at() == calibration.validated_at
                     && model.calibration_weight().to_bits() == calibration.weight_bits
                     && [model.fitted_fold.train_from, model.fitted_fold.calibrate_from,
@@ -838,7 +846,8 @@ impl<J: RecoveryJournal> Runtime<J> {
         };
         let partition = &self.key.stream;
         Ok(format!(
-            "forecast.v{FORMAT}:{}:{partition}:{}:{}:{}",
+            "forecast.v{FORMAT}:graph.v{}:{}:{partition}:{}:{}:{}",
+            terminal_application::snapshot::GRAPH_VERSION,
             partition.len(),
             key.as_of,
             horizon,
@@ -931,14 +940,21 @@ impl<J: RecoveryJournal> Runtime<J> {
                 "forecast requires a correction or late insert at or before as_of",
             ));
         }
-        let (mut state, _) = replay(&self.journal, &self.profile, &self.key, through, None)?;
+        let (mut state, _) = replay(
+            &self.journal,
+            &self.profile,
+            self.state.series.as_ref(),
+            &self.key,
+            through,
+            None,
+        )?;
         let index = state
             .lookup(as_of)
             .map_err(|_| Error::Invalid("forecast as_of missing from history"))?;
         let trimmed = index + 1 != state.bars.len();
         if trimmed || state.revision != original.config_revision {
             state.bars.truncate(index + 1);
-            state.revisions.truncate(index + 1);
+            state.metadata.truncate(index + 1);
             let original_snapshot = self
                 .historical(original.snapshot_seq)?
                 .ok_or(Error::Invalid("missing original forecast snapshot"))?;
@@ -1007,7 +1023,7 @@ impl<J: RecoveryJournal> Runtime<J> {
         let calibration = inputs.model.map(|model| {
             let fold = model.fitted_fold;
             Calibration {
-                model_version: evaluation::MODEL_VERSION.into(),
+                model_version: model.model_version().into(),
                 dataset_revision: model.dataset_revision.clone(),
                 validated_at: model.usable_at(),
                 fitted_fold: [

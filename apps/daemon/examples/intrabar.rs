@@ -4,15 +4,13 @@
 //! R05 detection. No provider, notification delivery, or UI is measured.
 
 use std::{
-    env, fs,
     hint::black_box,
-    path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering::SeqCst},
         mpsc,
     },
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use terminal_application::{
     analyze_v2, fixture,
@@ -30,25 +28,6 @@ const SAMPLES: usize = 128;
 const MAX_ATTEMPTS: usize = SAMPLES * 4;
 const RESEARCH_BARS: usize = 12_000;
 const RESEARCH_PERIODS: &[i32] = &[9, 21, 50, 100, 200, 233];
-
-struct TestDir(PathBuf);
-impl TestDir {
-    fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path =
-            env::temp_dir().join(format!("terminal-intrabar-{}-{nonce}", std::process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn input(cursor: u64, last: i64) -> JournalEntry {
     let at = DAY_OPEN + i64::try_from(cursor).unwrap();
@@ -120,8 +99,8 @@ fn percentile(sorted: &[Duration], percent: usize) -> Duration {
 }
 
 fn main() {
-    let dir = TestDir::new();
-    let journal = SqliteJournal::open(dir.0.join("intrabar.sqlite")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let journal = SqliteJournal::open(dir.path().join("intrabar.sqlite")).unwrap();
     let mut owner = Intrabar::new(&journal, STREAM, 0.5, 2.0, 4.0, 2).unwrap();
     assert_eq!(
         apply(&journal, &mut owner, input(1, 100)).shock.phase,

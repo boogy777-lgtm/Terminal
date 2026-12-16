@@ -18,6 +18,7 @@ internal sealed interface WorkspacePreview {
     data object Unsupported : WorkspacePreview
     data object Missing : WorkspacePreview
     data class Chart(val series: ReviewedSeriesV1, val overlays: Set<Int>) : WorkspacePreview
+    data class Spread(val series: ReviewedSeriesV1, val value: Double?) : WorkspacePreview
 }
 
 internal data class WorkspaceView(
@@ -26,6 +27,7 @@ internal data class WorkspaceView(
     val busy: Boolean = false,
     val notice: String? = null,
     val preview: WorkspacePreview = WorkspacePreview.Loading,
+    val titles: List<String> = emptyList(),
 ) {
     val tab get() = document?.let { it.tabs[it.active.toInt()] }
     val widget get() = tab?.widgets?.get(index)
@@ -89,10 +91,19 @@ internal class WorkspaceModel(
         edits.value = next.copy(preview = WorkspacePreview.Loading)
         render?.cancel()
         if (widget == null) return
-        val reusable = (previous.preview as? WorkspacePreview.Chart)
-            ?.takeIf { previous.widget?.binding == widget.binding }
+        val reusable = if (previous.widget?.binding == widget.binding) {
+            when (val previousPreview = previous.preview) {
+                is WorkspacePreview.Chart -> previousPreview.series
+                is WorkspacePreview.Spread -> previousPreview.series
+                else -> null
+            }
+        } else null
         render = scope.launch {
             val result = try {
+                if (next.titles.isEmpty()) {
+                    val titles = withContext(Dispatchers.Default) { workspaceTitles(checkNotNull(next.tab).widgets) }
+                    edits.value = edits.value.copy(titles = titles)
+                }
                 withContext(Dispatchers.Default) { preview(widget, reusable) }
             } catch (e: CancellationException) {
                 throw e

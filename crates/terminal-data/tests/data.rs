@@ -70,6 +70,157 @@ fn bar(req: &HistoryRequest, start: i64) -> Candle {
     candle(req, start, "100", Some(1), 300, Finality::Final)
 }
 
+#[test]
+fn scheduled_readiness_requires_a_known_final_slot_and_respects_the_calendar() {
+    use terminal_data::recovery::readiness::{required_status, ScheduledInput};
+
+    let request = request("moex");
+    let mut ledger = CandleLedger::new(request.series().clone(), request.scope().clone());
+    for (start, receipt, revision, finality) in [
+        (0, 70, 1, Finality::Final),
+        (60, 121, 1, Finality::Provisional),
+        (60, 160, 2, Finality::Final),
+    ] {
+        let mut row = candle(&request, start, "100", Some(revision), receipt, finality);
+        row.provenance.freshness = Freshness::Realtime;
+        ledger
+            .record(request.series(), row, RevisionPolicy::NativeOnly)
+            .unwrap();
+    }
+    let capability = CapabilitySnapshot {
+        series: request.series().clone(),
+        connection: request.scope().connection.clone(),
+        checked_at: 0,
+        capabilities: vec![Capability {
+            operation: Operation::History,
+            entitlement: Entitlement::Granted,
+            freshness: Freshness::Realtime,
+            storage: Entitlement::Unknown,
+            available_range: None,
+            basis: label("fixture"),
+        }],
+    };
+    let requirement = InputRequirement {
+        shape: request.series().shape.clone(),
+        operation: Operation::History,
+        history: None,
+        warmup_bars: 2,
+        required: true,
+        require_realtime: false,
+    };
+    let assess = |at| {
+        ScheduledInput {
+            request: &request,
+            published: &ledger,
+            capability: &capability,
+            finality: FinalityPolicy::CalendarElapsed {
+                settlement_grace_seconds: 10,
+            },
+            at,
+            sla_seconds: Some(10),
+        }
+        .assess(&requirement)
+        .unwrap()
+    };
+    let warming = assess(129);
+    assert_eq!(warming.expected_as_of, Some(60));
+    assert_eq!(warming.current, InputStatus::WarmingUp);
+    let pending = assess(140);
+    assert_eq!(pending.expected_as_of, Some(120));
+    assert_eq!(pending.as_of, Some(60));
+    assert_eq!(pending.gaps, [(range(60, 120), GapKind::ProvisionalBar)]);
+    assert_eq!(pending.current, InputStatus::Missing);
+    assert_eq!(assess(141).current, InputStatus::Stale);
+    let ready = assess(225);
+    assert_eq!(ready.current, InputStatus::Ready);
+    assert_eq!(ready.as_of, Some(120));
+    assert_eq!(ready.expected_as_of, Some(120));
+    assert_eq!(ready.verified_bars, 2);
+    assert!(ready.gaps.is_empty());
+    let missed = assess(261);
+    assert_eq!(missed.gaps, [(range(180, 240), GapKind::MissingBar)]);
+    assert_eq!(missed.current, InputStatus::Stale);
+    assert_eq!(
+        required_status([(true, ready.current), (false, missed.current)]),
+        InputStatus::Ready
+    );
+    assert_eq!(
+        required_status([(true, ready.current), (true, missed.current)]),
+        InputStatus::Stale
+    );
+}
+
+#[test]
+fn scheduled_readiness_distinguishes_delayed_or_historical_delivery_and_wrong_scope() {
+    use terminal_data::recovery::readiness::ScheduledInput;
+
+    let request = request("moex");
+    let delivery = Freshness::Delayed { seconds: 20 };
+    let mut ledger = CandleLedger::new(request.series().clone(), request.scope().clone());
+    let mut row = candle(&request, 0, "100", Some(1), 80, Finality::Final);
+    row.provenance.freshness = delivery;
+    ledger
+        .record(request.series(), row, RevisionPolicy::NativeOnly)
+        .unwrap();
+    let mut capability = CapabilitySnapshot {
+        series: request.series().clone(),
+        connection: request.scope().connection.clone(),
+        checked_at: 0,
+        capabilities: vec![Capability {
+            operation: Operation::History,
+            entitlement: Entitlement::Granted,
+            freshness: delivery,
+            storage: Entitlement::Unknown,
+            available_range: None,
+            basis: label("fixture"),
+        }],
+    };
+    let mut requirement = InputRequirement {
+        shape: request.series().shape.clone(),
+        operation: Operation::History,
+        history: None,
+        warmup_bars: 1,
+        required: true,
+        require_realtime: false,
+    };
+    let assess = |capability: &CapabilitySnapshot, requirement: &InputRequirement| {
+        ScheduledInput {
+            request: &request,
+            published: &ledger,
+            capability,
+            finality: FinalityPolicy::CalendarElapsed {
+                settlement_grace_seconds: 10,
+            },
+            at: 80,
+            sla_seconds: Some(5),
+        }
+        .assess(requirement)
+    };
+    let delayed = assess(&capability, &requirement).unwrap();
+    assert_eq!(delayed.source_delay(), Some(20));
+    assert_eq!(delayed.current, InputStatus::Ready);
+    requirement.require_realtime = true;
+    assert_eq!(
+        assess(&capability, &requirement).unwrap().current,
+        InputStatus::DelayNotAllowed
+    );
+    requirement.require_realtime = false;
+    capability.capabilities[0].freshness = Freshness::Historical;
+    let historical = assess(&capability, &requirement).unwrap();
+    assert_eq!(historical.reconstruction, InputStatus::Ready);
+    assert_eq!(historical.source_delay(), None);
+    assert_eq!(historical.current, InputStatus::NotApplicable);
+    capability.capabilities[0].freshness = Freshness::Unknown;
+    let unknown = assess(&capability, &requirement).unwrap();
+    assert_eq!(unknown.expected_as_of, None);
+    assert_eq!(unknown.current, InputStatus::AccessUnknown);
+    capability.connection = label("another-connection");
+    assert_eq!(
+        assess(&capability, &requirement),
+        Err(CoverageError::InvalidSource)
+    );
+}
+
 fn page(
     req: &HistoryRequest,
     cursor: Option<&str>,
@@ -208,6 +359,202 @@ fn coverage_requires_terminal_page_and_all_scheduled_slots_with_restart() {
     assert!(!restarted.apply(&mut store).unwrap());
     assert_eq!(store.applies, 1);
     assert_eq!(restarted.applied_cursor(), restarted.ingested_cursor());
+}
+
+#[test]
+fn coverage_delivery_freshness_is_part_of_page_and_overlap_identity() {
+    let req = request("p1");
+    let (mut job, mut store) = job(&req);
+    let first = page(&req, None, PageEnd::Next(label("1")), vec![bar(&req, 0)]);
+    assert_eq!(job.ingest(&mut store, first.clone()), Ok(true));
+    let before = job.clone();
+    let mut repeat = first.clone();
+    repeat.candles[0].provenance.observed_at += 100;
+    assert_eq!(job.ingest(&mut store, repeat), Ok(false));
+    let mut changed = first.clone();
+    changed.candles[0].provenance.freshness = Freshness::Realtime;
+    assert_eq!(
+        job.ingest(&mut store, changed.clone()),
+        Err(CommitError::Evidence(CoverageError::WrongCursor))
+    );
+    assert_eq!(
+        Backfill::restore(
+            req.clone(),
+            count(8),
+            count(16),
+            [first.clone(), changed],
+            0
+        ),
+        Err(CoverageError::WrongCursor)
+    );
+    assert_eq!(job, before);
+    assert_eq!(store.durable, before);
+
+    let mut changed = bar(&req, 0);
+    changed.provenance.freshness = Freshness::Realtime;
+    let bad = page(
+        &req,
+        Some("1"),
+        PageEnd::End(Terminator::VerifiedCursor),
+        vec![changed, bar(&req, 60)],
+    );
+    assert_eq!(
+        job.ingest(&mut store, bad.clone()),
+        Err(CommitError::Evidence(CoverageError::ConflictingCandle))
+    );
+    assert_eq!(job, before);
+    assert_eq!(store.durable, before);
+    assert_eq!(
+        Backfill::restore(req.clone(), count(8), count(16), [first, bad], 0),
+        Err(CoverageError::ConflictingCandle)
+    );
+
+    let mut repeat = bar(&req, 0);
+    repeat.provenance.observed_at += 100;
+    let good = page(
+        &req,
+        Some("1"),
+        PageEnd::End(Terminator::VerifiedCursor),
+        vec![repeat, bar(&req, 60)],
+    );
+    assert_eq!(job.ingest(&mut store, good), Ok(true));
+    assert_eq!(job.candles().next(), Some(&bar(&req, 0)));
+    assert!(!job.coverage().complete());
+}
+
+#[test]
+fn coverage_duplicate_rows_on_one_page_keep_first_availability() {
+    let req = request("p1");
+    let first = bar(&req, 0);
+    let mut repeat = first.clone();
+    repeat.provenance.observed_at += 100;
+    let (mut job, mut store) = job(&req);
+    let input = page(
+        &req,
+        None,
+        PageEnd::Next(label("1")),
+        vec![first.clone(), repeat.clone()],
+    );
+    assert_eq!(job.ingest(&mut store, input), Ok(true));
+    assert_eq!(job.candles().next(), Some(&first));
+    let before = job.clone();
+    repeat.provenance.freshness = Freshness::Realtime;
+    let bad = page(
+        &req,
+        Some("1"),
+        PageEnd::End(Terminator::VerifiedCursor),
+        vec![bar(&req, 60), repeat],
+    );
+    assert_eq!(
+        job.ingest(&mut store, bad),
+        Err(CommitError::Evidence(CoverageError::ConflictingCandle))
+    );
+    assert_eq!(job, before);
+    assert_eq!(store.durable, before);
+}
+
+#[test]
+fn coverage_rejects_native_id_reuse_within_across_and_on_restore() {
+    let req = request("p1");
+    let first = bar(&req, 0);
+    let mut moved = bar(&req, 60);
+    moved.provenance.native_id = first.provenance.native_id.clone();
+    let within = page(
+        &req,
+        None,
+        PageEnd::End(Terminator::VerifiedCursor),
+        vec![first.clone(), moved.clone()],
+    );
+    let (mut job, mut store) = job(&req);
+    let before = job.clone();
+    assert_eq!(
+        job.ingest(&mut store, within.clone()),
+        Err(CommitError::Evidence(CoverageError::ConflictingCandle))
+    );
+    assert_eq!(job, before);
+    assert_eq!(store.durable, before);
+    assert_eq!(
+        Backfill::restore(req.clone(), count(8), count(16), [within], 0),
+        Err(CoverageError::ConflictingCandle)
+    );
+
+    let page1 = page(&req, None, PageEnd::Next(label("1")), vec![first]);
+    let page2 = page(
+        &req,
+        Some("1"),
+        PageEnd::End(Terminator::VerifiedCursor),
+        vec![moved, bar(&req, 180)],
+    );
+    assert_eq!(job.ingest(&mut store, page1.clone()), Ok(true));
+    let before = job.clone();
+    assert_eq!(
+        job.ingest(&mut store, page2.clone()),
+        Err(CommitError::Evidence(CoverageError::ConflictingCandle))
+    );
+    assert_eq!(job, before);
+    assert_eq!(store.durable, before);
+    let restored = Backfill::restore(req.clone(), count(8), count(16), [page1.clone()], 0).unwrap();
+    assert_eq!(restored, before);
+    let mut restarted = restored;
+    assert_eq!(
+        restarted.ingest(&mut store, page2.clone()),
+        Err(CommitError::Evidence(CoverageError::ConflictingCandle))
+    );
+    assert_eq!(restarted, before);
+    assert_eq!(
+        Backfill::restore(req, count(8), count(16), [page1, page2], 0),
+        Err(CoverageError::ConflictingCandle)
+    );
+}
+
+#[test]
+fn coverage_native_id_is_scoped_to_the_request_partition() {
+    let req = request("p1");
+    let mut connection = req.scope().clone();
+    connection.connection = label("other");
+    let mut epoch = req.scope().clone();
+    epoch.epoch += 1;
+    let mut mapping = req.scope().clone();
+    mapping.mapping_version += 1;
+    let mut stream = req.scope().clone();
+    stream.stream = label("other");
+    let mut requests = vec![request("p2")];
+    requests.extend(
+        [connection, epoch, mapping, stream]
+            .into_iter()
+            .map(|scope| {
+                HistoryRequest::new(
+                    req.series().clone(),
+                    scope,
+                    req.range(),
+                    req.slots().to_vec(),
+                )
+                .unwrap()
+            }),
+    );
+    let original = covered(&req, vec![bar(&req, 0)]);
+    for other in requests {
+        let mut row = bar(&other, 60);
+        row.provenance.native_id = label("0");
+        let distinct = covered(&other, vec![row.clone()]);
+        assert_eq!(original.candles().next().unwrap().slot, range(0, 60));
+        assert_eq!(distinct.candles().next().unwrap().slot, range(60, 120));
+        if other.scope() != req.scope() {
+            let (mut job, mut store) = job(&req);
+            let before = job.clone();
+            let wrong_scope = page(
+                &req,
+                None,
+                PageEnd::End(Terminator::VerifiedCursor),
+                vec![row],
+            );
+            assert_eq!(
+                job.ingest(&mut store, wrong_scope),
+                Err(CommitError::Evidence(CoverageError::UnexpectedCandle))
+            );
+            assert_eq!(job, before);
+        }
+    }
 }
 
 #[test]
@@ -495,6 +842,446 @@ fn authoritative_refetch_can_legitimately_revert_an_earlier_value() {
     assert_eq!(record("110", 300), Ok(RevisionEffect::Duplicate));
     assert_eq!(record("100", 250), Ok(RevisionEffect::Older));
     assert_eq!(record("100", 310), Ok(RevisionEffect::ReplayFrom(0)));
+}
+
+#[test]
+fn evt04_known_older_revision_and_freshness_conflicts_are_rejected() {
+    let req = request("p1");
+    let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+    let first = candle(&req, 0, "100", Some(1), 100, Finality::Final);
+    let latest = candle(&req, 0, "110", Some(2), 200, Finality::Final);
+    for row in [first.clone(), latest.clone()] {
+        ledger
+            .record(req.series(), row, RevisionPolicy::NativeOnly)
+            .unwrap();
+    }
+    let mut conflict = first.clone();
+    conflict.values.close = "101".parse().unwrap();
+    conflict.provenance.observed_at = 900;
+    assert_eq!(
+        ledger.record(req.series(), conflict, RevisionPolicy::NativeOnly),
+        Err(RevisionError::ConflictingRevision)
+    );
+    let mut stale = first.clone();
+    stale.provenance.observed_at = 900;
+    assert_eq!(
+        ledger.record(req.series(), stale, RevisionPolicy::NativeOnly),
+        Ok(RevisionEffect::Older)
+    );
+    let mut stale_freshness = first.clone();
+    stale_freshness.provenance.freshness = Freshness::Realtime;
+    assert_eq!(
+        ledger.record(req.series(), stale_freshness, RevisionPolicy::NativeOnly),
+        Err(RevisionError::ConflictingRevision)
+    );
+    let unseen = candle(&req, 0, "105", Some(0), 900, Finality::Final);
+    assert_eq!(
+        ledger.record(req.series(), unseen, RevisionPolicy::NativeOnly),
+        Ok(RevisionEffect::Older)
+    );
+    let mut changed_freshness = latest.clone();
+    changed_freshness.provenance.freshness = Freshness::Realtime;
+    changed_freshness.provenance.observed_at = 900;
+    assert_eq!(
+        ledger.record(req.series(), changed_freshness, RevisionPolicy::NativeOnly),
+        Err(RevisionError::ConflictingRevision)
+    );
+    let third = candle(&req, 0, "120", Some(3), 250, Finality::Final);
+    assert_eq!(
+        ledger.record(req.series(), third.clone(), RevisionPolicy::NativeOnly),
+        Ok(RevisionEffect::ReplayFrom(0))
+    );
+    assert_eq!(ledger.as_of(150).next(), Some(&first));
+    assert_eq!(ledger.latest().next(), Some(&third));
+}
+
+#[test]
+fn evt04_revision_order_rejects_mixing_and_ignores_unseen_gaps() {
+    let req = request("p1");
+    for policy in [
+        RevisionPolicy::NativeOnly,
+        RevisionPolicy::AuthoritativeRefetch,
+    ] {
+        for (first_rev, next_rev) in [(Some(2), None), (None, Some(2))] {
+            let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+            let first = candle(&req, 0, "100", first_rev, 100, Finality::Provisional);
+            let next = candle(&req, 0, "110", next_rev, 200, Finality::Final);
+            ledger.record(req.series(), first.clone(), policy).unwrap();
+            assert_eq!(
+                ledger.record(req.series(), next, policy),
+                Err(RevisionError::ConflictingRevision)
+            );
+            assert_eq!(ledger.latest().next(), Some(&first));
+        }
+    }
+
+    let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+    for (revision, observed) in [(2, 100), (5, 200)] {
+        ledger
+            .record(
+                req.series(),
+                candle(&req, 0, "100", Some(revision), observed, Finality::Final),
+                RevisionPolicy::NativeOnly,
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        ledger.record(
+            req.series(),
+            candle(&req, 0, "110", Some(3), 900, Finality::Final),
+            RevisionPolicy::NativeOnly
+        ),
+        Ok(RevisionEffect::Older)
+    );
+    assert_eq!(
+        ledger.record(
+            req.series(),
+            candle(&req, 0, "110", Some(2), 900, Finality::Final),
+            RevisionPolicy::NativeOnly
+        ),
+        Err(RevisionError::ConflictingRevision)
+    );
+}
+
+#[test]
+fn evt04_native_id_cannot_move_slots_but_scopes_are_independent() {
+    let req = request("p1");
+    let first = bar(&req, 0);
+    let mut collision = bar(&req, 60);
+    collision.provenance.native_id = first.provenance.native_id.clone();
+    let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+    ledger
+        .record(req.series(), first.clone(), RevisionPolicy::NativeOnly)
+        .unwrap();
+    assert_eq!(
+        ledger.record(req.series(), collision.clone(), RevisionPolicy::NativeOnly),
+        Err(RevisionError::ConflictingRevision)
+    );
+    assert!(ledger.latest().eq([&first]));
+    for mut scope in [
+        {
+            let mut s = req.scope().clone();
+            s.epoch += 1;
+            s
+        },
+        {
+            let mut s = req.scope().clone();
+            s.connection = label("other");
+            s
+        },
+    ] {
+        let mut separate = CandleLedger::new(req.series().clone(), scope.clone());
+        collision.provenance.scope = scope.clone();
+        assert_eq!(
+            separate.record(req.series(), collision.clone(), RevisionPolicy::NativeOnly),
+            Ok(RevisionEffect::Inserted)
+        );
+        scope.mapping_version += 1;
+        collision.provenance.scope = scope;
+        assert_eq!(
+            separate.record(req.series(), collision.clone(), RevisionPolicy::NativeOnly),
+            Err(RevisionError::WrongScope)
+        );
+    }
+}
+
+#[test]
+fn evt04_handoff_rejects_earlier_collision_and_preserves_state() {
+    let req = request("p1");
+    let first = candle(&req, 0, "100", Some(1), 100, Finality::Final);
+    let second = candle(&req, 0, "110", Some(2), 200, Finality::Final);
+    let history = covered(&req, vec![first.clone(), bar(&req, 60), bar(&req, 180)]);
+    let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+    for row in [first.clone(), second.clone()] {
+        ledger
+            .record(req.series(), row, RevisionPolicy::NativeOnly)
+            .unwrap();
+    }
+    let third = candle(&req, 0, "120", Some(3), 300, Finality::Final);
+    let mut bad = first.clone();
+    bad.values.close = "101".parse().unwrap();
+    let mut events = [
+        BufferedCandle {
+            candle: third,
+            sequence: 1,
+        },
+        BufferedCandle {
+            candle: bad,
+            sequence: 2,
+        },
+    ];
+    assert_eq!(
+        ledger.handoff(
+            &history,
+            Handoff::DocumentedBarrier {
+                scope: req.scope(),
+                position: BarrierPosition {
+                    covered_through: 0,
+                    through: 2
+                },
+                buffer: &events,
+            }
+        ),
+        Err(HandoffError::Revision(RevisionError::ConflictingRevision))
+    );
+    assert!(ledger.latest().eq([&second]));
+    assert!(ledger.as_of(150).eq([&first]));
+
+    let mut bad_source = first.clone();
+    bad_source.provenance.source_end = Some(60);
+    let mut bad_freshness = first.clone();
+    bad_freshness.provenance.freshness = Freshness::Realtime;
+    for bad in [bad_source, bad_freshness] {
+        events[1].candle = bad;
+        assert_eq!(
+            ledger.handoff(
+                &history,
+                Handoff::DocumentedBarrier {
+                    scope: req.scope(),
+                    position: BarrierPosition {
+                        covered_through: 0,
+                        through: 2,
+                    },
+                    buffer: &events,
+                },
+            ),
+            Err(HandoffError::Revision(RevisionError::ConflictingRevision))
+        );
+        assert!(ledger.latest().eq([&second]));
+    }
+
+    events[1].candle = first.clone();
+    events[1].candle.provenance.observed_at = 900;
+    assert_eq!(
+        ledger.handoff(
+            &history,
+            Handoff::DocumentedBarrier {
+                scope: req.scope(),
+                position: BarrierPosition {
+                    covered_through: 0,
+                    through: 2,
+                },
+                buffer: &events,
+            },
+        ),
+        Ok(HandoffQuality::VerifiedBarrier(BarrierPosition {
+            covered_through: 0,
+            through: 2,
+        }))
+    );
+    assert_eq!(ledger.as_of(150).next(), Some(&first));
+    let next = candle(&req, 0, "130", Some(4), 400, Finality::Final);
+    assert_eq!(
+        ledger.record(req.series(), next, RevisionPolicy::NativeOnly),
+        Ok(RevisionEffect::ReplayFrom(0))
+    );
+}
+
+#[test]
+fn evt04_handoff_rejects_native_id_collision_across_staged_slots() {
+    let req = request("p1");
+    let tail = tail_request(&req, req.scope().clone());
+    let first = bar(&tail, 240);
+    let mut other = bar(&tail, 300);
+    other.provenance.native_id = first.provenance.native_id.clone();
+    let history = covered(&req, vec![bar(&req, 0), bar(&req, 60), bar(&req, 180)]);
+    let buffer = [
+        BufferedCandle {
+            candle: first,
+            sequence: 1,
+        },
+        BufferedCandle {
+            candle: other,
+            sequence: 2,
+        },
+    ];
+    let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+    assert_eq!(
+        ledger.handoff(
+            &history,
+            Handoff::DocumentedBarrier {
+                scope: req.scope(),
+                position: BarrierPosition {
+                    covered_through: 0,
+                    through: 2
+                },
+                buffer: &buffer,
+            }
+        ),
+        Err(HandoffError::Revision(RevisionError::ConflictingRevision))
+    );
+    assert_eq!(ledger.latest().count(), 0);
+}
+
+#[test]
+fn evt04_barrier_repeats_keep_first_availability_and_validate_envelopes() {
+    let req = request("p1");
+    let history = covered(&req, vec![bar(&req, 0), bar(&req, 60), bar(&req, 180)]);
+    let next = candle(&req, 0, "110", Some(2), 400, Finality::Final);
+    let mut later = next.clone();
+    later.provenance.observed_at = 500;
+    let buffer = [
+        BufferedCandle {
+            candle: later,
+            sequence: 1,
+        },
+        BufferedCandle {
+            candle: next.clone(),
+            sequence: 1,
+        },
+    ];
+    let position = BarrierPosition {
+        covered_through: 0,
+        through: 1,
+    };
+    let handoff = |ledger: &mut CandleLedger, buffer: &[BufferedCandle]| {
+        ledger.handoff(
+            &history,
+            Handoff::DocumentedBarrier {
+                scope: req.scope(),
+                position,
+                buffer,
+            },
+        )
+    };
+    let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+    assert_eq!(
+        handoff(&mut ledger, &buffer),
+        Ok(HandoffQuality::VerifiedBarrier(position))
+    );
+    assert_eq!(ledger.as_of(399).next(), Some(&bar(&req, 0)));
+    assert_eq!(ledger.as_of(400).next(), Some(&next));
+    let mut conflict = buffer.clone();
+    conflict[0].candle.provenance.freshness = Freshness::Realtime;
+    assert_eq!(
+        handoff(&mut ledger, &conflict),
+        Err(HandoffError::Barrier(BarrierError::ConflictingSequence))
+    );
+    let mut conflict = buffer;
+    conflict[0].candle.provenance.source_end = Some(60);
+    assert_eq!(
+        handoff(&mut ledger, &conflict),
+        Err(HandoffError::Barrier(BarrierError::ConflictingSequence))
+    );
+    assert_eq!(ledger.as_of(400).next(), Some(&next));
+}
+
+#[test]
+fn evt04_handoff_rejects_collision_with_untouched_existing_slot() {
+    let req = request("p1");
+    let history = covered(&req, vec![bar(&req, 0), bar(&req, 60), bar(&req, 180)]);
+    let tail = tail_request(&req, req.scope().clone());
+    let existing = bar(&tail, 240);
+    let mut collision = bar(&req, 60);
+    collision.provenance.native_id = existing.provenance.native_id.clone();
+    let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+    ledger
+        .record(req.series(), existing.clone(), RevisionPolicy::NativeOnly)
+        .unwrap();
+    let buffer = [BufferedCandle {
+        candle: collision,
+        sequence: 1,
+    }];
+    assert_eq!(
+        ledger.handoff(
+            &history,
+            Handoff::DocumentedBarrier {
+                scope: req.scope(),
+                position: BarrierPosition {
+                    covered_through: 0,
+                    through: 1
+                },
+                buffer: &buffer,
+            }
+        ),
+        Err(HandoffError::Revision(RevisionError::ConflictingRevision))
+    );
+    assert!(ledger.latest().eq([&existing]));
+}
+
+#[test]
+fn evt04_authoritative_same_revision_close_and_older_replays() {
+    let req = request("p1");
+    let mut ledger = CandleLedger::new(req.series().clone(), req.scope().clone());
+    let open = candle(&req, 0, "100", Some(1), 100, Finality::Provisional);
+    let close = candle(&req, 0, "110", Some(1), 200, Finality::Final);
+    ledger
+        .record(req.series(), open.clone(), RevisionPolicy::NativeOnly)
+        .unwrap();
+    assert_eq!(
+        ledger.record(
+            req.series(),
+            close.clone(),
+            RevisionPolicy::AuthoritativeRefetch
+        ),
+        Ok(RevisionEffect::ReplayFrom(0))
+    );
+    let newer = candle(&req, 0, "120", Some(2), 300, Finality::Final);
+    ledger
+        .record(req.series(), newer.clone(), RevisionPolicy::NativeOnly)
+        .unwrap();
+    for mut old in [open.clone(), close.clone()] {
+        old.provenance.observed_at = 900;
+        assert_eq!(
+            ledger.record(req.series(), old, RevisionPolicy::NativeOnly),
+            Ok(RevisionEffect::Older)
+        );
+    }
+    let next = candle(&req, 0, "130", Some(3), 400, Finality::Final);
+    assert_eq!(
+        ledger.record(req.series(), next, RevisionPolicy::NativeOnly),
+        Ok(RevisionEffect::ReplayFrom(0))
+    );
+
+    let history = covered(&req, vec![close.clone(), bar(&req, 60), bar(&req, 180)]);
+    let newest = candle(&req, 0, "140", Some(4), 500, Finality::Final);
+    let mut events = [
+        BufferedCandle {
+            candle: newest.clone(),
+            sequence: 1,
+        },
+        BufferedCandle {
+            candle: open.clone(),
+            sequence: 2,
+        },
+        BufferedCandle {
+            candle: close.clone(),
+            sequence: 3,
+        },
+    ];
+    let position = BarrierPosition {
+        covered_through: 0,
+        through: 3,
+    };
+    let handoff = |ledger: &mut CandleLedger, buffer: &[BufferedCandle]| {
+        ledger.handoff(
+            &history,
+            Handoff::DocumentedBarrier {
+                scope: req.scope(),
+                position,
+                buffer,
+            },
+        )
+    };
+    events[2].candle.provenance.freshness = Freshness::Realtime;
+    assert_eq!(
+        handoff(&mut ledger, &events),
+        Err(HandoffError::Revision(RevisionError::ConflictingRevision))
+    );
+    assert_eq!(ledger.as_of(150).next(), Some(&open));
+    assert_eq!(ledger.as_of(250).next(), Some(&close));
+    assert_eq!(
+        ledger.latest().next().unwrap().provenance.native_revision,
+        Some(3)
+    );
+    events[2].candle = close.clone();
+    assert_eq!(
+        handoff(&mut ledger, &events),
+        Ok(HandoffQuality::VerifiedBarrier(position))
+    );
+    assert_eq!(ledger.as_of(150).next(), Some(&open));
+    assert_eq!(ledger.as_of(250).next(), Some(&close));
+    assert_eq!(ledger.latest().next(), Some(&newest));
 }
 
 #[test]

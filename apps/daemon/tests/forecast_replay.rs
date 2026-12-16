@@ -2,11 +2,7 @@
 #[path = "forecast_replay/archive.rs"]
 mod archive;
 
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::path::Path;
 use terminal_application::{
     fixture,
     journal::Journal,
@@ -25,36 +21,6 @@ use terminal_storage::{memory::MemoryJournal, SqliteJournal};
 
 const DAY: i64 = 86_400;
 const EPOCH: i64 = 1_704_153_600;
-
-struct TestDir(PathBuf);
-
-impl TestDir {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "terminal-forecast-replay-{}-{id}",
-                std::process::id()
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("{}: {error}", path.display()),
-            }
-        }
-    }
-
-    fn db(&self, name: &str) -> PathBuf {
-        self.0.join(format!("{name}.sqlite"))
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn profile() -> Profile {
     Profile {
@@ -212,8 +178,8 @@ fn reference(probabilities: Probabilities) -> [u64; 3] {
 
 #[test]
 fn sqlite_preserves_original_and_two_corrections_across_overlap_and_reference_replay() {
-    let dir = TestDir::new();
-    let db = dir.db("history");
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("history.sqlite");
     let mut runtime = open(&db);
     let mut bars = candles();
     let scope = scope(&profile(), 1);
@@ -402,8 +368,8 @@ fn sqlite_preserves_original_and_two_corrections_across_overlap_and_reference_re
 
 #[test]
 fn only_observed_current_closes_publish_and_temporal_inputs_cannot_leak() {
-    let dir = TestDir::new();
-    let db = dir.db("causality");
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("causality.sqlite");
     let mut runtime = open(&db);
     let mut bars = candles();
     let scope = scope(&profile(), 1);
@@ -455,6 +421,19 @@ fn only_observed_current_closes_publish_and_temporal_inputs_cannot_leak() {
         });
     assert!(matches!(
         runtime.publish_forecast(request(&snapshot, &research_only, None, None)),
+        Err(Error::Invalid("research-only hypothesis"))
+    ));
+    let Definition::Positioning(rule) = &research_only.definition else {
+        unreachable!()
+    };
+    let mut study = research_only.clone();
+    study.definition =
+        Definition::PositioningStudy(terminal_research::hypotheses::PositioningStudyRule {
+            positioning: rule.clone(),
+            period: 2,
+        });
+    assert!(matches!(
+        runtime.publish_forecast(request(&snapshot, &study, None, None)),
         Err(Error::Invalid("research-only hypothesis"))
     ));
     for (view, expected, model, feature) in [
@@ -584,8 +563,186 @@ fn only_observed_current_closes_publish_and_temporal_inputs_cannot_leak() {
 }
 
 #[test]
+fn v1_forecast_archive_is_not_mixed_with_v2_publications() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = profile();
+    let scope = scope(&profile, 1);
+    let bars = candles();
+    let at = bars[3].available_at;
+    let model = model(&scope, at - 1);
+    let source = dir.path().join("source.sqlite");
+    let mut runtime = open(&source);
+    runtime.ingest(&bars[..3]).unwrap();
+    runtime.ingest_observed(&bars[3], at * 1_000).unwrap();
+    let snapshot = runtime.snapshot().unwrap();
+    let publication = runtime
+        .publish_forecast(Inputs {
+            snapshot: &snapshot,
+            input_revision: "inputs/v1",
+            published_at: at,
+            scope: &scope,
+            model: Some(&model),
+            feature: Some(feature(&snapshot, at, at)),
+        })
+        .unwrap();
+    let key = publication.key.clone();
+    let candle_stream = candle_stream(&profile);
+    let current_stream = format!(
+        "forecast.v1:graph.v2:{}:{candle_stream}:{}:bars:1:{}",
+        candle_stream.len(),
+        key.as_of,
+        key.target_lineage
+    );
+    let old_stream = format!(
+        "forecast.v1:{}:{candle_stream}:{}:bars:1:{}",
+        candle_stream.len(),
+        key.as_of,
+        key.target_lineage
+    );
+    drop(runtime);
+    let journal = SqliteJournal::open(&source).unwrap();
+    let mut archived = journal.read(&current_stream, 0, 1).unwrap().remove(0);
+    let mut payload: serde_json::Value = serde_json::from_slice(&archived.payload).unwrap();
+    payload["publication"]["snapshot_id"] = "v1:archived-profile".into();
+    archived.payload = serde_json::to_vec(&payload).unwrap();
+    drop(journal);
+
+    let db = dir.path().join("forecast-migration.sqlite");
+    let mut target = open(&db);
+    target.ingest(&bars[..3]).unwrap();
+    target.ingest_observed(&bars[3], at * 1_000).unwrap();
+    drop(target);
+    let journal = SqliteJournal::open(&db).unwrap();
+    journal
+        .append(&old_stream, std::slice::from_ref(&archived))
+        .unwrap();
+    drop(journal);
+
+    let mut reopened = open(&db);
+    assert!(reopened
+        .replay_forecast(&key, View::Original)
+        .unwrap()
+        .is_none());
+    let snapshot = reopened.snapshot().unwrap();
+    let current = reopened
+        .publish_forecast(Inputs {
+            snapshot: &snapshot,
+            input_revision: "inputs/v1",
+            published_at: at,
+            scope: &scope,
+            model: Some(&model),
+            feature: Some(feature(&snapshot, at, at)),
+        })
+        .unwrap();
+    assert!(current.snapshot_id.starts_with("v2:"));
+    assert_eq!(current, publication);
+    assert_eq!(
+        reopened.replay_forecast(&key, View::Original).unwrap(),
+        Some(current)
+    );
+    drop(reopened);
+    let journal = SqliteJournal::open(&db).unwrap();
+    assert_eq!(journal.read(&old_stream, 0, 1).unwrap(), [archived]);
+}
+
+#[test]
+fn graph_v2_legacy_ema_context_replays_without_being_relabelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("new.sqlite");
+    let db = dir.path().join("legacy.sqlite");
+    let bars = candles();
+    let at = bars[3].available_at;
+    let scope = scope(&profile(), 1);
+    let model = model(&scope, at - 1);
+    let prepare = |path: &Path| {
+        let mut runtime = open(path);
+        runtime.ingest(&bars[..3]).unwrap();
+        runtime.ingest_observed(&bars[3], at * 1_000).unwrap();
+        runtime
+    };
+    let mut runtime = prepare(&source);
+    let snapshot = runtime.snapshot().unwrap();
+    let request = || Inputs {
+        snapshot: &snapshot,
+        input_revision: "inputs/v1",
+        published_at: at,
+        scope: &scope,
+        model: Some(&model),
+        feature: Some(feature(&snapshot, at, at)),
+    };
+    let publication = runtime.publish_forecast(request()).unwrap();
+    let key = publication.key.clone();
+    drop(runtime);
+    let candle_stream = candle_stream(&profile());
+    let stream = format!(
+        "forecast.v1:graph.v{}:{}:{candle_stream}:{}:bars:1:{}",
+        terminal_application::snapshot::GRAPH_VERSION,
+        candle_stream.len(),
+        key.as_of,
+        key.target_lineage
+    );
+    let source_journal = SqliteJournal::open(&source).unwrap();
+    let mut record = source_journal.read(&stream, 0, 1).unwrap().remove(0);
+    let mut payload: serde_json::Value = serde_json::from_slice(&record.payload).unwrap();
+    assert_eq!(payload["publication"]["context"]["definition_version"], 2);
+    assert_eq!(model.definition_version(), 2);
+    payload["publication"]["context"]["definition_version"] = 1.into();
+    record.payload = serde_json::to_vec(&payload).unwrap();
+    drop(source_journal);
+
+    drop(prepare(&db));
+    let journal = SqliteJournal::open(&db).unwrap();
+    let candles_before = journal.read(&candle_stream, 0, 100).unwrap();
+    journal.append(&stream, &[record.clone()]).unwrap();
+    drop(journal);
+    let mut runtime = open(&db);
+    let legacy = runtime
+        .replay_forecast(&key, View::Original)
+        .unwrap()
+        .unwrap();
+    assert_eq!(legacy.snapshot_id, publication.snapshot_id);
+    assert_eq!(
+        serde_json::to_value(&legacy).unwrap()["context"]["definition_version"],
+        1
+    );
+    // A current formula cannot be appended as a retry of the ambiguous v1.
+    assert!(matches!(
+        runtime.publish_forecast(request()),
+        Err(Error::Conflict(_))
+    ));
+    let mut correction = bars[1].clone();
+    correction.revision = 2;
+    correction.available_at = at + 1;
+    correction.bar.close += 1;
+    runtime.ingest(&[correction]).unwrap();
+    let change = runtime.snapshot().unwrap().seq;
+    let corrected = runtime.corrected_forecast_snapshot(&key, change).unwrap();
+    assert!(matches!(
+        runtime.recompute_forecast(
+            &key,
+            1,
+            change,
+            Inputs {
+                snapshot: &corrected.snapshot,
+                input_revision: "correction/v2",
+                published_at: at + 1,
+                scope: &scope,
+                model: Some(&model),
+                feature: None,
+            }
+        ),
+        Err(Error::Invalid("forecast target definition changed"))
+    ));
+    drop(runtime);
+    let journal = SqliteJournal::open(&db).unwrap();
+    assert_eq!(journal.read(&stream, 0, 1).unwrap(), [record]);
+    let candles_after = journal.read(&candle_stream, 0, 100).unwrap();
+    assert_eq!(&candles_after[..candles_before.len()], candles_before);
+}
+
+#[test]
 fn sqlite_reload_rejects_bad_links_future_inputs_wrong_binding_and_gaps() {
-    let dir = TestDir::new();
+    let dir = tempfile::tempdir().unwrap();
     let profile = profile();
     let scope = scope(&profile, 1);
     let bars = candles();
@@ -597,7 +754,7 @@ fn sqlite_reload_rejects_bad_links_future_inputs_wrong_binding_and_gaps() {
         runtime.ingest_observed(&bars[3], at * 1_000).unwrap();
         runtime
     };
-    let good = dir.db("good");
+    let good = dir.path().join("good.sqlite");
     let mut runtime = prepare(&good);
     let snapshot = runtime.snapshot().unwrap();
     let original = runtime
@@ -616,7 +773,8 @@ fn sqlite_reload_rejects_bad_links_future_inputs_wrong_binding_and_gaps() {
     let candle_stream = candle_stream(&profile);
     let key = original.key;
     let stream = format!(
-        "forecast.v1:{}:{candle_stream}:{}:bars:1:{}",
+        "forecast.v1:graph.v{}:{}:{candle_stream}:{}:bars:1:{}",
+        terminal_application::snapshot::GRAPH_VERSION,
         candle_stream.len(),
         key.as_of,
         key.target_lineage
@@ -632,9 +790,10 @@ fn sqlite_reload_rejects_bad_links_future_inputs_wrong_binding_and_gaps() {
         ("future", "forecast feature timing or value"),
         ("binding", "forecast record binding or envelope"),
         ("probabilities", "forecast record schema or probabilities"),
+        ("definition", "forecast input revision or scope"),
         ("gap", "forecast history continuity"),
     ] {
-        let db = dir.db(case);
+        let db = dir.path().join(format!("{case}.sqlite"));
         drop(prepare(&db));
         let mut record = good_record.clone();
         let mut payload: serde_json::Value = serde_json::from_slice(&record.payload).unwrap();
@@ -648,6 +807,7 @@ fn sqlite_reload_rejects_bad_links_future_inputs_wrong_binding_and_gaps() {
             "probabilities" => {
                 payload["publication"]["outcome"]["Ready"][0] = f64::NAN.to_bits().into()
             }
+            "definition" => payload["publication"]["context"]["definition_version"] = 99.into(),
             "gap" => record.sequence = 2,
             _ => unreachable!(),
         }

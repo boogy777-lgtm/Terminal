@@ -1,0 +1,9 @@
+[package]
+name = "terminal-ema-spread"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+terminal-analytics = { path = "../terminal-analytics" }
+terminal-domain = { path = "../terminal-domain" }
+terminal-graph = { path = "../terminal-graph" }

@@ -3,6 +3,182 @@ use super::*;
 use crate::admission::{Admission, LoadClassV1};
 use crate::{ObservationV1, PointV2};
 use std::mem::size_of;
+use std::sync::mpsc;
+
+// ENG-10 / round 13: debug native Rust, UniFFI 0.29.4, Windows.
+// The 5s deadline is an observed-host test budget, not a real-time guarantee.
+#[test]
+fn cancelled_maximum_cpu_replay_finishes_and_releases_worker_reservation() {
+    const RUNS: u32 = 3;
+    const DEADLINE: Duration = Duration::from_secs(5);
+    const CHARGE: u64 = 48 * 1024 * 1024;
+    let pool = Pool::new();
+    assert!(pool.start_threads());
+    let admission = Admission::new();
+    let handle = pool.subscribe().unwrap();
+    for seed in 0..RUNS {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let (completed_tx, completed_rx) = mpsc::channel();
+        let (returned_tx, returned_rx) = mpsc::channel();
+        *pool.replay_probe.lock().unwrap() = Some(Arc::new(ReplayProbe {
+            gate: TestGate {
+                started: entered_tx,
+                resume: Mutex::new(resume_rx),
+            },
+            completed: completed_tx,
+            returned: returned_tx,
+        }));
+        let ticket = admission
+            .request(LoadClassV1::Study, format!("cpu-replay-{seed}"))
+            .unwrap();
+        assert!(ticket.admitted());
+        let bars =
+            terminal_application::fixture::daily(seed, terminal_domain::multiscale::MAX_INPUT_BARS)
+                .into_iter()
+                .map(BarV2::from)
+                .collect();
+        let periods = (1..=14).chain([21, 50]).collect();
+        let job = handle
+            .clone()
+            .submit_admitted(seed.into(), "h1".into(), bars, periods, ticket.clone())
+            .unwrap();
+        assert_eq!(entered_rx.recv_timeout(DEADLINE).unwrap(), job);
+        assert_eq!(admission.memory_used(), CHARGE);
+        let cancelled = Instant::now();
+        handle.cancel(job);
+        assert!(!ticket.finish(false));
+        assert_eq!(admission.memory_used(), CHARGE);
+        assert_eq!(handle.next_batch(job, 1).update, ReviewUpdateV1::Cancelled);
+        // The probe is after the last pre-replay cancellation check. Resuming
+        // necessarily executes the real, complete analyze_reviewed_v1 call.
+        resume_tx.send(()).unwrap();
+        let (completed_job, result) = completed_rx.recv_timeout(DEADLINE).unwrap();
+        assert_eq!(completed_job, job);
+        let observed = result.expect("maximum fixture must complete real replay");
+        assert_eq!((observed.series, observed.points), (3, 1800));
+        let remaining = DEADLINE.saturating_sub(cancelled.elapsed());
+        assert_eq!(returned_rx.recv_timeout(remaining).unwrap(), job);
+        let elapsed = cancelled.elapsed();
+        assert!(elapsed <= DEADLINE);
+        assert_eq!(admission.memory_used(), 0);
+        assert_eq!(handle.next_batch(job, 1).update, ReviewUpdateV1::Cancelled);
+        assert!(pool.reaper.state.lock().unwrap().entries.is_empty());
+        println!(
+            "FFI-SLOW replay run={seed} input_bars=16384 periods=16 series={} points={} input_heap_capacity={} output_heap_capacity={} reservation_before_cancel={CHARGE} reservation_after_cancel={CHARGE} reservation_after_worker=0 cancellation_to_worker_return={elapsed:?} deadline={DEADLINE:?}",
+            observed.series, observed.points, observed.input_bytes, observed.output_bytes
+        );
+        *pool.replay_probe.lock().unwrap() = None;
+    }
+}
+
+#[test]
+fn fresh_public_facades_share_pool_after_cancel_and_subscription_stop() {
+    let first = ReviewFacadeV1::new().unwrap();
+    let second = ReviewFacadeV1::new().unwrap();
+    assert!(Arc::ptr_eq(&first.pool, &second.pool));
+    assert!(Arc::ptr_eq(&first.pool.queue, &second.pool.queue));
+    let limits = first.limits();
+    assert_eq!(limits.max_workers, WORKERS);
+    assert_eq!(limits.max_queued_jobs as usize, MAX_QUEUED);
+    assert_eq!(limits.max_subscriptions as usize, MAX_SUBSCRIPTIONS);
+    let mut handles: Vec<_> = (0..MAX_SUBSCRIPTIONS)
+        .map(|index| {
+            if index % 2 == 0 {
+                first.subscribe().unwrap()
+            } else {
+                second.subscribe().unwrap()
+            }
+        })
+        .collect();
+    assert!(matches!(
+        second.subscribe(),
+        Err(ReviewSubscriptionErrorV1::TooManySubscriptions)
+    ));
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (resume_tx, resume_rx) = mpsc::channel();
+    let (completed_tx, completed_rx) = mpsc::channel();
+    let (returned_tx, returned_rx) = mpsc::channel();
+    *first.pool.replay_probe.lock().unwrap() = Some(Arc::new(ReplayProbe {
+        gate: TestGate {
+            started: entered_tx,
+            resume: Mutex::new(resume_rx),
+        },
+        completed: completed_tx,
+        returned: returned_tx,
+    }));
+    let submit = |index: usize| {
+        let bars = terminal_application::fixture::daily(index as u32, 260)
+            .into_iter()
+            .map(BarV2::from)
+            .collect();
+        handles[index]
+            .clone()
+            .submit(index as u64, "h1".into(), bars, vec![21, 50])
+    };
+    let running: Vec<_> = (0..WORKERS as usize).map(|i| submit(i).unwrap()).collect();
+    let mut entered = Vec::new();
+    for _ in 0..WORKERS {
+        entered.push(entered_rx.recv_timeout(Duration::from_secs(10)).unwrap());
+    }
+    assert!(running.iter().all(|job| entered.contains(job)));
+    let queued: Vec<_> = (WORKERS as usize..WORKERS as usize + MAX_QUEUED)
+        .map(|i| (i, submit(i).unwrap()))
+        .collect();
+    assert_eq!(first.pool.queue.jobs.lock().unwrap().len(), MAX_QUEUED);
+    assert_eq!(
+        submit(WORKERS as usize + MAX_QUEUED),
+        Err(ReviewSubscriptionErrorV1::QueueFull)
+    );
+    for &(index, job) in &queued {
+        handles[index].cancel(job);
+    }
+    assert!(first.pool.queue.jobs.lock().unwrap().is_empty());
+    for (index, job) in running.iter().copied().enumerate() {
+        handles[index].cancel(job);
+        assert_eq!(
+            handles[index].next_batch(job, 1).update,
+            ReviewUpdateV1::Cancelled
+        );
+    }
+    *first.pool.replay_probe.lock().unwrap() = None;
+    for _ in 0..WORKERS {
+        resume_tx.send(()).unwrap();
+    }
+    let mut returned = Vec::new();
+    for _ in 0..WORKERS {
+        let (job, result) = completed_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(running.contains(&job));
+        assert!(result.is_ok());
+        returned.push(returned_rx.recv_timeout(Duration::from_secs(10)).unwrap());
+    }
+    assert!(running.iter().all(|job| returned.contains(job)));
+    handles[0].stop();
+    let replacement = second.subscribe().unwrap();
+    handles.push(replacement);
+    assert!(matches!(
+        first.subscribe(),
+        Err(ReviewSubscriptionErrorV1::TooManySubscriptions)
+    ));
+    for handle in &handles {
+        handle.stop();
+    }
+    let original_pool = first.pool.clone();
+    drop(handles);
+    drop(first);
+    drop(second);
+    let fresh = ReviewFacadeV1::new().unwrap();
+    assert!(Arc::ptr_eq(&original_pool, &fresh.pool));
+    let fresh_handle = fresh.subscribe().unwrap();
+    let fresh_job = ready(&fresh_handle, 43);
+    wait_for(|| {
+        matches!(
+            fresh_handle.next_batch(fresh_job, 3).update,
+            ReviewUpdateV1::Batch { .. }
+        )
+    });
+    fresh_handle.stop();
+}
 
 fn wait_for(mut predicate: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -48,6 +224,65 @@ fn retained_bytes(series: &VecDeque<ReviewedSeriesV1>) -> usize {
                         .map_or(0, |b| b.events.capacity() * size_of::<ObservationV1>())
             })
             .sum::<usize>()
+}
+
+#[test]
+fn maximum_replay_retained_dto_capacity_is_bounded() {
+    use terminal_domain::multiscale::{MAX_INPUT_BARS, MAX_PERIODS};
+
+    // Application replay retains <=600 points and observes <=3 events in
+    // each of the latest 20 windows. Vec growth may round event capacity up.
+    const POINTS: usize = 600;
+    const EVENTS_CAPACITY: usize = 128;
+    let max_series = Source::ALL.iter().map(|s| s.targets().len()).max().unwrap();
+    let max_frame = Source::ALL
+        .iter()
+        .flat_map(|s| s.targets())
+        .map(|t| t.id().len())
+        .max()
+        .unwrap();
+    let pool = Pool::new();
+    let handle = pool.subscribe().unwrap();
+    let bars = terminal_application::fixture::daily(0, MAX_INPUT_BARS)
+        .into_iter()
+        .map(BarV2::from)
+        .collect();
+    let periods = (1..=14).chain([21, 50]).collect();
+    let job = handle
+        .clone()
+        .submit(0, "h1".into(), bars, periods)
+        .unwrap();
+    pool.queue.jobs.lock().unwrap().pop_front().unwrap().run();
+    let state = handle.state.lock().unwrap();
+    let Some((current, Outcome::Ready { series, .. })) = &state.as_ref().unwrap().current else {
+        panic!("maximum replay did not publish");
+    };
+    assert_eq!(*current, job);
+    assert_eq!(series.len(), max_series);
+    assert!(series.capacity() <= max_series * 2);
+    for item in series {
+        assert!(item.timeframe.capacity() <= max_frame);
+        assert_eq!(item.points.len(), POINTS);
+        // Collection and type conversion may reserve more than the length.
+        assert!(item.points.capacity() <= 2 * POINTS);
+        for point in &item.points {
+            assert!(point.bar.date.capacity() <= 10);
+            assert!(point.ema.capacity() <= MAX_PERIODS);
+        }
+        if let Some(brief) = &item.brief {
+            assert!(brief.events.len() <= 3 * 20);
+            assert!(brief.events.capacity() <= EVENTS_CAPACITY);
+        }
+    }
+    let bound = 2 * max_series * size_of::<ReviewedSeriesV1>()
+        + max_series
+            * (max_frame
+                + 2 * POINTS * size_of::<PointV2>()
+                + POINTS * (10 + MAX_PERIODS * size_of::<Option<f64>>())
+                + EVENTS_CAPACITY * size_of::<ObservationV1>());
+    let observed = retained_bytes(series);
+    assert!(observed <= bound);
+    println!("review maximum retained DTO capacity: {observed} bytes; bound {bound} bytes per result (excludes allocator overhead, inputs and serialization)");
 }
 
 #[test]

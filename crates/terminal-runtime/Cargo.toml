@@ -8,7 +8,14 @@ terminal-application = { path = "../terminal-application" }
 terminal-config = { path = "../terminal-config" }
 terminal-domain = { path = "../terminal-domain" }
 terminal-graph = { path = "../terminal-graph" }
+terminal-input = { path = "../terminal-input" }
 terminal-analytics = { path = "../terminal-analytics" }
+terminal-ema-spread = { path = "../terminal-ema-spread" }
 terminal-research = { path = "../terminal-research" }
-serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
+serde.workspace = true
+# A recorded input must decode to the same f64 bits on every replay.
+serde_json = { workspace = true, features = ["float_roundtrip", "raw_value"] }
+
+[dev-dependencies]
+terminal-storage = { path = "../terminal-storage" }
+tempfile.workspace = true

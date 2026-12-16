@@ -42,6 +42,7 @@ internal fun TerminalScreen(market: Market, model: TerminalSession) {
     var discard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var origin by rememberSaveable { mutableStateOf(Destination.OVERVIEW) }
     val page = model.page
+    var showRules by rememberSaveable(page) { mutableStateOf(false) }
     val loading = market.loading
     val returnState = key(market.demo) { rememberSaveableStateHolder() }
     fun leave(action: () -> Unit) {
@@ -50,6 +51,7 @@ internal fun TerminalScreen(market: Market, model: TerminalSession) {
     }
     fun navigate(target: Destination) = leave {
         model.listPage = null
+        showRules = false
         origin = Destination.OVERVIEW
         model.navigate(target)
     }
@@ -62,6 +64,7 @@ internal fun TerminalScreen(market: Market, model: TerminalSession) {
         when {
             listPage is ListPage.Editor -> leave { model.listPage = listPage.parent }
             listPage != null -> model.listPage = listPage.parent
+            showRules -> showRules = false
             page != Destination.CHART -> navigate(Destination.OVERVIEW)
             model.matrix -> model.openChart(model.frame)
             else -> navigate(origin)
@@ -131,8 +134,9 @@ internal fun TerminalScreen(market: Market, model: TerminalSession) {
                             page == Destination.CHART && model.matrix) {
                             rememberScrollState()
                         }
+                        val activeScroll = if (showRules) rememberScrollState() else scroll
                         Column(
-                            main.verticalScroll(scroll).padding(bottom = 22.dp),
+                            main.verticalScroll(activeScroll).padding(bottom = 22.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             when (page) {
@@ -150,7 +154,8 @@ internal fun TerminalScreen(market: Market, model: TerminalSession) {
                                     Scenarios(market, frame, { openChart(market.selected, frame, it) }, model::refresh)
                                 }
                                 Destination.EVENTS -> Events(market, model, ::openChart)
-                                Destination.MORE -> Preferences(market, model) { chooseSource = true }
+                                Destination.MORE -> if (showRules) Methodology(model, ::back)
+                                    else Preferences(market, model, openRules = { showRules = true }) { chooseSource = true }
                             }
                         }
                     }

@@ -385,6 +385,47 @@ pub struct SeriesId {
 }
 
 impl SeriesId {
+    /// Whether this identity has all semantics and nonzero versions required
+    /// for binding. Catalog and calendar rule validity remain caller-owned.
+    pub fn is_explicit(&self) -> bool {
+        fn instrument_is_explicit(instrument: &InstrumentId) -> bool {
+            match &instrument.product {
+                Product::Future { underlying, .. }
+                | Product::Perpetual { underlying, .. }
+                | Product::Option { underlying, .. }
+                | Product::Cfd { underlying } => instrument_is_explicit(underlying),
+                Product::Synthetic { version, .. } | Product::Registered { version, .. } => {
+                    *version != 0
+                }
+                Product::Stock
+                | Product::Etf
+                | Product::Fx { .. }
+                | Product::CryptoSpot { .. }
+                | Product::Index => true,
+            }
+        }
+
+        let shape = &self.shape;
+        shape.is_explicit()
+            && instrument_is_explicit(&shape.instrument)
+            && shape.calendar.as_ref().is_some_and(|v| v.version != 0)
+            && match &shape.resolution {
+                Resolution::Calendar(v) => v.version != 0,
+                Resolution::Event | Resolution::Seconds(_) => true,
+            }
+            && match &shape.adjustment {
+                Adjustment::CorporateActions(v)
+                | Adjustment::ContinuousFuture(v)
+                | Adjustment::Transformed(v) => v.version != 0,
+                Adjustment::Raw => true,
+                Adjustment::Unspecified => false,
+            }
+            && match &self.source {
+                SeriesSource::Composite(v) => v.version != 0,
+                SeriesSource::Provider(_) => true,
+            }
+    }
+
     /// Identity for an equity stub whose currency, adjustment and calendar are not
     /// verified yet. Use a fully specified shape for ingestion or route handoff.
     pub fn stock(

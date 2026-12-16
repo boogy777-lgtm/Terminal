@@ -144,6 +144,7 @@ fn context(sequence: u64, revision: u64) -> StepContext {
     StepContext {
         trigger: TriggerId(0),
         sequence,
+        journal_record: None,
         time: sequence as i64 * 10,
         revision,
         generation: 1,

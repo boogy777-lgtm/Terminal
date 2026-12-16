@@ -4,6 +4,7 @@ Run `python TESTS/contracts/core_boundary.py`. Inspect resolved package IDs,
 including feature-gated, build and foreign-target edges. Never infer a crate's
 identity from an import spelling or a dependency alias.
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -12,25 +13,28 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = {"domain", "application"}
-PORTABLE = CORE | {"config", "graph", "analytics", "data", "research", "runtime", "protocol", "update"}
+PORTABLE = CORE | {"config", "graph", "analytics", "ema-spread", "data", "input", "research", "runtime", "protocol", "update"}
 # Allowed *direct* local dependencies. An adapter may implement a port, but
 # only an executable composition root is allowed to wire concrete adapters.
 ALLOWED = {
     "domain": set(),
     "application": {"domain"},
     "graph": CORE,
-    "config": CORE | {"graph"},
+    "config": CORE | {"graph", "input"},
     "analytics": CORE | {"graph"},
+    "ema-spread": CORE | {"analytics", "graph"},
     "research": CORE | {"analytics", "graph"},
     "data": CORE,
+    "input": set(),
     "protocol": CORE,
     "runtime": PORTABLE - {"update", "runtime"},
     "update": CORE,
     "storage": CORE,
-    "ffi": CORE | {"protocol", "runtime"},
+    "chart": {"domain", "input"},
+    "ffi": CORE | {"protocol", "runtime", "chart"},
     "provider-moex": CORE | {"data"},
     "provider-finam": CORE | {"data"},
-    "provider-tradingview": CORE | {"data"},
+    "provider-tradingview": CORE | {"data", "input"},
     "archive-yandex": CORE,
     "update-github": {"update"},
     "runtime-api": CORE | {"protocol", "runtime"},
@@ -50,10 +54,17 @@ LOCATIONS = {
 # A new third-party crate here requires a deliberate review, even via a helper.
 PORTABLE_LIBRARIES = {
     "serde", "serde_core", "serde_json", "serde_derive", "itoa", "memchr", "zmij",
-    "proc-macro2", "quote", "syn", "unicode-ident", "ryu", "yata",
+    "proc-macro2", "quote", "syn", "unicode-ident", "ryu",
+    "ferrochart-core", "ferrochart-indicators", "smallvec",
 }
-YATA_VERSION = "0.7.0"
-YATA_FEATURES = frozenset({"period_type_u32"})
+FERROCHART_VERSION = "0.8.0"
+SMOOTH_SHA256 = "4c3704800e4ad6ebb202d41f38b714d39783cc6b3708acaa725bf19aed6ec3b7"
+FERROCHART_PACKAGES = ("ferrochart-core", "ferrochart-indicators")
+# FerroChart 0.8.0's renderer and text stack also contain non-obvious names.
+RENDER_FONT_PACKAGES = {
+    "ferrochart-text", "ab_glyph", "ab_glyph_rasterizer", "owned_ttf_parser",
+    "ttf-parser", "tiny-skia", "tiny-skia-path",
+}
 SIGNATURE_LIBRARIES = {
     "block-buffer", "cfg-if", "const-oid", "cpufeatures", "crypto-common",
     "curve25519-dalek", "curve25519-dalek-derive", "digest", "ed25519",
@@ -64,12 +75,10 @@ SIGNATURE_LIBRARIES = {
 
 
 def graph(manifest, *, locked=True):
-    args = ["cargo", "metadata", "--format-version", "1", "--all-features",
+    args = ["cargo", "metadata", "--format-version", "1", "--all-features", "--offline",
             "--manifest-path", str(manifest)]
     if locked:
         args.append("--locked")
-    else:
-        args.append("--offline")  # isolated, dependency-free negative fixtures
     return json.loads(subprocess.check_output(args, cwd=manifest.parent))
 
 
@@ -87,36 +96,47 @@ def dependencies(metadata):
         yield node["id"], links
 
 
-def yata_profile_violations(metadata):
-    """Audit the unified Yata profile of one resolved Cargo graph."""
+def ferrochart_profile_violations(metadata):
+    """Audit resolved versions, analytics declarations and the daemon closure."""
     resolve = metadata["resolve"]
     if resolve is None:
-        yield "Yata profile requires resolved Cargo metadata"
+        yield "FerroChart profile requires resolved Cargo metadata"
         return
     nodes = {node["id"]: node for node in resolve["nodes"]}
     packages = [pkg for pkg in metadata["packages"] if pkg["id"] in nodes]
     analytics = [pkg for pkg in packages if pkg["name"] == "terminal-analytics"]
     if len(analytics) != 1:
-        yield f"Yata profile: expected exactly one resolved terminal-analytics, found {len(analytics)}"
+        yield f"FerroChart profile: expected exactly one resolved terminal-analytics, found {len(analytics)}"
 
-    yata = [pkg for pkg in packages if pkg["name"] == "yata"]
-    if len(yata) != 1:
-        resolved = ", ".join(sorted(f"yata {pkg['version']} ({pkg['id']})" for pkg in yata)) or "none"
-        yield f"Yata profile: expected exactly one resolved Yata package; found {resolved}"
-        return
+    for package in packages:
+        if package["name"] == "yata":
+            yield f"FerroChart profile: forbidden Yata package {package['id']}"
 
-    package = yata[0]
-    package_id = package["id"]
-    if package["version"] != YATA_VERSION:
-        yield f"Yata profile: expected Yata version {YATA_VERSION}; found {package['version']} ({package_id})"
-    features = set(nodes[package_id]["features"])
-    if features != YATA_FEATURES:
-        yield f"Yata profile: expected Yata features {sorted(YATA_FEATURES)}; found {sorted(features)}"
-    if len(analytics) == 1 and not any(
-        dep["pkg"] == package_id and any(kind["kind"] is None for kind in dep["dep_kinds"])
-        for dep in nodes[analytics[0]["id"]]["deps"]
-    ):
-        yield "Yata profile: terminal-analytics must have a normal dependency on the resolved Yata package"
+    for name in FERROCHART_PACKAGES:
+        matching = [pkg for pkg in packages if pkg["name"] == name]
+        if len(matching) != 1 or matching[0]["version"] != FERROCHART_VERSION:
+            resolved = ", ".join(sorted(f"{pkg['version']} ({pkg['id']})" for pkg in matching)) or "none"
+            yield f"FerroChart profile: expected exactly one {name} {FERROCHART_VERSION}; found {resolved}"
+        if len(analytics) != 1:
+            continue
+        declarations = [dep for dep in analytics[0]["dependencies"]
+                        if dep["name"] == name and dep["kind"] is None]
+        if (not any(dep["target"] is None for dep in declarations)
+                or any(dep["req"] != f"={FERROCHART_VERSION}" for dep in declarations)):
+            yield f"FerroChart profile: terminal-analytics must declare an unconditional normal {name} dependency pinned to ={FERROCHART_VERSION}"
+        if name == "ferrochart-core" and any(dep["uses_default_features"] for dep in declarations):
+            yield "FerroChart profile: terminal-analytics must disable ferrochart-core default features"
+        ids = {pkg["id"] for pkg in matching}
+        if not any(dep["pkg"] in ids and any(kind["kind"] is None and kind["target"] is None
+                                              for kind in dep["dep_kinds"])
+                   for dep in nodes[analytics[0]["id"]]["deps"]):
+            yield f"FerroChart profile: terminal-analytics must resolve a normal direct dependency on {name}"
+
+    if any(pkg["name"] == "terminal-daemon" for pkg in packages):
+        for name, version in sorted(production_closure(Path(metadata["workspace_root"]), "terminal-daemon")):
+            if (name.startswith("ferrochart-render") or "font" in name.lower()
+                    or name in RENDER_FONT_PACKAGES):
+                yield f"FerroChart profile: daemon production closure contains render/font package {name} {version}"
 
 
 def production_closure(root, package):
@@ -237,9 +257,14 @@ def main():
     metadata = graph(ROOT / "Cargo.toml")
     issues = [
         *violations(metadata),
-        *yata_profile_violations(metadata),
+        *ferrochart_profile_violations(metadata),
         *unregistered_manifests(ROOT, metadata),
     ]
+    # Private upstream kernel.rs:149-221. Keep the stream on the same
+    # implementation as the public batch API, including during upgrades.
+    smooth = ROOT / "crates/terminal-application/src/vendor/ferrochart_smooth.rs"
+    if FERROCHART_VERSION != "0.8.0" or hashlib.sha256(smooth.read_bytes()).hexdigest() != SMOOTH_SHA256:
+        issues.append("FerroChart Smooth source does not match the audited 0.8.0 extract")
     members = {p["name"] for p in metadata["packages"] if p["id"] in metadata["workspace_members"]}
     for role in CORE:
         if f"terminal-{role}" not in members:
@@ -248,7 +273,7 @@ def main():
         raise SystemExit("\n".join(sorted(set(issues))))
     print(f"Architecture OK: {len(metadata['workspace_members'])} packages, "
           "normal + build dependencies, all targets and features; "
-          f"Yata {YATA_VERSION}/{','.join(sorted(YATA_FEATURES))}")
+          f"FerroChart {FERROCHART_VERSION}")
 
 
 if __name__ == "__main__":

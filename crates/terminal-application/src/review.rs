@@ -1,10 +1,9 @@
 use crate::crossing::{close_vs_ema, CrossingDirection};
-use crate::{analyze_v2, percent_move, MultiscalePoint, Series};
+use crate::{percent_move, MultiscalePoint, Series};
 use std::cmp::Ordering::{Greater, Less};
-use terminal_domain::multiscale::{MultiscaleError, TimedBar};
 
-const LOOKBACK: usize = 20;
-const EVENT_BARS: usize = 20;
+pub const LOOKBACK: usize = 20;
+pub const EVENT_BARS: usize = 20;
 
 #[derive(Debug, PartialEq)]
 pub struct ReviewedSeries {
@@ -57,27 +56,39 @@ pub enum ObservationKind {
     Volume,
 }
 
-/// Reuses V2 replay, then reviews the newest bars of each resulting timeframe.
-pub fn analyze_reviewed_v1(
-    source: &str,
-    bars: &[TimedBar],
-    periods: &[i32],
-) -> Result<Vec<ReviewedSeries>, MultiscaleError> {
-    let series = analyze_v2(source, bars, periods)?;
-    let slots = periods
-        .iter()
-        .position(|&period| period == 21)
-        .zip(periods.iter().position(|&period| period == 50));
-    Ok(series
-        .into_iter()
-        .map(|series| ReviewedSeries {
-            brief: slots.and_then(|(fast, slow)| summarize(&series.points, fast, slow)),
-            series,
-        })
-        .collect())
+/// Inputs for a decision on the next candle, in original scaled units.
+pub struct PriorWindow {
+    pub upper: i64,
+    pub lower: i64,
+    pub volume_sum: i128,
 }
 
-fn summarize(points: &[MultiscalePoint], fast: usize, slow: usize) -> Option<Brief> {
+impl Series {
+    /// `prior` receives the last *included* index and exactly LOOKBACK observations.
+    /// The current bar is never part of its reference channel.
+    pub fn review(
+        self,
+        periods: &[i32],
+        prior: impl Fn(usize, &[MultiscalePoint]) -> PriorWindow,
+    ) -> ReviewedSeries {
+        let slots = periods
+            .iter()
+            .position(|&p| p == 21)
+            .zip(periods.iter().position(|&p| p == 50));
+        let brief = slots.and_then(|(fast, slow)| summarize(&self.points, fast, slow, prior));
+        ReviewedSeries {
+            series: self,
+            brief,
+        }
+    }
+}
+
+fn summarize(
+    points: &[MultiscalePoint],
+    fast: usize,
+    slow: usize,
+    prior: impl Fn(usize, &[MultiscalePoint]) -> PriorWindow,
+) -> Option<Brief> {
     let latest = points.last()?;
     let close = latest.bar.bar.close;
     let (ema21, ema50) = (latest.ema[fast]?, latest.ema[slow]?);
@@ -92,7 +103,10 @@ fn summarize(points: &[MultiscalePoint], fast: usize, slow: usize) -> Option<Bri
         .enumerate()
         .rev()
         .take(EVENT_BARS)
-        .map(|(start, window)| Window::new(start + LOOKBACK, window));
+        .map(|(start, window)| {
+            let index = start + LOOKBACK;
+            Window::new(index, window, prior(index - 1, &window[..LOOKBACK]))
+        });
     let newest = windows.next()?;
     let mut brief = Brief {
         bias,
@@ -120,19 +134,13 @@ struct Window<'a> {
 }
 
 impl<'a> Window<'a> {
-    fn new(index: usize, points: &'a [MultiscalePoint]) -> Self {
+    fn new(index: usize, points: &'a [MultiscalePoint], prior: PriorWindow) -> Self {
         let current = &points[LOOKBACK];
-        let (upper, lower, volume_sum) = points[..LOOKBACK].iter().fold(
-            (i64::MIN, i64::MAX, 0),
-            |(upper, lower, volume_sum), point| {
-                let bar = &point.bar.bar;
-                (
-                    upper.max(bar.high),
-                    lower.min(bar.low),
-                    volume_sum + i128::from(bar.volume),
-                )
-            },
-        );
+        let PriorWindow {
+            upper,
+            lower,
+            volume_sum,
+        } = prior;
         let close = current.bar.bar.close;
         let position = if close > upper {
             RangePosition::Above

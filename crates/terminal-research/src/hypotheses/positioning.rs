@@ -1,9 +1,11 @@
 //! Experimental positioning/price association. This is not a trading signal.
 
-use super::{classify, Definition};
+use super::{classify, Definition, PositioningRule, PositioningStudyRule};
 use crate::{Dataset, Error, Example, Feature, Scope};
 use terminal_analytics::macro_context::{Interval, SeriesKey};
-use terminal_analytics::positioning::{window, Gap, Pair, WindowKind};
+use terminal_analytics::positioning::{latest_run_ordered, window, Gap, Pair, WindowKind};
+use terminal_application::Ema;
+use terminal_domain::multiscale::MAX_INPUT_BARS;
 use terminal_domain::positioning::{Cohort, PositionRow};
 
 /// One confirmed target-price interval. `interval.from` is the price at
@@ -34,13 +36,30 @@ pub fn dataset(
     gaps: &[Gap],
     snapshot_as_of: i64,
 ) -> Result<Dataset, Error> {
-    let Definition::Positioning(rule) = &scope.definition else {
-        return Err(Error::Invalid("expected a positioning hypothesis scope"));
+    let (rule, study) = match &scope.definition {
+        Definition::Positioning(rule) => (rule, None),
+        Definition::PositioningStudy(study) => (&study.positioning, Some(study)),
+        _ => return Err(Error::Invalid("expected a positioning hypothesis scope")),
     };
     if !scope.valid() || target != &scope.target {
         return Err(Error::Invalid("target lineage outside hypothesis scope"));
     }
 
+    // Sort once; each study cut inspects only its bounded event-time slice.
+    let sorted = study.map(|_| {
+        let mut selected: Vec<_> = rows
+            .iter()
+            .filter(|row| row.family == rule.family)
+            .cloned()
+            .collect();
+        selected.sort_unstable_by_key(|row| row.traded_at);
+        selected
+    });
+    let relevant_gaps: Vec<_> = gaps
+        .iter()
+        .filter(|g| g.family() == &rule.family)
+        .cloned()
+        .collect();
     let mut previous: Option<Interval> = None;
     let mut examples = Vec::new();
     let mut covered_until = None;
@@ -68,13 +87,30 @@ pub fn dataset(
         let Some(start) = p.start.checked_sub(rule.lookback_seconds) else {
             continue;
         };
+        let cut_rows = if let Some(sorted) = &sorted {
+            let oldest = (i128::from(start) - i128::from(rule.max_age_seconds))
+                .max(i128::from(i64::MIN)) as i64;
+            let first = sorted.partition_point(|row| row.traded_at < oldest);
+            let end = sorted.partition_point(|row| row.traded_at <= p.start);
+            if end - first > MAX_INPUT_BARS || relevant_gaps.len() > MAX_INPUT_BARS {
+                // Explicitly not ready rather than unbounded per-decision work.
+                continue;
+            }
+            &sorted[first..end]
+        } else {
+            rows
+        };
         let Ok(w) = window(
-            rows,
+            cut_rows,
             &rule.family,
             start,
             p.start,
             rule.max_age_seconds,
-            gaps,
+            if study.is_some() {
+                &relevant_gaps
+            } else {
+                gaps
+            },
         ) else {
             continue;
         };
@@ -85,9 +121,21 @@ pub fn dataset(
             Cohort::PhysicalPerson => w.physical.net,
             Cohort::LegalEntity => w.legal.net,
         };
-        let value = delta as f64;
+        let (value, available_at) = if let Some(study) = study {
+            let Some(value) = study_value(cut_rows, &relevant_gaps, p.start, rule, study) else {
+                continue;
+            };
+            // Both the observations and the run boundary are as known at
+            // this cut. A late partial pair can shorten the seed even when
+            // all retained observations were available earlier.
+            (value, p.start)
+        } else {
+            (
+                delta as f64,
+                pair_available(w.from).max(pair_available(w.to)),
+            )
+        };
         let score = if rule.inverse { -value } else { value };
-        let available_at = pair_available(w.from).max(pair_available(w.to));
         let target_change = rule.target_change.scaled(p.from, p.to)?;
         examples.push(Example {
             feature: Feature {
@@ -108,6 +156,48 @@ pub fn dataset(
         covered_until,
         examples,
     })
+}
+
+// All inputs are selected as known at this particular decision. The history
+// starts no earlier than lookback + maximum age, and is additionally capped to
+// four periods: the fixed seed is part of this version's definition.
+fn study_value(
+    rows: &[PositionRow],
+    gaps: &[Gap],
+    at: i64,
+    rule: &PositioningRule,
+    study: &PositioningStudyRule,
+) -> Option<f64> {
+    let mut run = latest_run_ordered(rows, &rule.family, at).peekable();
+    let newest = run.peek()?.physical.traded_at;
+    let gap_end = gaps
+        .iter()
+        .filter(|g| g.known_at() <= at && g.start() <= newest)
+        .map(Gap::end)
+        .max();
+    let mut selected = Vec::new();
+    for pair in run.take(study.period as usize * 4) {
+        if gap_end.is_some_and(|end| pair.physical.traded_at <= end) {
+            break;
+        }
+        let row = match rule.cohort {
+            Cohort::PhysicalPerson => pair.physical,
+            Cohort::LegalEntity => pair.legal,
+        };
+        if row.position.net().unsigned_abs() > 1 << 53 {
+            break;
+        }
+        selected.push(row.position.net());
+    }
+    if selected.len() < study.period as usize {
+        return None;
+    }
+    let mut ema = Ema::new(study.period as usize);
+    let mut value = None;
+    for net in selected.into_iter().rev() {
+        value = ema.update_scalar(net as f64);
+    }
+    value
 }
 
 fn pair_available(pair: Pair<'_>) -> i64 {

@@ -151,7 +151,7 @@ struct NormalizedBar {
     volume: i64,
 }
 
-fn load_history(path: &Path) -> Result<History, Failure> {
+pub(crate) fn load_history(path: &Path) -> Result<History, Failure> {
     let bytes = read_limited(path, HISTORY_BYTES, "normalized history exceeds 16 MiB")?;
     let Object(input): Object<NormalizedHistory> = serde_json::from_slice(&bytes)
         .map_err(|error| format!("invalid normalized history {}: {error}", path.display()))?;

@@ -1,9 +1,11 @@
 //! Independent, single-scope loopback clients. Never constructs a local runtime.
+use httparse::{EMPTY_HEADER, Response, Status};
 use serde::Deserialize;
 use std::{
     env, fmt,
     io::{ErrorKind, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpStream},
+    str,
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
@@ -344,16 +346,16 @@ impl Transport {
                 return Err(Failure::Limit);
             }
             bytes.extend_from_slice(&buf[..n]);
-            if frame.is_none() {
-                if let Some(i) = bytes[search..].windows(4).position(|s| s == b"\r\n\r\n") {
-                    let start = i + search + 4;
-                    if start > HEADER_LIMIT {
-                        return Err(Failure::Limit);
-                    }
-                    frame = Some((start, content_length(&bytes[..start - 4], limit)?));
-                } else if bytes.len() >= HEADER_LIMIT {
+            if frame.is_none()
+                && let Some(i) = bytes[search..].windows(4).position(|s| s == b"\r\n\r\n")
+            {
+                let start = i + search + 4;
+                if start > HEADER_LIMIT {
                     return Err(Failure::Limit);
                 }
+                frame = Some((start, content_length(&bytes[..start], limit)?));
+            } else if frame.is_none() && bytes.len() >= HEADER_LIMIT {
+                return Err(Failure::Limit);
             }
             if let Some((start, length)) = frame {
                 if bytes.len() > start + length {
@@ -370,53 +372,47 @@ impl Transport {
 /// The daemon sends a single Hyper `Full` response with an exact Content-Length.
 /// Reject alternate framing, encodings and all non-200 responses.
 fn content_length(headers: &[u8], limit: usize) -> Result<usize, Failure> {
-    let mut lines = std::str::from_utf8(headers)
-        .map_err(|_| Failure::Http)?
-        .split("\r\n");
-    let mut status = lines.next().ok_or(Failure::Http)?.split(' ');
-    if !matches!(status.next(), Some("HTTP/1.1" | "HTTP/1.0")) {
+    let text = str::from_utf8(headers).map_err(|_| Failure::Http)?;
+    if !text.starts_with("HTTP/1.") || text.split("\r\n").any(|line| line.contains(['\r', '\n'])) {
         return Err(Failure::Http);
     }
-    match status.next() {
-        Some("200") => {}
-        Some("401" | "403") => return Err(Failure::Unauthorized),
-        Some("503") => return Err(Failure::Unavailable),
+    // Even the shortest valid header occupies four bytes including CRLF.
+    let mut fields = [EMPTY_HEADER; HEADER_LIMIT / 4];
+    let mut response = Response::new(&mut fields);
+    if response.parse(headers).map_err(|_| Failure::Http)? != Status::Complete(headers.len()) {
+        return Err(Failure::Http);
+    }
+    match response.code {
+        Some(200) => {}
+        Some(401 | 403) => return Err(Failure::Unauthorized),
+        Some(503) => return Err(Failure::Unavailable),
         _ => return Err(Failure::Http),
     }
     let mut length = None;
     let mut json = false;
-    for line in lines {
-        let (name, value) = line.split_once(':').ok_or(Failure::Http)?;
-        if name.is_empty() || name.bytes().any(|b| !b.is_ascii_graphic()) {
+    for field in response.headers {
+        let value = str::from_utf8(field.value)
+            .map_err(|_| Failure::Http)?
+            .trim();
+        if field.name.eq_ignore_ascii_case("content-length") {
+            if length.is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(Failure::Http);
+            }
+            let n = value.parse::<usize>().map_err(|_| Failure::Http)?;
+            if n > limit {
+                return Err(Failure::Limit);
+            }
+            length = Some(n);
+        } else if field.name.eq_ignore_ascii_case("content-type") {
+            let media = value.split(';').next().unwrap().trim();
+            if json || !media.eq_ignore_ascii_case("application/json") {
+                return Err(Failure::Http);
+            }
+            json = true;
+        } else if field.name.eq_ignore_ascii_case("transfer-encoding")
+            || field.name.eq_ignore_ascii_case("content-encoding")
+        {
             return Err(Failure::Http);
-        }
-        let value = value.trim();
-        match name.to_ascii_lowercase().as_str() {
-            "content-length" => {
-                if length.is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(Failure::Http);
-                }
-                let n = value.parse::<usize>().map_err(|_| Failure::Http)?;
-                if n > limit {
-                    return Err(Failure::Limit);
-                }
-                length = Some(n);
-            }
-            "content-type" => {
-                if json
-                    || !value
-                        .split(';')
-                        .next()
-                        .unwrap()
-                        .trim()
-                        .eq_ignore_ascii_case("application/json")
-                {
-                    return Err(Failure::Http);
-                }
-                json = true;
-            }
-            "transfer-encoding" | "content-encoding" => return Err(Failure::Http),
-            _ => {}
         }
     }
     length.filter(|_| json).ok_or(Failure::Http)

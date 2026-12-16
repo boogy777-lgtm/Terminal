@@ -1,7 +1,11 @@
+mod graph;
+mod group;
 mod import;
+mod indicators;
 mod input;
 mod positioning;
 mod preset;
+mod recover;
 mod risk;
 
 use clap::{Parser, Subcommand};
@@ -14,8 +18,9 @@ use terminal_application::{
     fixture,
     snapshot::{AnalysisQueries, Binding, Quality},
 };
+use terminal_config::ValueSource;
 use terminal_runtime::{ClosedBar, Profile, Runtime, BATCH};
-use terminal_runtime_api::{ReadApi, UiRoute};
+use terminal_runtime_api::{AlertPage, ReadApi, UiRoute};
 use terminal_storage::SqliteJournal;
 
 type Failure = Box<dyn std::error::Error>;
@@ -43,7 +48,7 @@ struct Options {
     /// First Moscow day of public TQBR history (YYYY-MM-DD, inclusive).
     #[arg(long, requires = "moex_through", conflicts_with_all = ["series", "demo_tick_ms"])]
     moex_from: Option<String>,
-    /// Last confirmed Moscow day (inclusive, strictly before today).
+    /// Last Moscow day (inclusive, up to today); only elapsed days plus one hour are applied.
     #[arg(long, requires = "moex_from")]
     moex_through: Option<String>,
     /// Import normalized CSV from a permitted source. Prices are scaled integers.
@@ -79,10 +84,18 @@ struct Options {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Compile and replay a local graph without a store or network access.
+    Graph(graph::Options),
+    /// Operate a local group using explicitly supplied confirmed daily closes.
+    Group(group::Options),
     /// Inspect a resolved instance, optionally replaying explicit normalized history without a store.
     Preset(preset::Options),
+    /// Compose FerroChart indicators over normalized history.
+    Indicators(indicators::Options),
     /// Read public, delayed MOEX participant positioning without a store.
     Positioning(positioning::Options),
+    /// Recover a local group from independently scheduled MOEX daily history.
+    Recover(recover::Options),
     /// Evaluate a local single-contract scenario, optionally against a durable policy.
     Risk(risk::Options),
     /// Review a policy change or explicitly activate the reviewed file as local owner.
@@ -93,8 +106,12 @@ fn main() -> Result<(), Failure> {
     let options = Options::parse();
     if let Some(command) = options.command {
         return match command {
+            Command::Graph(options) => graph::run(options),
+            Command::Group(options) => group::run(options),
             Command::Preset(options) => preset::run(options),
+            Command::Indicators(options) => indicators::run(options),
             Command::Positioning(options) => positioning::run(options),
+            Command::Recover(options) => recover::run(options),
             Command::Risk(options) => risk::run(options),
             Command::RiskPolicy(options) => risk::policy(options),
         };
@@ -106,6 +123,47 @@ fn main() -> Result<(), Failure> {
     if !instance.frames.iter().any(|frame| frame == "d1") {
         return Err("daily profile requires the d1 frame".into());
     }
+    if instance.calendar() != "moex" {
+        return Err("daily profile requires the moex calendar".into());
+    }
+    let canonical_requested = options.moex_from.is_some()
+        || options
+            .series
+            .as_deref()
+            .is_some_and(|key| key.starts_with("series/1/"));
+    let demo = options.moex_from.is_none() && options.series.is_none();
+    let mode = if demo { "demo" } else { "history" };
+    let namespace = match instance.provenance().get("/namespace") {
+        Some(ValueSource::Default) => mode.to_owned(),
+        Some(_) => format!("{mode}:{}", instance.namespace()),
+        None => return Err("missing namespace provenance".into()),
+    };
+    let bound_series = if canonical_requested {
+        if options.import.is_some() {
+            return Err("CSV import is not permitted for canonical series".into());
+        }
+        let canonical = terminal_provider_moex::daily_tqbr_series(&instance.instrument)?;
+        let alias = format!(
+            "moex.tqbr.{}.trades",
+            instance.instrument.to_ascii_lowercase()
+        );
+        if instance
+            .series_ref()
+            .is_some_and(|reference| reference != alias.as_str())
+        {
+            return Err("series_ref does not match the instance's MOEX TQBR alias".into());
+        }
+        if options
+            .series
+            .as_deref()
+            .is_some_and(|key| key != canonical.key())
+        {
+            return Err("canonical series does not match the instance's MOEX TQBR series".into());
+        }
+        Some(canonical)
+    } else {
+        None
+    };
     let history = options
         .moex_from
         .zip(options.moex_through)
@@ -113,14 +171,20 @@ fn main() -> Result<(), Failure> {
             terminal_provider_moex::daily_tqbr(&instance.instrument, &from, &through)
         })
         .transpose()?;
+    if let Some(history) = &history {
+        if bound_series.as_ref().map(|series| series.key()).as_deref()
+            != Some(history.series.as_str())
+        {
+            return Err("canonical series does not match the instance's MOEX TQBR series".into());
+        }
+    }
     let series = history
         .as_ref()
         .map(|h| h.series.clone())
         .or(options.series);
-    let demo = series.is_none();
     let profile = Profile {
         binding: Binding {
-            namespace: if demo { "demo" } else { "history" }.into(),
+            namespace,
             instance: instance.id,
             instrument: instance.instrument,
             series: series.unwrap_or_else(|| "fixture.daily.v1:1".into()),
@@ -136,13 +200,17 @@ fn main() -> Result<(), Failure> {
         budget: 64 * 1024 * 1024,
     };
     let journal = SqliteJournal::open(&store)?;
-    let mut engine = Runtime::open(journal, profile)?;
+    let mut engine = match bound_series {
+        Some(series) => Runtime::open_bound(journal, profile, series)?,
+        None => Runtime::open(journal, profile)?,
+    };
     if let Some(history) = history {
         let mut changed = 0;
-        for batch in history.bars.chunks(BATCH) {
+        let final_bars: Vec<_> = history.final_bars().cloned().collect();
+        for batch in final_bars.chunks(BATCH) {
             changed += engine.reconcile(batch, history.received_at)?;
         }
-        eprintln!("MOEX ISS: {} observed daily bars, {changed} new or corrected; calendar coverage not asserted", history.bars.len());
+        eprintln!("MOEX ISS: {} observed daily bars, {} unconfirmed and not applied, {changed} new or corrected; calendar coverage not asserted", history.bars.len(), history.bars.len() - final_bars.len());
     }
     if demo && engine.bar_count() < 260 {
         let seed = fixture::daily(1, 260)
@@ -198,7 +266,10 @@ fn main() -> Result<(), Failure> {
     drop(stdout);
     if let Some(port) = options.serve {
         let page_size = terminal_protocol::alerts::LIMIT + 1;
-        let (alerts, page) = tokio::sync::watch::channel(engine.pending_alerts(page_size)?);
+        let (alerts, page) = tokio::sync::watch::channel(AlertPage::new(
+            &snapshot,
+            &engine.pending_alerts(page_size)?,
+        ));
         let read_token = std::env::var("TERMINAL_READ_TOKEN").map_err(|_| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -259,7 +330,8 @@ fn main() -> Result<(), Failure> {
                             let detected_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
                             engine.ingest_observed(&next, detected_at.try_into()?)?;
                             // No await between the two publications on this single-threaded executor.
-                            alerts.send_replace(engine.pending_alerts(page_size)?);
+                            let snapshot = engine.snapshot().ok_or("no snapshot after ingestion")?;
+                            alerts.send_replace(AlertPage::new(&snapshot, &engine.pending_alerts(page_size)?));
                             index += 1;
                         } else {
                             ticks = None;

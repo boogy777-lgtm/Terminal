@@ -1,4 +1,4 @@
-use crate::{Context, EmaContext, Error, Finalized, Settings};
+use crate::{ferro::Studies, Context, EmaContext, Error, Finalized, Settings};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
@@ -292,11 +292,15 @@ impl Structure {
 
 /// Price of a retracement (through 1) or extension (above 1) of a confirmed leg.
 pub fn fibonacci_price((from, to): (Pivot, Pivot), ratio: f64) -> f64 {
-    let leg = (i128::from(to.price) - i128::from(from.price)) as f64;
+    fibonacci_price_endpoints(from.price, to.price, ratio)
+}
+
+pub(crate) fn fibonacci_price_endpoints(from: i64, to: i64, ratio: f64) -> f64 {
+    let leg = (i128::from(to) - i128::from(from)) as f64;
     if ratio > 1.0 {
-        from.price as f64 + leg * ratio
+        from as f64 + leg * ratio
     } else {
-        to.price as f64 - leg * ratio
+        to as f64 - leg * ratio
     }
 }
 
@@ -304,10 +308,18 @@ pub fn fibonacci_price((from, to): (Pivot, Pivot), ratio: f64) -> f64 {
 pub fn confirmed_impulse(bars: &[TimedBar]) -> Result<Option<(Pivot, Pivot)>, crate::Error> {
     crate::validate_bars(bars)?;
     let settings = crate::Settings::default();
-    Ok(detect(bars, settings.pivot_radius, settings.zone_half_width).impulse)
+    let study = Studies::new(bars.iter())?;
+    Ok(detect(study, bars, settings.pivot_radius, settings.zone_half_width)?.impulse)
 }
 
-fn detect(bars: &[TimedBar], radius: usize, width: i64) -> Structure {
+fn detect(
+    mut study: Studies,
+    bars: &[TimedBar],
+    radius: usize,
+    width: i64,
+) -> Result<Structure, Error> {
+    let range = study.extrema(bars.iter(), radius)?;
+    let bounds = study.channel(range)?;
     let (mut high, mut low): (Option<Zone>, Option<Zone>) = (None, None);
     let (mut high_change, mut low_change) = (None, None);
     let mut regime = Regime::Unknown;
@@ -352,12 +364,12 @@ fn detect(bars: &[TimedBar], radius: usize, width: i64) -> Structure {
         if i >= 2 * radius {
             let center = i - radius;
             let pivot = &bars[center].bar;
-            let neighbors = bars[i - 2 * radius..=i]
-                .iter()
-                .enumerate()
-                .filter(|(j, _)| *j != radius);
-            let is_high = neighbors.clone().all(|(_, n)| pivot.high > n.bar.high);
-            let is_low = neighbors.clone().all(|(_, n)| pivot.low < n.bar.low);
+            // Two disjoint Donchian windows exclude the candidate. At i
+            // the right window has just closed; ties are not pivots.
+            let (left_high, left_low) = bounds(center - 1);
+            let (right_high, right_low) = bounds(i);
+            let is_high = pivot.high > left_high.max(right_high);
+            let is_low = pivot.low < left_low.min(right_low);
             let (kind, price, zone, change) = match (is_high, is_low) {
                 (true, false) => (PivotKind::High, pivot.high, &mut high, &mut high_change),
                 (false, true) => (PivotKind::Low, pivot.low, &mut low, &mut low_change),
@@ -386,7 +398,7 @@ fn detect(bars: &[TimedBar], radius: usize, width: i64) -> Structure {
         let (h, l) = (h.pivot, l.pivot);
         (h.price > l.price).then_some(if h.index < l.index { (h, l) } else { (l, h) })
     });
-    Structure {
+    Ok(Structure {
         regime,
         high: high.map(|z| z.pivot),
         low: low.map(|z| z.pivot),
@@ -403,16 +415,17 @@ fn detect(bars: &[TimedBar], radius: usize, width: i64) -> Structure {
         zones: [high, low].into_iter().flatten().collect(),
         impulse,
         fibonacci: Vec::new(),
-    }
+    })
 }
 
 pub(super) fn review(
+    study: Studies,
     bars: &[TimedBar],
     radius: usize,
     width: i64,
     ema: &[EmaContext],
-) -> Structure {
-    let mut structure = detect(bars, radius, width);
+) -> Result<Structure, Error> {
+    let mut structure = detect(study, bars, radius, width)?;
     structure.fibonacci = structure
         .impulse
         .map(|impulse| {
@@ -441,5 +454,5 @@ pub(super) fn review(
                 .collect()
         })
         .unwrap_or_default();
-    structure
+    Ok(structure)
 }

@@ -5,7 +5,7 @@
 //! Unmanaged `resolve_json`/`resolve_documents` results carry no package lease.
 
 use super::{
-    check_lock, fingerprint, id_check, invalid, merge_pins, parse_document, pin, ref_check,
+    check_lock, content_hash, id_check, invalid, merge_pins, parse_document, pin, ref_check,
     resolve_documents, template_chain, version, ConfigError, Lockfile, ResolvedInstance,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -119,7 +119,7 @@ impl PackageCatalog {
                     &pins.templates,
                     "lockfile.templates",
                     &key,
-                    Some(fingerprint(template)?),
+                    Some(content_hash(template)?),
                 )?;
             }
         }

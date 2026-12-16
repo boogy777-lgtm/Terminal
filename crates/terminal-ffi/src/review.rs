@@ -63,7 +63,7 @@ pub fn analyze_reviewed_v1(
     periods: Vec<i32>,
 ) -> Result<Vec<ReviewedSeriesV1>, AnalyzeV2Error> {
     let bars = checked_v2_bars(bars)?;
-    let reviewed = terminal_application::analyze_reviewed_v1(&source, &bars, &periods)?;
+    let reviewed = terminal_runtime::analyze_reviewed_v1(&source, &bars, &periods)?;
     Ok(reviewed
         .into_iter()
         .map(|reviewed| ReviewedSeriesV1 {

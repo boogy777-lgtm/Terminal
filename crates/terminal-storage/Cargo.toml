@@ -4,5 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-rusqlite = { version = "=0.37.0", features = ["bundled"] }
+rusqlite.workspace = true
 terminal-application = { path = "../terminal-application" }
+
+[dev-dependencies]
+tempfile.workspace = true

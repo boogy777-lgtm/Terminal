@@ -1,0 +1,3 @@
+~m~128~m~{"m":"qsd","p":["qs_demo",{"n":"MOEX:SBER","s":"ok","v":{"lp":103,"volume":0,"open_price":99,"high_price":105,"low_price":91}}]}
+~m~68~m~{"m":"qsd","p":["qs_demo",{"n":"MOEX:SBER","s":"ok","v":{"ch":-1}}]}
+~m~5~m~~h~42

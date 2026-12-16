@@ -368,11 +368,11 @@ private val rules = glyph("Rules", "M4 3H20V21H4ZM8 8H16M8 12H16M8 16H13")
 private val themeIcon = glyph("Appearance", "M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3ZM12 3V21M15 7V17M18 10V14")
 private val aboutIcon = glyph("Info", "M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3ZM12 11V16M12 7.5V8")
 private enum class Detail(val title: String) {
-    HISTORY("История котировок"), RULES("Правила разбора"), THEME("Оформление"), ABOUT("О приложении")
+    HISTORY("История котировок"), THEME("Оформление"), ABOUT("О приложении")
 }
 
 @Composable
-private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = ink
     Text(title, gutters.fillMaxWidth().drawBehind {
         val y = size.height - 1.dp.toPx()
@@ -401,7 +401,7 @@ private fun Setting(
 }
 
 @Composable
-internal fun Preferences(market: Market, model: TerminalSession, source: () -> Unit) {
+internal fun Preferences(market: Market, model: TerminalSession, openRules: () -> Unit, source: () -> Unit) {
     var detail by rememberSaveable { mutableStateOf<Detail?>(null) }
     var ownerOpen by rememberSaveable { mutableStateOf(false) }
     var workspaceOpen by rememberSaveable { mutableStateOf(false) }
@@ -455,10 +455,10 @@ internal fun Preferences(market: Market, model: TerminalSession, source: () -> U
             else "${market.selected.ticker} · ${frames.size} интервалов",
             enabled = market.watchlist.isNotEmpty(), click = model::openMatrix)
         HorizontalDivider(separator, color = ink.line)
-        Setting(rules, Detail.RULES.title, "EMA, диапазон и объём", trailing = {
+        Setting(rules, "Правила разбора", "Слои графика, сигналы и риск", trailing = {
             Text("Методика", Modifier.border(1.dp, ink.accent, journalShape).padding(9.dp, 5.dp),
                 fontSize = 12.sp, lineHeight = 16.sp, color = ink.accent)
-        }) { detail = Detail.RULES }
+        }, click = openRules)
     }
     SettingsGroup("Приложение") {
         Setting(workspaceIcon, "Рабочая область", "Вкладки и графики с компьютера") { workspaceOpen = true }
@@ -482,12 +482,6 @@ internal fun Preferences(market: Market, model: TerminalSession, source: () -> U
                         Caption("${market.selected.ticker} · ${market.sourceLabel} · $cutoff", color = ink.accent)
                         for ((key, label) in frames) StatusRow(label, market.study(key), key)
                         Caption("Недели и месяцы — только завершённые. При обновлении история загружается заново.")
-                    }
-                    Detail.RULES -> {
-                        Text("Контекст интервала зависит от закрытия и взаимного положения EMA 21 и EMA 50.")
-                        Text("Диапазон — максимум и минимум предыдущих 20 свечей. Пробой отмечается по закрытию.",
-                            Modifier.padding(vertical = 10.dp))
-                        Text("Интервал ${frames.getValue(model.frame)}: за последние 20 свечей отмечаются пробои, пересечения EMA 21 и объём от 1,5 среднего за предыдущие 20 свечей.")
                     }
                     Detail.THEME -> Column(Modifier.selectableGroup()) {
                         for (theme in Appearance.entries) {

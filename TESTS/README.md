@@ -1,23 +1,308 @@
 # Поведенческая приёмка
 
+## FerroChart
+
+- `cargo test --locked -p terminal-daemon --test indicators --test graph` — сохранённая цепочка против `--step`, метаданные источника и побитовое сравнение потоковой EMA знаковых счётчиков с публичным FerroChart на разрывах.
+- `cargo test --locked -p terminal-runtime --test declarative_activation recorded_count_ema` — повторное открытие SQLite, продолжение прогрева и точный исходный большой счётчик.
+- `cargo test --locked -p terminal-chart --no-default-features` — весь каталог, именованные выходы, сравнение префиксов, разрывы Supertrend и сдвиги Ichimoku без растеризации.
+- `cargo test --locked -p terminal-analytics --test ferro_review --test review` — потоковая EMA против публичного блока на девяти интервалах, коррекция, 16384 исходных бара, граница канала и точный порог объёма.
+- `cargo test --locked -p terminal-chart -p terminal-ffi --lib --test chart` и `cargo test --locked -p terminal-daemon --test indicators` — кадр, цвета, границы, экспорт и вызов отдельным процессом.
+- `cargo run --release --locked -p terminal-chart --example ferrochart` — 32 замера после прогрева; p50/p95 в нс и запрошенная Rust-память. Для сравнения запускать без конкурирующих сборок. `cursor/16384` — проход по всем значениям, не время кадра.
+- Android `DecisionUiTest.historicalLinkMovesChartHitTestingQuoteAndCandleTogether` проверяет SMA20 = 154,50 и две последовательные SMA20 = 145,00 на первой видимой свече, изменение периода, выбор линии и ограничение объёмных блоков. `ChartLoadTest` и `ReadySnapshotTest` ждут актуальное изображение.
+
 ## Архитектурные проверки
 
 Из корня: `python -m unittest discover -s TESTS/contracts -p "test_*.py" -v`, затем `python TESTS/contracts/core_boundary.py`.
-Для `terminal.context.v1` guard проверяет разрешённое Cargo-ребро `terminal-analytics → yata` и единственный экземпляр Yata 0.7.0 с `period_type_u32`. Даже включение `unsafe_performance` через чужой alias должно приводить к ошибке. Численный эталон: `cargo test --locked -p terminal-analytics --test numerical_contract`. Проверяются дробная шкала ADX/DI, моменты первого значения, период 4096, пропуски и исправления, допуск `1e-10`.
+Для `terminal.context.ferrochart-0.8.0.v2` guard проверяет единственные версии core и indicators, SHA-256 исходного Smooth, отсутствие Yata, рендерера и шрифтов в headless. Эталон: `cargo test --locked -p terminal-analytics --test numerical_contract --test context`. Проверяются дробная шкала ADX/DI, прогрев, период 4096, пропуски, коррекции и крайние цены.
 Первый шаг проверяет Compose и создаёт одноразовые проекты Cargo с нарушениями границ. Второй смотрит на фактический граф пакетов из lockfile по всем платформам и feature, включая build-зависимости. Ошибка показывает цепочку до нарушения. При добавлении нового пакета укажите его роль и допустимые зависимости в `ALLOWED`; переносимые библиотеки проходят отдельную проверку. `dev`-зависимости исключены из проверки поставляемого графа. Проверка Kotlin выявляет прямые вызовы и импорты в файлах рендереров, а не произвольные косвенные вызовы.
 
 `cargo metadata` объединяет feature соседних пакетов. Для спорной внешней транзитивной зависимости проверка запрашивает `cargo tree -p <пакет> --target all --all-features --edges normal,build`. В `domain` и `application` разрешена только стандартная библиотека и направление `application → domain`. Для этих пакетов, `graph` и `analytics` проверка исходников выявляет выход за границы пакета, подключения native-кода, `unsafe` и прямой ввод-вывод. В вычислениях (`domain`, `graph`, `analytics`) разрешены длительности, но не чтение часов ОС. В `application` часы нужны для контроля сроков операций. Проверка лексическая, без раскрытия макросов. `test_coverage.py` сверяет матрицу с каждым ID канонической спецификации и проверяет ссылки на доказательства.
 
 После `gradlew assembleDebugAndroidTest` запустите `python TESTS/contracts/android_classes.py` с JDK 17. Проверка читает зависимости скомпилированных Compose-классов и их вложенных обработчиков через `jdeps`, затем сверяет сигнатуры методов JUnit 4 через `javap`. Новый DTO для отображения требует проверки и регистрации в `VIEW_TYPES`. Проверяются прямые зависимости; произвольные рефлексивные вызовы остаются вне анализа.
 
+## Повторное использование Rust-библиотек
+
+[Аудит и правила выбора](../docs/research/Rust_Reuse_Audit.md) описывают границы
+парсеров, зависимости и проверку Android. Из корня репозитория:
+
+```sh
+cargo test --locked --offline -p terminal-update-github retry_after
+cargo test --locked --offline --manifest-path apps/desktop/Cargo.toml --test remote
+cargo test --locked --offline -p terminal-domain -p terminal-data
+cargo test --locked --offline -p terminal-provider-moex --test protocol_swap
+cargo test --locked --offline -p terminal-runtime live_kernel_unwind
+cargo test --locked --offline -p terminal-analytics --test external_graph
+cargo test --locked --offline -p terminal-daemon --test recovery --test ownership
+cargo test --locked --offline -p terminal-ffi -p terminal-storage -p terminal-runtime-api -- --nocapture
+```
+
+Для `CandlePartition` используется запись ответа ISS и заданные тестом моменты
+доступности. После повторного открытия SQLite сверяются все ревизии, исправленная
+история и история на момент запроса. Для отмены `FFI-SLOW` проверяйте возврат
+резерва после выхода рабочего потока и отсутствие публикации отменённой работы.
+
+## TradingView: офлайн-сравнение
+
+`terminal-provider-tradingview` подключает `vnquants` явно. Проверка сверяет Cargo.lock, архив crates.io, VCS и исходники, затем сравнивает наборы пакетов и features. Подготовка кеша использует реестр Cargo; котировки синтетические. Из корня, Python 3.12+:
+
+```sh
+cargo fetch --locked
+cargo info tradingview@0.4.1 --registry crates-io
+python TESTS/acceptance/tradingview_clients.py --stage target/tv-proof-abi
+cargo fetch --locked --manifest-path target/tv-proof-abi/tradingview-0.4.1/Cargo.toml
+```
+
+Для `--stage` нужен новый каталог. Далее сеть не нужна:
+
+```sh
+python TESTS/contracts/tradingview_source.py
+cargo test --offline --locked -p terminal-provider-tradingview --features vnquants
+cargo build --offline --locked --release -p terminal-provider-tradingview --features vnquants --example quote_replay
+python TESTS/acceptance/tradingview_clients.py
+```
+
+Сравнение добавляет тестовый модуль в отдельную копию `drager` с его собственным lock-файлом для вызова приватных парсеров. Из 5 входов `lp/ch/lp/ch/lp` у `drager` выдача на 3-м и 5-м, отсутствующий объём равен нулю. `quote_replay` проверяется на каждом префиксе: цена и изменение сохраняются независимо, объём и время остаются неизвестными. Вторая проверка выявляет подстановку нулей в повреждённые свечи. Запускать только фильтр `terminal_probe::`.
+
+Для Android повторить `cargo build` выше с `--target <triple>` и выполнить `cargo test --offline --locked --no-run --lib --manifest-path target/tv-proof-abi/tradingview-0.4.1/Cargo.toml --target <triple>` с настройками NDK из `app/build.gradle.kts` (API 23, выравнивание 16 КиБ). На API 35 x86_64 через `adb shell -T` запустить тестовый бинарник с `terminal_probe::` и пример с `qs_demo MOEX:SBER` на [фикстуре](../adapters/providers/tradingview/fixtures/quotes.txt) и префиксах. Для побайтного сравнения перенаправить stdout в файл на устройстве и забрать через `adb pull`: консоль Windows может менять LF на CRLF. Добавление неверной последней строки `~m~1~m~{` к фикстуре должно дать код 1 и пустой stdout.
+
+Для истории на каждом из трёх Android targets с теми же NDK и linker flags:
+
+```sh
+cargo test --offline --locked --release -p terminal-provider-tradingview --features vnquants --test vnquants_history --test reconnect --no-run --target <triple>
+```
+
+Проверить у обоих файлов из `target/<triple>/release/deps/` заголовок ELF
+и выравнивание `PT_LOAD` через `llvm-readelf -h -lW`. На совпадающем ABI
+выполнить оба файла с `--test-threads=1` через `adb push`, `chmod 700` и
+`adb shell`. Контроль V208–209: SDK оставляет одну из двух конфликтующих строк,
+адаптер сохраняет обе для проверки; `Controller` отклоняет конфликтную страницу.
+Неизвестная финальность остаётся пропуском, отмена сохраняет cursor.
+
+## Дневная привязка, причина шага и Android-поток владельца
+
+```sh
+cargo test --locked --offline -p terminal-graph --test compiled shared_admission
+cargo test --locked --offline -p terminal-runtime --test ingress_pressure
+```
+
+`shared_admission` сверяет общий предел трёх планов с разными окнами,
+буфером повтора и удержанным снимком. `ingress_pressure` внедряет отказы
+до записи и после неё, сравнивает курсоры, состояние и очередь тревог
+с непрерывным запуском. Счётчик обращений к журналу должен остаться нулевым
+для последнего подтверждённого курсора даже после отказа фиксации.
+
+### Покрытие истории и перегрузка
+
+```sh
+cargo test --locked --offline -p terminal-provider-moex --test recorded_coverage
+cargo test --locked --offline -p terminal-storage --lib -- --nocapture
+cargo test --locked --offline -p terminal-ffi --lib capacity -- --nocapture
+cargo run --locked --offline --release -p terminal-daemon --example lifecycle
+```
+
+Для `RecordedBackfill` тесты используют сохранённый ответ ISS и временную
+SQLite. Первая страница фиксирует диапазон и точное расписание. При повторном
+открытии каждая страница заново проверяется по порядку, привязке и ревизиям.
+`ingested_cursor` считает записанные страницы. `applied_cursor` этого
+потребителя подтверждает именно проверенное покрытие, а не прогрев индикаторов.
+Неокончательная или пропущенная свеча ниже максимальной даты запрещает `apply`.
+
+План диапазонов, отказ поставщика и согласованность нескольких входов:
+
+```sh
+cargo test --locked --offline -p terminal-data --test recovery_plan
+cargo test --locked --offline -p terminal-provider-moex --test daily_schedule --test recorded_coverage --test vector_cut
+cargo test --locked --offline -p terminal-runtime --test declarative_group --test group_admission
+cargo test --locked --offline -p terminal-daemon --bin terminal-daemon recover::tests
+```
+
+Внешняя сверка требует прямого HTTPS к публичному ISS. `--offline` здесь
+ограничивает только Cargo. Тест сравнивает [два чтения с пересечением](../apps/daemon/README.md#восстановление-группы-по-данным-iss)
+с отдельным непрерывным чтением каждого инструмента и независимой формулой
+EMA с начальным средним. Сравнение проводится в единицах `10⁻⁴` рубля.
+
+```sh
+cargo test --locked --offline -p terminal-daemon --bin terminal-daemon recover::tests::public_group_cut_matches_independent_uninterrupted_reads -- --ignored --exact --nocapture
+```
+
+`RecordedPull::step` выполняет не более одного запроса. Для проверки квоты
+используется монотонное время от одного начала отсчёта. Вызов `resume` до
+срока не сокращает ожидание. `QueueFull` до приёма страницы оставляет её
+в памяти владельца. Потеря подтверждения записи требует переоткрытия;
+если пропуск уже попал в неизменяемые страницы, требуется новое окно.
+Журнал хранит прогресс страниц. Бюджет повторов и срок ожидания действуют
+в рамках владельца; после перезапуска источник квоты должен задать срок заново.
+
+Общий адаптер `TESTS/support/pressure_journal.rs` воспроизводит отказ до приёма
+и потерю подтверждения после успешной записи. В первом случае повторяют пакет;
+во втором переоткрывают владельца и сверяют курсоры. При измерении памяти
+различайте `capacity` данных в очереди, занятые байты Rust и рабочий набор процесса.
+
+`RecordedBackfill::follow` открывает журнал текущих поступлений до завершения
+догрузки. В заголовке зафиксированы оба расписания и `covered_through` —
+последний номер события, уже учтённый историей. При восстановлении читаются
+до восьми исторических страниц или 128 текущих событий за запрос. На одно
+окно допускаются 4 096 поступлений и 8 МиБ сериализованных данных. Повторные
+доставки тоже занимают место. Граница применяется к номерам источника, а не
+к локальному порядку записи.
+
+`sqlite_current_buffer_survives_backfill_and_two_barrier_cuts` проверяет
+закрытия до 12 и 14 после перезапуска. В тесте задана непрерывная нумерация
+поверх снимка ISS. Для реального источника связь нумерации с границей истории
+должна быть документирована. Если источник её не даёт, `OverlapResync`
+подтверждает только совпадение свечей на пересечении.
+
+`snapshot(through)` делает независимую проверку заданного интервала.
+`refresh(through)` обновляет один опубликованный срез и требует монотонной
+границы. `published()` возвращает последний проверенный результат вместе с
+его границей даже при отказе. Перед использованием проверяйте `status()`:
+
+- `Recovering` — требуется проверка, в том числе после повторного открытия;
+- `Backpressure` — сохранить непринятое событие и повторить его;
+- `Degraded` — нарушена полнота или проверка, при известном пропуске указан номер;
+- `Verified` — подтверждена последовательность до указанной границы.
+
+Пример: после публикации 10 и отказа записи 11 проверка до 11 показывает
+пропуск, а читатель по-прежнему видит 10. Успешная запись 11 ещё не означает
+восстановления. Повторный `refresh(11)` проверяет весь диапазон и публикует
+новое состояние. После перезапуска границу задают заново по данным источника.
+
+Для документированных последовательностей `RecordedCatchUp::refresh_group`
+принимает от 1 до 16 пар «владелец и требуемая позиция». В `vector_cut` срез
+`(10, 100)` остаётся опубликованным при попытке перейти к `(11, 102)` без
+события 101. Проверка повторяется после доставки 101 и открытия SQLite.
+Публикация атомарна в памяти при эксклюзивном владении всей группой.
+
+```sh
+cargo test --locked --offline -p terminal-graph -p terminal-analytics -p terminal-runtime
+cargo test --locked --offline -p terminal-daemon --test daily_identity --test recovery --test activation --test alerts --test forecast_replay
+cargo run --locked --offline --release -p terminal-graph --example candle_profile
+cargo test --locked --offline -p terminal-graph --test projection
+cargo run --locked --offline --release -p terminal-graph --example sparse_profile
+cargo test --locked --offline -p terminal-ffi owner_feed -- --nocapture
+```
+
+В `sparse_profile` на проход ожидаются 256000 узлов, 768000 записей выходов
+и 0 полных обходов для независимых триггеров. Для общего триггера — 2048000
+узлов, 6144000 записей и 32000 полных обходов. Сравнивайте одноимённые
+профили с одинаковыми контрольными суммами. Обе нагрузки требуют нуля
+alloc/realloc после прогрева. Замеры времени выполняйте без параллельной сборки.
+
+`daily_identity` использует одну SQLite и независимые привязки одного тикера.
+После поздней вставки и коррекции сравнивайте причину с номером записи журнала,
+а не с позицией в пересортированном массиве. Поколение меняется при активации.
+В `candle_profile` оба прохода каждого профиля должны совпасть с прямым расчётом
+и не выделять память на шаге. Для отдельной проверки публичного ISS:
+`cargo test --locked --offline -p terminal-provider-moex --test public_https -- --ignored --nocapture`.
+Здесь `--offline` ограничивает Cargo, сам тест обращается к MOEX по HTTPS.
+
+`owner_feed` измеряет сериализованные RustBuffer, а не размер HTTP-ответа.
+В Android instrumentation `SnapshotTest` проверяет реконструкцию до `conflate`,
+смену курсора и закрытие handle; `OwnerUiTest` проверяет привязку тревог
+к снимку, потерю связи и повторную синхронизацию.
+
 ## Пресеты, готовность и смена поколений
 
 ```sh
+cargo test --locked --offline -p terminal-config --test assets --test resolution
+cargo test --locked --offline -p terminal-runtime --test declarative_group --test group_admission
+cargo test --locked --offline -p terminal-daemon --test group
+cargo test --locked --offline -p terminal-runtime --test declarative_activation --test declarative_clocks --test declarative_isolation --test declarative_frames
+cargo test --locked --offline -p terminal-application --test frames
+cargo run --locked --offline --release -p terminal-runtime --example activation_profile
+cargo test --locked --offline -p terminal-daemon --test graph
 cargo test --locked -p terminal-config --test documents --test resolution
 cargo test --locked -p terminal-runtime --test presets
 cargo test --locked -p terminal-daemon --test preset --test activation --test alerts --test forming --test news_replay --test forecast_replay --test analyst
 cargo test --locked -p terminal-research --test shared_meta --test jobs
 cargo test --locked -p terminal-analytics --test confluence
+```
+
+Для [группы](../instances/README.md#группа-дневных-расчётов) проверяются
+точный набор зависимостей, отказы подготовки, смена пяти выходов, отдельные
+процессы CLI и восстановление SQLite. Сравните `resolution` в изолированной
+сборке и в workspace: MOEX использует `serde_json/arbitrary_precision`,
+который меняет разбор дробей в промежуточных представлениях Serde.
+В `activation_profile` строки `group` показывают фактические пики подготовки,
+отдельное резервирование под копию читателя и дополнительные затраты
+`RecordedGraph` с `MemoryJournal`. Разность пиков двух запусков не равна
+размеру одного объекта. Измеряются запрошенные Rust-аллокации, без RSS и SQLite.
+
+Проверки [активного владельца](../instances/README.md#смена-графа-без-остановки-входного-потока)
+сопоставляют EMA200 → EMA233 и откат с полным повтором, включая ошибку
+сохранения и потерю ответа после записи. Проверяйте и значения, и поколение,
+и последнюю подтверждённую последовательность. В `activation_profile`
+сравниваются удерживаемая Rust-память и пик запросов аллокатору. На уже
+подготовленном пути `push` + `catch_up` и на переключении ожидается ноль
+alloc/realloc. Профиль не измеряет SQLite, сериализацию и память ОС.
+
+В `declarative_frames` календарь задаёт состав ожидаемых закрытий.
+`Barrier::close_window` фиксирует время закрытия и допустимое ожидание.
+До срока `None` означает, что граф должен сохранить предыдущее состояние.
+В опубликованном наборе `aligned` отличает свежий готовый контекст от
+просроченного или недоступного; `frame` позволяет показать возраст последнего
+подтверждённого значения даже при пропуске.
+
+`graph` запускает один и тот же [CLI](../apps/daemon/README.md) с разными
+JSON-графами. Для внешней фабрики `positioning.metrics` используйте пример
+из `instances/graphs/`. Сравнивайте `values` в порядке объявленных выходов,
+а при ошибке компиляции или входного шага проверяйте пустой stdout.
+
+AT-05: `cargo test --locked --offline -p terminal-ema-spread` проверяет
+блок и выбор EMA по периоду. Процессный тест `downstream_ema_spread` проверяет
+граф из `instances/graphs/spread.json` до и после прогрева. Установка реальных
+котировок для этого сценария не нужна.
+
+Для проверки клиентов экспортируйте стандартную [рабочую область Desktop](../apps/desktop/README.md)
+и откройте её на Android. На первой вкладке выберите «Ширина EMA».
+Для SBER, `fixture.daily.v1:1`, 260 закрытий по 16.09.2024 включительно,
+ширина равна `2778.626452916306` в масштабе 4 (около 0,28 ₽).
+Воспроизвести эталон можно в десятичной арифметике: взять среднее первых
+`p` закрытий, затем на каждом следующем прибавлять `2 × (close − EMA) / (p + 1)`.
+Сравнить абсолютную разность для `p = 21, 50` с допуском `1e-8` до форматирования.
+`android_owner.py --desktop` сверяет весь документ после обратного импорта.
+
+Для проверки добавления инструмента из каталога скопируйте
+`instances/gazp.daily.json` во временный файл. Замените `id`, `instrument`
+и `series_ref` на `sberp.daily`, `SBERP` и `moex.tqbr.sberp.trades`.
+Запустите собранный `terminal-daemon` с новой временной БД:
+
+```sh
+terminal-daemon --store sample.db --config instances/default.json --config sample.json --instance sberp.daily --moex-from 2026-12-01 --moex-through 2026-12-14
+```
+
+Для второго запуска замените оба параметра дат на `--series` с точным
+`data.series` из первого ответа. Сравните stdout побайтно. Для отдельной
+проверки публичных контрактов создайте временный библиотечный crate вне
+основного workspace с пятью path-зависимостями из `crates/` и
+`adapters/providers/`, соответствующими следующим импортам, и выполните
+`cargo check --offline`. Здесь проверяется типизация, сетевых вызовов нет.
+
+```rust
+use terminal_analytics::positioning_graph::PositionFactory;
+use terminal_data::provider::{MarketDataProvider, ProviderError, ProviderRegistry, ReadTransport};
+use terminal_graph::{CompileError, DelayFactory, EmaFactory, Registry};
+use terminal_provider_finam::Finam;
+use terminal_provider_moex::Moex;
+
+fn register_provider(registry: &mut ProviderRegistry, provider: impl MarketDataProvider + 'static)
+    -> Result<(), ProviderError>
+{
+    registry.register(Box::new(provider))
+}
+
+pub fn providers<T: ReadTransport + 'static>(
+    registry: &mut ProviderRegistry, moex: Moex<T>, finam: Finam<T>,
+) -> Result<(), ProviderError> {
+    register_provider(registry, moex)?;
+    register_provider(registry, finam)
+}
+
+pub fn factories(registry: &mut Registry) -> Result<(), CompileError> {
+    registry.register(EmaFactory)?;
+    registry.register(DelayFactory)?;
+    registry.register(PositionFactory)
+}
 ```
 
 `presets` сверяет 45 и 16 EMA с расчётом клиентов, проверяет границу подтверждения Fibonacci, изоляцию экземпляров и отказ от частичной публикации. `preset` запускает [CLI](../apps/daemon/README.md) и проверяет месячную EMA 200 на 60, 199 и 210 наблюдениях. `activation` отдельно проверяет реальный журнал SQLite, общую публикацию, прогрев EMA 233 и сохранённые тревоги после перезапуска. Данные синтетические.
@@ -76,6 +361,19 @@ python TESTS/acceptance/dsh_daemon.py
 закреплённый DSH, права, повтор, отсутствие клиента, точную квитанцию отрисовки
 и продолжение чтения после обрыва. Для сравнения снимков и проверки работы
 демона после закрытия клиентов выполните `python -B TESTS/acceptance/dsh_daemon.py --desktop`.
+
+Для проверки потока чата и отрисовки на Windows после сборки GPUI (PowerShell):
+
+```powershell
+npm --prefix adapters/dsh-host run check
+npm --prefix adapters/dsh-host test
+$env:TERMINAL_DSH_CHAT_DESKTOP = (Resolve-Path apps/desktop/target/debug/terminal-desktop.exe).Path
+try { npm --prefix adapters/dsh-host run test:dsh } finally { Remove-Item Env:TERMINAL_DSH_CHAT_DESKTOP }
+```
+
+Проверка использует две одновременные Session настоящего DSH и локальный имитатор
+поставщика модели. Финальный ответ задерживается до квитанции отрисовки первого
+текста ассистента. Без переменной окружения проверяется только протокол.
 
 На тестовом устройстве с Android 7+ и установленными debug APK приложения и тестов: `python TESTS/acceptance/android_owner.py -s SERIAL`. Параметр `--adb` принимает путь к `adb`. Проверка открывает временный проброс порта, запускает реальный сервер, разрывает соединение и запускает нового владельца той же временной БД с другими периодами EMA. Android должен показать устаревший снимок и заменить его после подключения.
 

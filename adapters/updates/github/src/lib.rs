@@ -9,7 +9,7 @@ pub mod weights;
 use std::collections::HashSet;
 use std::io::Read;
 use std::num::NonZeroU64;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 use terminal_update::{
@@ -130,56 +130,12 @@ fn retry_after_seconds(value: &str, now: SystemTime) -> Option<u64> {
     if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
         return value.parse().ok();
     }
-    let b = value.as_bytes();
-    if b.len() != 29
-        || ![b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat", b"Sun"]
-            .iter()
-            .any(|weekday| *weekday == &b[..3])
-        || &b[3..5] != b", "
-        || b[7] != b' '
-        || b[11] != b' '
-        || b[16] != b' '
-        || b[19] != b':'
-        || b[22] != b':'
-        || &b[25..] != b" GMT"
-    {
+    // The library also accepts obsolete HTTP-date formats.
+    let bytes = value.as_bytes();
+    if bytes.len() != 29 || &bytes[3..5] != b", " {
         return None;
     }
-    let number = |bytes: &[u8]| -> Option<u64> {
-        if bytes.iter().all(u8::is_ascii_digit) {
-            std::str::from_utf8(bytes).ok()?.parse().ok()
-        } else {
-            None
-        }
-    };
-    let day = number(&b[5..7])?;
-    let month = [
-        b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov",
-        b"Dec",
-    ]
-    .iter()
-    .position(|m| *m == &b[8..11])?;
-    let year = number(&b[12..16])?;
-    let hour = number(&b[17..19])?;
-    let minute = number(&b[20..22])?;
-    let second = number(&b[23..25])?;
-    let leap = |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
-    let mut months = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if leap(year) {
-        months[1] = 29;
-    }
-    if year < 1970 || day == 0 || day > months[month] || hour > 23 || minute > 59 || second > 59 {
-        return None;
-    }
-    let days = (1970..year)
-        .map(|y| if leap(y) { 366 } else { 365 })
-        .sum::<u64>()
-        + months[..month].iter().sum::<u64>()
-        + day
-        - 1;
-    let deadline = UNIX_EPOCH.checked_add(Duration::from_secs(
-        days * 86_400 + hour * 3_600 + minute * 60 + second,
-    ))?;
+    let deadline = httpdate::parse_http_date(value).ok()?;
     match deadline.duration_since(now) {
         Ok(remaining) => remaining
             .as_secs()

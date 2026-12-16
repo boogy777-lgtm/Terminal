@@ -186,6 +186,15 @@ internal class TerminalSession(
         private set
     var matrix by mutableStateOf(prefs.getBoolean("matrix", false))
         private set
+    var chartLayers by mutableStateOf(
+        ChartLayer.entries.filter { prefs.getBoolean(it.preference, true) }.toSet()
+    )
+        private set
+    var indicatorChain by mutableStateOf(emptyList<ChartModel.Step>())
+        private set
+    var indicatorReady by mutableStateOf(false)
+        private set
+    private var indicatorRevision = 0
     var enabled by mutableStateOf(
         prefs.getStringSet("overlays", null)?.mapNotNull { it.toIntOrNull() }?.intersect(periods.toSet())
             ?: buildSet {
@@ -203,7 +212,33 @@ internal class TerminalSession(
 
     init {
         if (destination != null) prefs.edit().putString("page", destination.name).apply()
+        val savedStudy = try {
+            prefs.getString("indicatorStudy", null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        viewModelScope.launch {
+            indicatorChain = savedStudy?.let { ChartModel.decodeStudy(it) }.orEmpty()
+            indicatorReady = true
+        }
         requestVisible()
+    }
+
+    fun updateIndicatorChain(chain: List<ChartModel.Step>) {
+        if (!indicatorReady) return
+        val revision = ++indicatorRevision
+        if (chain.isEmpty()) {
+            indicatorChain = emptyList()
+            prefs.edit().remove("indicatorStudy").apply()
+            return
+        }
+        viewModelScope.launch {
+            val document = ChartModel.encodeStudy(chain) ?: return@launch
+            if (revision == indicatorRevision) {
+                indicatorChain = chain
+                prefs.edit().putString("indicatorStudy", document).apply()
+            }
+        }
     }
 
     private fun requestVisible() {
@@ -332,6 +367,11 @@ internal class TerminalSession(
         matrix = true
         navigate(Destination.CHART)
         prefs.edit().putBoolean("matrix", true).apply()
+    }
+
+    fun showLayer(layer: ChartLayer, visible: Boolean) {
+        chartLayers = if (visible) chartLayers + layer else chartLayers - layer
+        prefs.edit().putBoolean(layer.preference, visible).apply()
     }
 
     fun toggle(period: Int) {

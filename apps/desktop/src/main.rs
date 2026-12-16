@@ -1,5 +1,7 @@
 #[cfg(feature = "gui")]
 mod chart;
+#[cfg(any(feature = "gui", test))]
+mod chat;
 #[cfg(feature = "gui")]
 mod ui;
 
@@ -50,6 +52,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match command.as_deref().and_then(|v| v.to_str()) {
         None if command.is_none() => return ui::run(Snapshots::demo()?, false),
         Some("--smoke") if args.next().is_none() => return ui::run(Snapshots::demo()?, true),
+        Some("--dsh-chat") => match (args.next(), args.next()) {
+            (None, None) => return ui::chat::run(false),
+            (Some(flag), None) if flag == "--smoke" => return ui::chat::run(true),
+            _ => {}
+        },
         Some("--remote") => {
             use ui::remote::{Mode, run};
             match (args.next(), args.next()) {
@@ -62,7 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {}
     }
     Err(concat!(
-        "Usage: terminal-desktop [--snapshot | --smoke | --remote [--smoke | --smoke-ui] | ",
+        "Usage: terminal-desktop [--snapshot | --smoke | --dsh-chat [--smoke] | --remote [--smoke | --smoke-ui] | ",
         "--export-workspace <path> | --export-default-workspace <path> | --import-workspace <path>]",
         " (GUI requires feature gui)"
     ).into())

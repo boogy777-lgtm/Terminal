@@ -161,16 +161,19 @@ fn replay(config: &ResolvedInstance, history: &History) -> Result<Matrix, Error>
             .get(source.id())
             .ok_or_else(|| Error::Conflict(format!("missing {} history for {id}", source.id())))?;
         let bars = aggregate(id, anchor, input).map_err(computation)?;
-        let mut plan = CandlePlan::for_frame(
-            &config.periods,
-            MAX_PLANS,
-            target.interval(),
-            config.revision,
-        )
-        .map_err(computation)?;
+        let mut plan = crate::graph_call(|| {
+            CandlePlan::for_frame(
+                &config.periods,
+                MAX_PLANS,
+                target.interval(),
+                config.revision,
+            )
+        })?;
         for (index, row) in bars.iter().enumerate() {
-            plan.step(index as u64 + 1, row.bar.close, Mode::Replay)
-                .map_err(computation)?;
+            crate::graph_call(|| {
+                plan.step(index as u64 + 1, row.bar.close, Mode::Replay)
+                    .map(|_| ())
+            })?;
         }
         let mut levels = BTreeMap::new();
         if !fibonacci.is_empty() {

@@ -1,10 +1,7 @@
 //! RISK-03 / CFG-10: each CLI invocation reacquires the actual SQLite owner.
 use serde_json::{json, Value};
 use std::{
-    collections::hash_map::RandomState,
     fs,
-    hash::BuildHasher,
-    path::PathBuf,
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
     time::{SystemTime, UNIX_EPOCH},
@@ -16,22 +13,9 @@ use terminal_runtime::risk::{
 };
 use terminal_storage::memory::MemoryJournal;
 
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn owner_review_is_bound_to_the_actual_diff_and_receipts_survive_process_exit() {
-    let path = std::env::temp_dir().join(format!(
-        "terminal-risk-{:016x}",
-        RandomState::new().hash_one("policy")
-    ));
-    fs::create_dir(&path).unwrap();
-    let root = Scratch(path);
+    let root = tempfile::tempdir().unwrap();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -48,12 +32,12 @@ fn owner_review_is_bound_to_the_actual_diff_and_receipts_survive_process_exit() 
         "expected":{"snapshot":"account-1","config":3,"policy":7},
         "deadline":now+900,"key":"case-1"
     });
-    let write = |name, value: &Value| fs::write(root.0.join(name), value.to_string()).unwrap();
+    let write = |name, value: &Value| fs::write(root.path().join(name), value.to_string()).unwrap();
     write("context.json", &host);
     write("request.json", &proposal);
     let cli = |command: &str, args: &[&str], error: &str| {
         let out = Command::new(env!("CARGO_BIN_EXE_terminal-daemon"))
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .arg(command)
             .args(["--store", "owner.db", "--context", "context.json"])
             .args(args)

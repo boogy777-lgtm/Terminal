@@ -1,0 +1,43 @@
+{
+  "schema": "terminal.graph.v1",
+  "generation": "1",
+  "triggers": [{"id": "tick", "kind": "bar_close"}],
+  "inputs": [
+    {
+      "id": "close",
+      "trigger": "tick",
+      "type": {
+        "scalar": "i64",
+        "unit": {"fixed_price": {"currency": "RUB", "scale": 4}},
+        "timeframe": {"bars": {"interval": "day", "confirmed": true}}
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "fast",
+      "module": "indicator.ema",
+      "version": 1,
+      "parameters": [{"name": "period", "value": {"int": "21"}}],
+      "bindings": [{"port": "close", "source": {"input": "close"}}]
+    },
+    {
+      "id": "slow",
+      "module": "indicator.ema",
+      "version": 1,
+      "parameters": [{"name": "period", "value": {"int": "50"}}],
+      "bindings": [{"port": "close", "source": {"input": "close"}}]
+    },
+    {
+      "id": "spread",
+      "module": "indicator.ema_spread",
+      "version": 1,
+      "parameters": [],
+      "bindings": [
+        {"port": "fast", "source": {"node": "fast", "port": "ema"}},
+        {"port": "slow", "source": {"node": "slow", "port": "ema"}}
+      ]
+    }
+  ],
+  "outputs": [{"node": "spread", "port": "spread"}]
+}

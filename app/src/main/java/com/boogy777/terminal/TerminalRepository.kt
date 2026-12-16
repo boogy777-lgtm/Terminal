@@ -20,8 +20,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import uniffi.terminal_ffi.RemoteSnapshotV1
 import uniffi.terminal_ffi.LoadClassV1
+import uniffi.terminal_ffi.OwnerFeedV1
 import uniffi.terminal_ffi.ReviewedSeriesV1
 import uniffi.terminal_ffi.SnapshotV1Exception
 import java.io.IOException
@@ -38,6 +38,8 @@ private enum class SourceGroup(val source: String, val frames: List<String>) {
 
 private val studyGroups = SourceGroup.entries.filterNot { it == SourceGroup.DAILY }
 private const val maxRequests = 3
+private fun dispatchable(item: Instrument) =
+    item.name.length <= 256 && item.isin.length <= 32 && validInstrument(item)
 
 internal enum class OwnerStatus { CONNECTING, CONNECTED, RESYNCED, OFFLINE, INCOMPATIBLE, DENIED, INVALID }
 internal data class OwnerView(
@@ -71,9 +73,10 @@ internal class TerminalRepository(
     private val backgroundSlots = Semaphore(1)
     // Studies can share the pool, but cannot occupy the last daily slot.
     private val studySlots = Semaphore(maxRequests - 1)
-    private val waitingDaily = state.value.watchlist.toMutableList()
+    private var nextDaily = 0
     // A worker stays unassigned until it has a permit, so the latest selection gets priority.
-    private val dailyJobs = mutableMapOf<Job, String?>()
+    private class DailyWork(var key: String? = null, var dispatched: Boolean = false)
+    private val dailyJobs = mutableMapOf<Job, DailyWork>()
     private val studyJobs = mutableMapOf<SourceGroup, Job>()
     private var saveJob: Job? = null
 
@@ -82,56 +85,45 @@ internal class TerminalRepository(
     // Independent read-only namespace. Only the remote owner supplies its values.
     // A cold collection starts with a full read after each lifecycle restart.
     fun observeOwner(port: Int, token: String): Flow<OwnerView> {
-        val client = OwnerClient(port, token)
         return flow {
-            var previous: RemoteSnapshotV1? = null
-            var needsResync = false
-            var lastGoodAt = TimeSource.Monotonic.markNow()
-            suspend fun retry(status: OwnerStatus, delayMillis: Long) {
-                needsResync = true
-                val stale = previous
-                // Pending alerts belong to the live publication, not to the retained snapshot.
-                emit(OwnerView(
-                    status, stale?.let { OwnerPublication(it, alerts = null) },
-                    if (stale == null) 0 else lastGoodAt.elapsedNow().inWholeSeconds,
-                ))
-                delay(delayMillis)
-            }
-            emit(OwnerView(OwnerStatus.CONNECTING))
-            while (true) {
-                val publication = try {
-                    client.fetch()
-                } catch (_: AccessDenied) {
-                    emit(OwnerView(OwnerStatus.DENIED))
-                    return@flow
-                } catch (_: InvalidPublication) {
-                    emit(OwnerView(OwnerStatus.INVALID))
-                    return@flow
-                } catch (_: SnapshotV1Exception.UnsupportedVersion) {
-                    retry(OwnerStatus.INCOMPATIBLE, 1_000)
-                    continue
-                } catch (_: SnapshotV1Exception) {
-                    emit(OwnerView(OwnerStatus.INVALID))
-                    return@flow
-                } catch (_: IOException) {
-                    retry(OwnerStatus.OFFLINE, 2_000)
-                    continue
+            val client = OwnerClient(port, token)
+            OwnerFeedV1().use { feed ->
+                val reader = OwnerFeedReader()
+                var lastGoodAt = TimeSource.Monotonic.markNow()
+                suspend fun retry(status: OwnerStatus, delayMillis: Long) {
+                    reader.reset()
+                    val stale = reader.snapshot
+                    // Pending alerts belong to the live publication, not to the retained snapshot.
+                    emit(OwnerView(
+                        status, stale?.let { OwnerPublication(it, alerts = null) },
+                        if (stale == null) 0 else lastGoodAt.elapsedNow().inWholeSeconds,
+                    ))
+                    delay(delayMillis)
                 }
-                val next = publication.snapshot
-                val old = previous
-                val sameGeneration = old != null && old.binding == next.binding &&
-                    old.configRevision == next.configRevision
-                if (sameGeneration && old.seq == next.seq && old != next) {
-                    emit(OwnerView(OwnerStatus.INVALID))
-                    return@flow
+                emit(OwnerView(OwnerStatus.CONNECTING))
+                while (true) {
+                    val publication = try {
+                        client.fetch(feed, reader)
+                    } catch (_: AccessDenied) {
+                        emit(OwnerView(OwnerStatus.DENIED))
+                        return@flow
+                    } catch (_: InvalidPublication) {
+                        emit(OwnerView(OwnerStatus.INVALID))
+                        return@flow
+                    } catch (_: SnapshotV1Exception.UnsupportedVersion) {
+                        retry(OwnerStatus.INCOMPATIBLE, 1_000)
+                        continue
+                    } catch (_: SnapshotV1Exception) {
+                        emit(OwnerView(OwnerStatus.INVALID))
+                        return@flow
+                    } catch (_: IOException) {
+                        retry(OwnerStatus.OFFLINE, 2_000)
+                        continue
+                    }
+                    lastGoodAt = TimeSource.Monotonic.markNow()
+                    emit(OwnerView(if (reader.resynced) OwnerStatus.RESYNCED else OwnerStatus.CONNECTED, publication))
+                    delay(1_000)
                 }
-                val resync = needsResync || old != null && (!sameGeneration ||
-                    next.seq != old.seq && (next.seq < old.seq || next.seq - old.seq != 1uL))
-                previous = next
-                lastGoodAt = TimeSource.Monotonic.markNow()
-                needsResync = false
-                emit(OwnerView(if (resync) OwnerStatus.RESYNCED else OwnerStatus.CONNECTED, publication))
-                delay(1_000)
             }
         }.flowOn(Dispatchers.IO).conflate()
     }
@@ -141,8 +133,7 @@ internal class TerminalRepository(
         val demand = studyGroups.filter { group -> group.frames.any { it in old.studies } }
         val jobs = dailyJobs.keys.toList() + detachStudies()
         dailyJobs.clear()
-        waitingDaily.clear()
-        waitingDaily.addAll(old.watchlist)
+        nextDaily = 0
         val sameSource = demo == old.demo
         state.value = old.copy(
             demo = demo,
@@ -178,12 +169,12 @@ internal class TerminalRepository(
         if (watchlist == old.watchlist) return
         val quotes = watchlist.associate { it.key to (old.quotes[it.key] ?: Quote()) }
         val retainedSelection = watchlist.firstOrNull { it.key == old.selected.key && it.key in old.quotes }
-        val removedJobs = dailyJobs.filterValues { key -> watchlist.isEmpty() || key != null && key !in quotes }.keys
+        val removedJobs = dailyJobs.filterValues { work ->
+            watchlist.isEmpty() || work.key?.let { it !in quotes } == true
+        }.keys.toList()
         dailyJobs.keys.removeAll(removedJobs)
         val studyJobsToCancel = if (retainedSelection == null) detachStudies() else emptyList()
-        val queued = waitingDaily.mapTo(hashSetOf()) { it.key }
-        waitingDaily.clear()
-        watchlist.filterTo(waitingDaily) { it.key in queued || it.key !in old.quotes }
+        nextDaily = 0
         state.value = old.copy(
             watchlist = watchlist,
             quotes = quotes,
@@ -220,7 +211,8 @@ internal class TerminalRepository(
 
     private fun restartWaitingDaily() {
         if (admission == null) return
-        val waiting = dailyJobs.filterValues { it == null }.keys.toList()
+        val waiting = dailyJobs.filterValues { !it.dispatched }.keys.toList()
+        if (waiting.any { dailyJobs[it]?.key != null }) nextDaily = 0
         waiting.forEach { dailyJobs.remove(it) }
         waiting.forEach { it.cancel() }
         startDaily()
@@ -234,15 +226,16 @@ internal class TerminalRepository(
     // Persist only the selected binding; loading a large watchlist must not evict it.
     private fun saveSelection() {
         val cache = recovery ?: return
-        val current = state.value
-        val key = current.selected.key
-        val quote = current.quotes[key] ?: return
+        val key = state.value.selected.key
+        val quote = state.value.quotes[key] ?: return
+        val demo = state.value.demo
+        val through = state.value.through
         if (quote.points.isEmpty() || quote.pending || quote.error != null) return
         saveJob?.cancel()
         saveJob = scope.launch {
             val stored = try {
                 val savedAt = admitted(LoadClassV1.SAVE, key) {
-                    cache.save(key, current.demo, current.through, quote)
+                    cache.save(key, demo, through, quote)
                 }
                 quote.copy(savedAt = savedAt, storageError = null)
             } catch (e: CancellationException) {
@@ -258,32 +251,58 @@ internal class TerminalRepository(
         }
     }
 
+    private fun dailyCandidate(): Instrument? {
+        val market = state.value
+        fun available(item: Instrument) =
+            market.quotes[item.key]?.pending == true && dailyJobs.values.none { it.key == item.key }
+        if (available(market.selected)) return market.selected
+        while (nextDaily < market.watchlist.size) {
+            val item = market.watchlist[nextDaily]
+            if (available(item)) return item
+            nextDaily++
+        }
+        return null
+    }
+
+    private data class DailyInput(
+        val item: Instrument, val demo: Boolean, val through: LocalDate, val selected: Boolean, val prior: Quote,
+    )
+
+    private fun dailyInput(item: Instrument): DailyInput {
+        val market = state.value
+        return DailyInput(item, market.demo, market.through, item.key == market.selected.key, market.quotes.getValue(item.key))
+    }
+
     private fun startDaily() {
         val group = SourceGroup.DAILY
-        while (scope.isActive && dailyJobs.size < maxRequests &&
-            waitingDaily.size > dailyJobs.values.count { it == null }
-        ) {
+        while (scope.isActive && dailyJobs.size < maxRequests && dailyCandidate() != null) {
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 val worker = checkNotNull(coroutineContext[Job])
                 try {
-                    while (worker in dailyJobs && waitingDaily.isNotEmpty()) {
-                        val selectedOnly = admission != null &&
-                            waitingDaily.any { it.key == state.value.selected.key }
+                    while (worker in dailyJobs && dailyCandidate() != null) {
+                        val selectedOnly = admission != null && dailyCandidate()?.key == state.value.selected.key
                         suspend fun runOne() = requests.withPermit {
                             coroutineContext.ensureActive()
-                            if (worker !in dailyJobs || waitingDaily.isEmpty()) return@withPermit
-                            val old = state.value
-                            val index = waitingDaily.indexOfFirst { it.key == old.selected.key }
+                            val work = dailyJobs[worker] ?: return@withPermit
+                            val item = dailyCandidate() ?: return@withPermit
                             // Selection may change while this worker waits for the pool.
-                            if (selectedOnly && index < 0) return@withPermit
-                            val item = waitingDaily.removeAt(index.coerceAtLeast(0))
+                            if (selectedOnly && item.key != state.value.selected.key) return@withPermit
                             val key = item.key
-                            dailyJobs[worker] = key
-                            var prior = old.quotes.getValue(key)
-                            if (item.key == old.selected.key && prior.points.isEmpty()) {
+                            work.key = key
+                            val input = dailyInput(item)
+                            var prior = input.prior
+                            if (!dispatchable(item)) {
+                                val latest = state.value
+                                state.value = latest.copy(quotes = latest.quotes + (key to prior.copy(
+                                    pending = false, brief = null, error = "Ошибка данных",
+                                )))
+                                work.key = null
+                                return@withPermit
+                            }
+                            if (input.selected && prior.points.isEmpty()) {
                                 val restored = try {
                                     recovery?.let { cache ->
-                                        admitted(LoadClassV1.RESTORE, key) { cache.restore(key, old.demo, old.through) }
+                                        admitted(LoadClassV1.RESTORE, key) { cache.restore(key, input.demo, input.through) }
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
@@ -291,20 +310,27 @@ internal class TerminalRepository(
                                     Quote(storageError = "Не удалось восстановить историю")
                                 }
                                 coroutineContext.ensureActive()
-                                if (dailyJobs[worker] != key) return@withPermit
+                                if (dailyJobs[worker] !== work) return@withPermit
                                 if (restored != null) {
                                     prior = restored
                                     val latest = state.value
                                     state.value = latest.copy(quotes = latest.quotes + (key to restored))
                                 }
                             }
-                            val daily = load(item, old, group) { prior }.getValue(group.source)
-                            if (dailyJobs[worker] != key) return@withPermit
+                            val daily = load(item, input.demo, input.through, input.selected, group, { prior }) {
+                                withContext(scope.coroutineContext.minusKey(Job)) {
+                                    coroutineContext.ensureActive()
+                                    if (dailyJobs[worker] !== work) throw CancellationException()
+                                    work.dispatched = true
+                                }
+                            }.getValue(group.source)
+                            if (dailyJobs[worker] !== work) return@withPermit
                             val latest = state.value
                             state.value = latest.copy(quotes = latest.quotes + (key to daily))
                             if (worker !in dailyJobs) return@withPermit
                             if (key == state.value.selected.key) saveSelection()
-                            dailyJobs[worker] = null
+                            work.key = null
+                            work.dispatched = false
                         }
                         if (admission != null && !selectedOnly) backgroundSlots.withPermit { runOne() }
                         else runOne()
@@ -316,7 +342,7 @@ internal class TerminalRepository(
                     }
                 }
             }
-            dailyJobs[job] = null
+            dailyJobs[job] = DailyWork()
             job.start()
         }
     }
@@ -325,13 +351,23 @@ internal class TerminalRepository(
         for (group in groups) {
             val old = state.value
             if (group in studyJobs || group.frames.none { old.studies[it]?.pending == true }) continue
+            val item = old.selected
+            val demo = old.demo
+            val through = old.through
+            val previous = group.frames.associateWith { old.studies.getValue(it) }
+            if (!dispatchable(item)) {
+                state.value = old.copy(studies = old.studies + previous.mapValues { (_, quote) ->
+                    quote.copy(pending = false, brief = null, error = "Ошибка данных")
+                })
+                continue
+            }
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 val worker = coroutineContext[Job]
                 try {
                     studySlots.withPermit {
                         requests.withPermit {
                             if (studyJobs[group] !== worker) return@launch
-                            val updates = load(old.selected, old, group) { old.studies.getValue(it) }
+                            val updates = load(item, demo, through, true, group, { previous.getValue(it) })
                             if (studyJobs[group] === worker) {
                                 val latest = state.value
                                 state.value = latest.copy(studies = latest.studies + updates)
@@ -348,7 +384,8 @@ internal class TerminalRepository(
     }
 
     private suspend fun load(
-        item: Instrument, snapshot: Market, group: SourceGroup, previous: (String) -> Quote,
+        item: Instrument, demo: Boolean, through: LocalDate, selected: Boolean, group: SourceGroup,
+        previous: (String) -> Quote, beforeFetch: suspend () -> Unit = {},
     ): Map<String, Quote> {
         currentCoroutineContext().ensureActive()
         fun unavailable(frame: String, message: String) =
@@ -357,11 +394,12 @@ internal class TerminalRepository(
         val updates = try {
             val type = when {
                 group != SourceGroup.DAILY -> LoadClassV1.STUDY
-                item.key == snapshot.selected.key -> LoadClassV1.SELECTED
+                selected -> LoadClassV1.SELECTED
                 else -> LoadClassV1.BACKGROUND
             }
             val series = admitted(type, "${item.key}:${group.source}") {
-                fetch(item, snapshot.demo, group.source, snapshot.through)
+                beforeFetch()
+                fetch(item, demo, group.source, through)
             }.associateBy { it.timeframe }
             group.frames.associateWith { frame ->
                 val reviewed = series[frame]

@@ -1,6 +1,9 @@
 //! Read side shared by embedded clients and headless adapters.
 use std::sync::Arc;
 
+/// FerroChart 0.8.0 EMA, ATR and RSI profile.
+pub const GRAPH_VERSION: &str = "2";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub namespace: String,
@@ -45,12 +48,12 @@ pub struct Cursor {
 }
 
 impl Snapshot {
-    /// Stable v1 identity shared by publications, alerts and forecast history.
+    /// Identity includes the graph version for publications, alerts and forecast history.
     pub fn id(&self) -> String {
         use std::fmt::Write;
 
         let b = &self.binding;
-        let mut key = String::from("v1:");
+        let mut key = format!("v{GRAPH_VERSION}:");
         // A provider key can itself contain a delimiter. Lengths count UTF-8 bytes.
         for part in [
             &b.namespace,

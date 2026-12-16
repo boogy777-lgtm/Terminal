@@ -14,39 +14,23 @@ use terminal_protocol::{
     MAX_RESPONSE, ProtocolError,
     workspace::{self as wire, Context, Widget, Workspace},
 };
+use terminal_runtime::widgets::{FAST, JOURNAL, SLOW, SPREAD, WidgetSpec};
 
 const ID: &str = "desktop.demo";
 const VERSION: u16 = 1;
 const PRIMARY: &str = "primary";
 
-struct WidgetSpec {
-    id: &'static str,
-    renderer: &'static str,
-    output: &'static str,
+trait DesktopWidget {
+    fn widget(&self, symbol: Symbol, follows: bool) -> Widget;
+    fn read(&self, widget: &Widget) -> Result<Symbol, ProtocolError>;
 }
 
-const FAST: WidgetSpec = WidgetSpec {
-    id: "fast",
-    renderer: "candles.fast",
-    output: "ohlcv",
-};
-const SLOW: WidgetSpec = WidgetSpec {
-    id: "slow",
-    renderer: "candles.slow",
-    output: "ohlcv",
-};
-const JOURNAL: WidgetSpec = WidgetSpec {
-    id: "journal",
-    renderer: "desktop.journal",
-    output: "observations",
-};
-
-impl WidgetSpec {
+impl DesktopWidget for WidgetSpec {
     fn widget(&self, symbol: Symbol, follows: bool) -> Widget {
         Widget {
             id: self.id.into(),
             renderer: self.renderer.into(),
-            renderer_version: 1,
+            renderer_version: self.version,
             group: follows.then(|| PRIMARY.into()),
             binding: context(symbol),
             output: self.output.into(),
@@ -55,10 +39,18 @@ impl WidgetSpec {
     }
 
     fn read(&self, widget: &Widget) -> Result<Symbol, ProtocolError> {
-        if widget.renderer != self.renderer || widget.renderer_version != 1 {
+        if widget.renderer != self.renderer || widget.renderer_version != self.version {
             return Err(ProtocolError::Invalid("UNSUPPORTED_RENDERER"));
         }
-        if widget.id != self.id || widget.output != self.output || widget.time_mode != "latest" {
+        if !self.supports("desktop.gpui")
+            || widget.id != self.id
+            || !self.accepts(
+                &widget.renderer,
+                widget.renderer_version,
+                &widget.output,
+                &widget.time_mode,
+            )
+        {
             return Err(ProtocolError::Invalid("unsupported widget settings"));
         }
         symbol(&widget.binding)
@@ -114,6 +106,9 @@ pub fn encode(profile: &model::Workspace) -> Result<Vec<u8>, ProtocolError> {
             if tab.events {
                 widgets.push(JOURNAL.widget(primary, true));
             }
+            if tab.spread {
+                widgets.push(SPREAD.widget(primary, true));
+            }
             wire::Tab {
                 name: tab.name.clone(),
                 widgets,
@@ -138,9 +133,11 @@ pub fn decode(bytes: &[u8]) -> Result<model::Workspace, ProtocolError> {
         .tabs
         .iter()
         .map(|tab| {
-            let (fast, slow, journal) = match &tab.widgets[..] {
-                [fast, slow] => (fast, slow, None),
-                [fast, slow, journal] => (fast, slow, Some(journal)),
+            let (fast, slow, journal, spread) = match &tab.widgets[..] {
+                [fast, slow] => (fast, slow, None, None),
+                [fast, slow, widget] if widget.id == JOURNAL.id => (fast, slow, Some(widget), None),
+                [fast, slow, widget] if widget.id == SPREAD.id => (fast, slow, None, Some(widget)),
+                [fast, slow, journal, spread] => (fast, slow, Some(journal), Some(spread)),
                 _ => return Err(ProtocolError::Invalid("unsupported widgets in tab")),
             };
             let primary = FAST.read(fast)?;
@@ -158,11 +155,17 @@ pub fn decode(bytes: &[u8]) -> Result<model::Workspace, ProtocolError> {
             {
                 return Err(ProtocolError::Invalid("inconsistent journal binding"));
             }
+            if let Some(spread) = spread
+                && (SPREAD.read(spread)? != primary || spread.group.as_deref() != Some(PRIMARY))
+            {
+                return Err(ProtocolError::Invalid("inconsistent spread binding"));
+            }
             Ok(model::Tab::from_bindings(
                 &tab.name,
                 primary,
                 pinned,
                 journal.is_some(),
+                spread.is_some(),
             ))
         })
         .collect::<Result<Vec<_>, _>>()?;

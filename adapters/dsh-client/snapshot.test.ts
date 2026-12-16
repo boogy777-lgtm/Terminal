@@ -5,13 +5,13 @@ import { readSnapshot, SnapshotError } from "./snapshot.ts";
 
 const fixture = {
   version: 1,
-  snapshot_id: "v1:4:demo4:main4:SBER4:тс2:d1:9007199254740993:18446744073709551615",
+  snapshot_id: "v2:4:demo4:main4:SBER4:тс2:d1:9007199254740993:18446744073709551615",
   namespace: "demo",
   seq: "18446744073709551615",
   as_of: "2024-09-16",
   available_at: "-9223372036854775808",
   config_revision: "9007199254740993",
-  graph_version: "1",
+  graph_version: "2",
   model_version: null,
   quality: "demo",
   data: {
@@ -45,7 +45,7 @@ function identified<T extends {
   const { namespace, config_revision: revision, seq, data } = wire;
   const prefix = [namespace, data.instance, data.instrument, data.series, data.timeframe]
     .map(part => `${Buffer.byteLength(part, "utf8")}:${part}`).join("");
-  return { ...wire, snapshot_id: `v1:${prefix}:${revision}:${seq}` };
+  return { ...wire, snapshot_id: `v2:${prefix}:${revision}:${seq}` };
 }
 
 async function serve(t: TestContext, listener: RequestListener) {
@@ -137,6 +137,7 @@ test("rejects malformed or oversized wire data and reports only bounded reason c
     { body: { ...fixture, data: { ...fixture.data, series: "other" } }, code: "SNAPSHOT_INVALID" },
     { body: { ...fixture, data: { ...fixture.data, ema: [{ period: 9, value: null, reason: null }] } }, code: "SNAPSHOT_INVALID" },
     { body: { ...fixture, snapshot_id: `demo\n${injected}` }, code: "SNAPSHOT_INVALID" },
+    { body: { ...fixture, snapshot_id: fixture.snapshot_id.replace(/^v2:/, "v1:") }, code: "SNAPSHOT_INVALID" },
     { body: { ...fixture, as_of: 1726444800000 }, code: "SNAPSHOT_INVALID" },
     { body: { ...fixture, data: { ...fixture.data, ema: [{ period: 9, value: 42 }] } }, code: "SNAPSHOT_INVALID" },
     { body: { ...fixture, data: { ...fixture.data, ema: Array(65).fill(fixture.data.ema[0]) } }, code: "SNAPSHOT_INVALID" },
@@ -159,13 +160,13 @@ test("reserializes the Rust V1 golden case and exact i64/u64 boundaries", async 
   // Same values and field order as terminal-protocol/tests/wire.rs::snapshot.
   const golden = {
     version: 1,
-    snapshot_id: "v1:4:demo4:main4:SBER13:MOEX:TQBR:raw2:d1:9007199254740993:18446744073709551615",
+    snapshot_id: "v2:4:demo4:main4:SBER13:MOEX:TQBR:raw2:d1:9007199254740993:18446744073709551615",
     namespace: "demo",
     seq: maxU64,
     as_of: "2024-02-29",
     available_at: maxI64,
     config_revision: "9007199254740993",
-    graph_version: "1",
+    graph_version: "2",
     model_version: null,
     quality: "historical",
     data: {
@@ -293,11 +294,11 @@ test("accepts only canonical Rust float readings and the V1 warmup combinations"
 test("distinguishes unsupported protocol, graph and model versions from invalid shapes", async (t) => {
   const { json, raw } = await wireReader(t);
   for (const override of [{ version: 0 }, { version: 2 }, { version: 65535 },
-    { graph_version: "2" }, { graph_version: "01" }, { model_version: "1" }]) {
+    { graph_version: "1" }, { graph_version: "3" }, { graph_version: "02" }, { model_version: "1" }]) {
     await assert.rejects(json({ ...fixture, ...override }), reason("SNAPSHOT_VERSION_UNSUPPORTED"));
   }
   for (const override of [{ version: -1 }, { version: 65536 }, { version: "1" },
-    { graph_version: 1 }, { graph_version: undefined }, { model_version: 1 }, { next_cursor: "1" }]) {
+    { graph_version: 1 }, { graph_version: 2 }, { graph_version: undefined }, { model_version: 1 }, { next_cursor: "1" }]) {
     await assert.rejects(json({ ...fixture, ...override }), reason("SNAPSHOT_INVALID"));
   }
   const encoded = JSON.stringify(fixture);

@@ -39,7 +39,7 @@ fn near(actual: f64, expected: f64) {
 }
 
 #[test]
-fn numerical_v1_seed_scale_and_warmup_golden() {
+fn numerical_v2_seed_scale_and_warmup_golden() {
     let up = ramp(7, 1, 100);
     let settings = Settings {
         indicator_period: 3,
@@ -54,7 +54,7 @@ fn numerical_v1_seed_scale_and_warmup_golden() {
     let a = review_with(&up[..3], settings).unwrap();
     assert_eq!(
         (a.atr, a.rsi, a.ema[0].value, a.ema[0].relative_slope),
-        (Some(4.0), None, Some(101.0), None)
+        (None, None, Some(101.0), None)
     );
     let a = review_with(&up[..4], settings).unwrap();
     assert_eq!(
@@ -68,15 +68,15 @@ fn numerical_v1_seed_scale_and_warmup_golden() {
     );
     let a = review_with(&up[..6], settings).unwrap();
     let adx = a.adx.unwrap();
-    let seeded_fraction = 1.0 - (2.0_f64 / 3.0).powi(5);
-    near(adx.value, seeded_fraction);
-    near(adx.plus_di, seeded_fraction / 4.0);
+    near(adx.value, 1.0);
+    near(adx.plus_di, 0.25);
     near(adx.minus_di, 0.0);
     let large = ramp(6, 1, i64::MAX - 16);
-    near(
-        review_with(&large, settings).unwrap().adx.unwrap().plus_di,
-        adx.plus_di,
-    );
+    let extreme = review_with(&large, settings).unwrap();
+    near(extreme.adx.unwrap().plus_di, adx.plus_di);
+    near(extreme.atr.unwrap(), 4.0);
+    near(extreme.rsi.unwrap(), 100.0);
+    assert_eq!(extreme.ema[0].value, Some((i64::MAX - 16) as f64));
     let down = review_with(&ramp(10, -1, 100), settings).unwrap();
     assert_eq!(down.rsi, Some(0.0));
     assert_eq!(down.adx.unwrap().plus_di, 0.0);
@@ -90,7 +90,7 @@ fn numerical_v1_seed_scale_and_warmup_golden() {
 }
 
 #[test]
-fn accepts_long_yata_period_and_rejects_non_normalized_data() {
+fn accepts_long_ferrochart_period_and_rejects_non_normalized_data() {
     let bars = ramp(600, 1, 100);
     let settings = Settings {
         indicator_period: 300,
@@ -103,7 +103,7 @@ fn accepts_long_yata_period_and_rejects_non_normalized_data() {
         (a.atr, a.rsi, a.ema[0].value),
         (Some(4.0), Some(100.0), Some(549.5))
     );
-    near(a.adx.unwrap().value, 1.0 - (299.0_f64 / 300.0).powi(599));
+    near(a.adx.unwrap().value, 1.0);
     assert!(review(&[row(0, 0, 1, 0, 1)])
         .unwrap_err()
         .to_string()
@@ -136,13 +136,10 @@ fn actual_range_gap_and_rsi_seed_are_not_close_only() {
         indicator_period: 3,
         ..Settings::default()
     };
-    assert_eq!(
-        review_with(&bars[..3], settings).unwrap().atr,
-        Some(17.0 / 3.0)
-    );
+    assert_eq!(review_with(&bars[..3], settings).unwrap().atr, None);
     let final_context = review_with(&bars, settings).unwrap();
     near(final_context.rsi.unwrap(), 75.0);
-    near(final_context.atr.unwrap(), (17.0 / 3.0 * 2.0 + 3.0) / 3.0);
+    near(final_context.atr.unwrap(), 6.0);
 }
 
 #[test]

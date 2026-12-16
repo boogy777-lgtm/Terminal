@@ -3,9 +3,10 @@
 //! local to this projection, not a durable delivery receipt.
 
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::{fmt, num::NonZeroUsize};
 use terminal_analytics::shock::{Detector, ShockInput};
 use terminal_application::journal::{Finality, JournalEntry, JournalError, RecoveryJournal};
+use terminal_graph::Mode;
 
 pub use terminal_analytics::shock::{Direction, Origin, Phase, ShockState};
 
@@ -41,6 +42,20 @@ pub struct Snapshot {
     pub shock: ShockState,
 }
 
+/// Current monitoring can recover without claiming that the missing history did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GapRecovery {
+    pub reason: &'static str,
+    pub required: NonZeroUsize,
+    pub observed: usize,
+}
+
+impl GapRecovery {
+    pub fn ready(self) -> bool {
+        self.observed >= self.required.get()
+    }
+}
+
 #[derive(Debug)]
 pub enum Error {
     Gap { expected: u64, found: u64 },
@@ -71,7 +86,10 @@ pub struct Intrabar<'a, J: ?Sized> {
     stream: &'a str,
     detector: Detector,
     page: Vec<JournalEntry>,
+    applied: u64,
+    last_available_at: Option<i64>,
     latest: Option<Snapshot>,
+    gap: Option<GapRecovery>,
 }
 
 impl<'a, J: RecoveryJournal + ?Sized> Intrabar<'a, J> {
@@ -89,18 +107,54 @@ impl<'a, J: RecoveryJournal + ?Sized> Intrabar<'a, J> {
             stream,
             detector: Detector::new(recovery, warning, shock, cooldown).map_err(Error::Detector)?,
             page: Vec::with_capacity(1),
+            applied: 0,
+            last_available_at: None,
             latest: None,
+            gap: None,
         })
     }
 
     pub fn snapshot(&self) -> Option<Snapshot> {
-        self.latest
+        if self.gap.is_some_and(|gap| !gap.ready()) {
+            None
+        } else {
+            self.latest
+        }
+    }
+
+    pub fn gap_recovery(&self) -> Option<GapRecovery> {
+        self.gap
+    }
+
+    /// The caller reports a known input discontinuity, not a skipped journal
+    /// cursor. Subsequent observations must explicitly identify their mode.
+    pub fn mark_gap(&mut self, reason: &'static str, required: NonZeroUsize) -> Result<(), Error> {
+        if reason.trim().is_empty() {
+            return Err(Error::Invalid("empty gap reason"));
+        }
+        self.detector.reset();
+        self.gap = Some(GapRecovery {
+            reason,
+            required,
+            observed: 0,
+        });
+        Ok(())
     }
 
     /// Apply exactly the next ingest cursor. A retry yields no new snapshot,
     /// and a gap or invalid event leaves the last accepted snapshot intact.
+    /// After an explicit input gap, use `apply_in_mode` instead.
     pub fn apply(&mut self, cursor: u64) -> Result<Option<Snapshot>, Error> {
-        let applied = self.latest.map_or(0, |snapshot| snapshot.cursor);
+        self.apply_inner(cursor, None)
+    }
+
+    /// Replay never produces a new condition or contributes to LIVE warmup.
+    pub fn apply_in_mode(&mut self, cursor: u64, mode: Mode) -> Result<Option<Snapshot>, Error> {
+        self.apply_inner(cursor, Some(mode))
+    }
+
+    fn apply_inner(&mut self, cursor: u64, mode: Option<Mode>) -> Result<Option<Snapshot>, Error> {
+        let applied = self.applied;
         if cursor <= applied {
             return Ok(None);
         }
@@ -110,6 +164,9 @@ impl<'a, J: RecoveryJournal + ?Sized> Intrabar<'a, J> {
                 expected,
                 found: cursor,
             });
+        }
+        if self.gap.is_some() && mode.is_none() {
+            return Err(Error::Invalid("mode required after input gap"));
         }
         self.journal
             .read_events_into(self.stream, applied, 1, &mut self.page)
@@ -144,27 +201,74 @@ impl<'a, J: RecoveryJournal + ?Sized> Intrabar<'a, J> {
         }
         let observation: Observation =
             serde_json::from_slice(&entry.record.payload).map_err(Error::Payload)?;
-        // Detector rejects chronology and numerical errors before touching its state.
-        let shock = self
-            .detector
-            .observe(ShockInput {
-                available_at,
-                origin: observation.origin,
-                last: observation.last,
-                confirmed_reference: observation.confirmed_reference,
-                prior_scale: observation.prior_scale,
-            })
-            .map_err(Error::Detector)?;
+        if self
+            .last_available_at
+            .is_some_and(|last| available_at < last)
+        {
+            return Err(Error::Detector(terminal_analytics::Error::Invalid(
+                "shock chronology or baseline",
+            )));
+        }
+        let input = ShockInput {
+            available_at,
+            origin: observation.origin,
+            last: observation.last,
+            confirmed_reference: observation.confirmed_reference,
+            prior_scale: observation.prior_scale,
+        };
+        // Validate the unmasked input before changing either the detector or
+        // warmup progress, even when replay/non-comparability suppresses it.
+        let mut candidate = self.detector.clone();
+        let detected = candidate.observe(input).map_err(Error::Detector)?;
+        let mut gap = self.gap;
+        let live = mode != Some(Mode::Replay);
+        if let Some(ref mut progress) = gap {
+            if !progress.ready() {
+                if live
+                    && observation.origin == Origin::Comparable
+                    && observation.prior_scale.is_some_and(|scale| scale > 0.0)
+                {
+                    progress.observed += 1;
+                } else {
+                    progress.observed = 0;
+                }
+            }
+        }
+        let suppressed = gap.is_some_and(|progress| !progress.ready());
+        let shock = if !live {
+            // Validate replay without modifying the live detector.
+            detected
+        } else if suppressed {
+            self.detector
+                .observe(ShockInput {
+                    origin: Origin::Unknown,
+                    ..input
+                })
+                .map_err(Error::Detector)?
+        } else {
+            self.detector = candidate;
+            detected
+        };
         let snapshot = Snapshot {
             cursor,
             available_at,
             shock,
         };
-        self.latest = Some(snapshot);
-        Ok(Some(snapshot))
+        self.applied = cursor;
+        self.last_available_at = Some(available_at);
+        self.gap = gap;
+        if live && !self.gap.is_some_and(|progress| !progress.ready()) {
+            self.latest = Some(snapshot);
+            Ok(Some(snapshot))
+        } else {
+            Ok(None)
+        }
     }
 
     pub fn acknowledge(&mut self) -> Option<Snapshot> {
+        if self.gap.is_some_and(|gap| !gap.ready()) {
+            return None;
+        }
         let latest = self.latest.as_mut()?;
         latest.shock = self.detector.acknowledge();
         Some(*latest)

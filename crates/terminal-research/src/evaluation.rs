@@ -1,6 +1,7 @@
 use crate::{Dataset, Direction, Error, Example, Feature, Scope};
 
 pub const MODEL_VERSION: &str = "terminal.frequency-shrinkage.v1";
+
 const CLASS_COUNT: usize = 3;
 const SHRINKAGE: f64 = 6.0;
 const CALIBRATION_WEIGHTS: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
@@ -39,6 +40,8 @@ pub enum Status {
 #[derive(Debug, PartialEq)]
 pub struct Report {
     pub model_version: &'static str,
+    /// Implemented definition at evaluation, not validation of caller-provided data.
+    pub definition_version: u32,
     pub dataset_revision: String,
     pub scope: Scope,
     pub as_of: i64,
@@ -117,6 +120,8 @@ pub enum Forecast {
 #[derive(Debug, PartialEq)]
 pub struct Model {
     scope: Scope,
+    model_version: &'static str,
+    definition_version: u32,
     pub dataset_revision: String,
     pub fitted_fold: Fold,
     usable_at: i64,
@@ -125,6 +130,15 @@ pub struct Model {
 }
 
 impl Model {
+    pub fn model_version(&self) -> &'static str {
+        self.model_version
+    }
+
+    /// Formula version recorded at fitting, distinct from the model algorithm.
+    pub fn definition_version(&self) -> u32 {
+        self.definition_version
+    }
+
     pub fn usable_at(&self) -> i64 {
         self.usable_at
     }
@@ -138,7 +152,7 @@ pub fn forecast(model: Option<&Model>, expected: &Scope, feature: Option<Feature
     let Some(model) = model else {
         return Forecast::Uncalibrated("no model passed the held-out acceptance gates");
     };
-    if model.scope != *expected {
+    if model.scope != *expected || model.definition_version != expected.definition.version() {
         return Forecast::OutOfDomain("scope, hypothesis settings or lineage has changed");
     }
     let Some(feature) = feature.filter(|f| f.valid() && expected.definition.accepts_feature(*f))
@@ -155,7 +169,7 @@ pub fn forecast(model: Option<&Model>, expected: &Scope, feature: Option<Feature
     };
     Forecast::Ready {
         probabilities,
-        model_version: MODEL_VERSION,
+        model_version: model.model_version,
         validated_at: model.usable_at,
     }
 }
@@ -244,6 +258,8 @@ impl WalkForward {
             .zip(self.reports.last())
             .map(|((frequencies, weight), last)| Model {
                 scope: data.scope.clone(),
+                model_version: MODEL_VERSION,
+                definition_version: data.scope.definition.version(),
                 dataset_revision: data.revision.clone(),
                 fitted_fold: last.fold,
                 usable_at: self.as_of,
@@ -252,6 +268,7 @@ impl WalkForward {
             });
         Report {
             model_version: MODEL_VERSION,
+            definition_version: data.scope.definition.version(),
             dataset_revision: data.revision.clone(),
             scope: data.scope.clone(),
             as_of: self.as_of,

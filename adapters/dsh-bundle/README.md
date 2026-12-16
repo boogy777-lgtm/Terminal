@@ -109,6 +109,20 @@ scripted local model calls the real pinned DSH tool, then repeats the same
 request ID against the daemon; the operator should separately verify actual
 client rendering. This helper does not register a client or prove a paint.
 
+## Native read-only chat
+
+Use the public SDK's `session.event` stream. Pass each parsed notification to
+`new ChatProjection(sessionId)`'s `project` method, keeping one projection per
+viewer. Write only returned lines, in order, to `terminal-desktop --dsh-chat`.
+For a separate NDJSON copy of the SDK notifications, the equivalent CLI is
+`node adapters/dsh-client/chat.ts alpha`. The RPC host retains its own request
+and response channel. The viewer needs neither model nor daemon credentials.
+
+The projection selects user-originated text, completed assistant text blocks
+and coarse turn status. Tool data, reasoning and other sessions are excluded.
+This is a stream of completed messages, not individual model tokens.
+Backpressure belongs on the viewer's input stream. See the [native test](../../TESTS/README.md#межпроцессная-проверка).
+
 ## Upstream compatibility
 
 Pinned to `@deepseek-ai/dsh@0.2.2-rc.5` / tag `dsh-v0.2.2-rc.5` at

@@ -67,12 +67,7 @@ private fun WorkspaceContent(view: WorkspaceView, model: WorkspaceModel) {
     key(document.active) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             tab.widgets.forEachIndexed { index, item ->
-                val label = when (item.renderer) {
-                    "candles.fast" -> "Быстрые EMA"
-                    "candles.slow" -> "Длинные EMA"
-                    "desktop.journal" -> "Журнал"
-                    else -> item.id
-                }
+                val label = view.titles.getOrNull(index) ?: item.id
                 FilterChip(selected = index == view.index, enabled = !view.busy,
                     onClick = { model.selectWidget(index) }, label = { Text(label) })
             }
@@ -96,6 +91,14 @@ private fun WorkspaceContent(view: WorkspaceView, model: WorkspaceModel) {
             PriceChart(points, binding.timeframe, preview.overlays, cursor, preview.series.brief,
                 onInspect = { cursor = it }, modifier = Modifier.fillMaxWidth().height(270.dp))
         }
+        is WorkspacePreview.Spread -> WorkspaceSpread(preview)
     }
     Caption("${document.id} · ${binding.series}")
+}
+
+@Composable
+internal fun WorkspaceSpread(preview: WorkspacePreview.Spread) {
+    val date = preview.series.points.lastOrNull()?.bar?.date
+    val value = preview.value?.let { "${price(it)} ₽" } ?: "Прогрев"
+    Caption(listOfNotNull("Демо", date, value).joinToString(" · "), color = ink.accent)
 }

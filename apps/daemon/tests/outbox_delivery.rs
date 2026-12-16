@@ -2,13 +2,13 @@
 //! `cargo test --offline --locked -p terminal-daemon -j 2 --test outbox_delivery`
 
 use std::{
-    env, fs,
+    env,
     io::{self, BufRead, BufReader, Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
     sync::mpsc,
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use terminal_application::journal::{
     ApplyOutcome, Checkpoint, EventMetadata, Finality, Journal, JournalEntry, OutboxMessage,
@@ -25,24 +25,6 @@ const INPUT: &str = "daily-candles";
 const LEDGER: &str = "applied-credits";
 const LIVE: &str = "LIVE";
 const REPLAY: &str = "REPLAY";
-
-struct TestDir(PathBuf);
-impl TestDir {
-    fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = env::temp_dir().join(format!("terminal-outbox-{}-{nonce}", std::process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn input() -> JournalEntry {
     JournalEntry {
@@ -203,11 +185,11 @@ fn crash_at(dir: &Path, phase: &str) {
 
 #[test]
 fn durable_outbox_recovers_after_commit_and_lost_ack_without_duplicate_credit() {
-    let dir = TestDir::new();
-    let source_path = dir.0.join(SOURCE_DB);
-    let receiver_path = dir.0.join(RECEIVER_DB);
+    let dir = tempfile::tempdir().unwrap();
+    let source_path = dir.path().join(SOURCE_DB);
+    let receiver_path = dir.path().join(RECEIVER_DB);
     let pending = [credit(1, 7), credit(2, 11)];
-    crash_at(&dir.0, "before-publish");
+    crash_at(dir.path(), "before-publish");
     assert!(
         !receiver_path.exists(),
         "publication before the commit crash"
@@ -236,7 +218,7 @@ fn durable_outbox_recovers_after_commit_and_lost_ack_without_duplicate_credit() 
         assert_eq!(source.pending_outbox(LIVE, 8).unwrap(), pending);
     }
 
-    crash_at(&dir.0, "before-ack");
+    crash_at(dir.path(), "before-ack");
     {
         let receiver = SqliteJournal::open(&receiver_path).unwrap();
         let effects = receiver.read(LEDGER, 0, 8).unwrap();
@@ -253,7 +235,7 @@ fn durable_outbox_recovers_after_commit_and_lost_ack_without_duplicate_credit() 
         );
     }
 
-    let delivery = worker(&dir.0, "deliver").output().unwrap();
+    let delivery = worker(dir.path(), "deliver").output().unwrap();
     let stdout = String::from_utf8(delivery.stdout).unwrap();
     assert!(
         delivery.status.success(),

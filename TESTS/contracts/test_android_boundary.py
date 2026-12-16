@@ -13,7 +13,8 @@ RENDERER = re.compile(r"@(?:androidx\.compose\.runtime\.)?Composable\b|"
                       r"\bimport\s+androidx\.compose\.runtime\.Composable\b|"
                       r"\bandroidx\.compose\.(?:material3|foundation|ui)\.")
 TRANSPORT = re.compile(r"\b(?:okhttp3|java\.net|android\.database|androidx\.sqlite|java\.sql)\.")
-ENGINE = (r"(?:analyze\w*|(?:decode|encode)(?:Snapshot|Workspace|Alerts)V\d+|workspaceDemoBarsV\d+|"
+ENGINE = (r"(?:analyze\w*|(?:decode|encode)(?:Snapshot|Workspace|Alerts)V\d+|workspace(?:Widget|Spread|DemoBars)V\d+|"
+          r"(?:renderChart|indicatorSteps|indicatorSeries)V\d+|"
           r"ReviewFacadeV\d+|MarketData|OwnerClient|ReviewBridge|TerminalRepository|WorkspaceStore|"
           r"DailyStore|DailyCheckpoints|DailyRecovery|PositionRepository|loadPositions|"
           r"NativeLoads|LoadAdmission|requestLoadV\d+|loadUsageV\d+|LoadTicketV\d+)")
@@ -46,9 +47,13 @@ class AndroidBoundaryTest(unittest.TestCase):
                        "PositionRepository(scope, market)", "source.loadPositions(family, day)",
                        "import uniffi.terminal_ffi.requestLoadV1 as acquire",
                        "NativeLoads.run(type, key)", "loadUsageV1()",
-                       "import uniffi.terminal_ffi.analyzePositionsV1 as positions",
-                       "ReviewBridge.review(source, bars, periods)", "ReviewFacadeV1().subscribe()",
-                       "import uniffi.terminal_ffi.decodeSnapshotV1 as decode"):
+                        "import uniffi.terminal_ffi.analyzePositionsV1 as positions",
+                        "ReviewBridge.review(source, bars, periods)", "ReviewFacadeV1().subscribe()",
+                        "import uniffi.terminal_ffi.workspaceWidgetV1 as widget",
+                        "import uniffi.terminal_ffi.indicatorSeriesV1 as study",
+                        "renderChartV1(points, style)", "indicatorStepsV1()",
+                        "workspaceSpreadV1(periods, ema)", "workspaceDemoBarsV1(binding)",
+                        "import uniffi.terminal_ffi.decodeSnapshotV1 as decode"):
             with self.subTest(action=action):
                 self.assertTrue(list(shortcuts(action + "\n@Composable fun Card() {}")))
 

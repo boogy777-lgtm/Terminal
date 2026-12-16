@@ -331,6 +331,7 @@ fn graph<'a>(nodes: &'a [NodeSpec<'a>], outputs: &'a [Source<'a>]) -> GraphSpec<
 fn context(sequence: u64) -> StepContext {
     StepContext {
         sequence,
+        journal_record: None,
         generation: 7,
         trigger: TriggerId(0),
         time: 123,
@@ -1856,6 +1857,218 @@ fn rolling_profile_accounts_reserved_heap_and_reuses_window_scratch_and_batches(
     assert_ne!(
         event_addresses[0], event_addresses[1],
         "two staging/publication buffers"
+    );
+}
+
+#[test]
+fn shared_admission_accounts_concurrent_rolling_workers_and_retained_buffers() {
+    let profiles = [(3, 8, 16), (7, 32, 64), (13, 64, 128)];
+    let registries = profiles.map(|(_, scratch_words, spare_values)| {
+        let mut registry = Registry::new();
+        registry
+            .register(RollingFactory {
+                scratch_words,
+                spare_values,
+                ..RollingFactory::new(1)
+            })
+            .unwrap();
+        registry
+    });
+    let parameters = profiles.map(|(width, _, _)| {
+        [Parameter {
+            name: "window",
+            value: Param::Int(width),
+        }]
+    });
+    let nodes = parameters.each_ref().map(|parameters| [ring(parameters)]);
+    let outputs = [RING_OUT];
+    let specs = nodes.each_ref().map(|nodes| graph(nodes, &outputs));
+    let mut first = compile(&registries[0], &specs[0], BUDGET).unwrap();
+    let mut second = compile(&registries[1], &specs[1], BUDGET).unwrap();
+    for sequence in 1..=5 {
+        first
+            .step(context(sequence), &[Value::I64(sequence as i64)], 1)
+            .unwrap();
+        second
+            .step(context(sequence), &[Value::I64(sequence as i64 + 100)], 1)
+            .unwrap();
+    }
+
+    let held = first.snapshot();
+    let held_context = held.context;
+    let mut held_values = Vec::with_capacity(8);
+    held_values.extend_from_slice(held.values);
+    let mut held_events = Vec::with_capacity(11);
+    held_events.extend_from_slice(held.events);
+    let mut replay = Vec::with_capacity(32);
+    replay.extend((6..=7).map(|sequence| (context(sequence), [Value::I64(sequence as i64)])));
+    let replay_bytes = replay.capacity() * size_of::<(StepContext, [Value; 1])>();
+    let retained_bytes =
+        held_values.capacity() * size_of::<Value>() + held_events.capacity() * size_of::<Event>();
+    assert!(replay.capacity() > replay.len());
+    assert!(held_values.capacity() > held_values.len());
+    assert!(held_events.capacity() > held_events.len());
+
+    // Measure each real prepared plan, including its windows, scratch and both
+    // event buffers; caller-owned replay and reader storage are separate.
+    let candidate_bytes = compile(&registries[2], &specs[2], BUDGET)
+        .unwrap()
+        .allocated_bytes();
+    for (index, actual) in [
+        first.allocated_bytes(),
+        second.allocated_bytes(),
+        candidate_bytes,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let baseline = compile(&registry(), &specs[index], BUDGET)
+            .unwrap()
+            .allocated_bytes();
+        let (_, scratch_words, spare_values) = profiles[index];
+        assert_eq!(
+            actual - baseline,
+            (scratch_words - 1) * size_of::<u64>() + spare_values * size_of::<i64>()
+        );
+    }
+    let active_bytes = first
+        .allocated_bytes()
+        .checked_add(second.allocated_bytes())
+        .unwrap();
+    let required = [active_bytes, candidate_bytes, replay_bytes, retained_bytes]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
+        .unwrap();
+    let admission = Admission {
+        limit_bytes: required - 1,
+        active_bytes,
+        replay_buffer_bytes: replay_bytes,
+        retained_snapshot_bytes: retained_bytes,
+    };
+    assert_eq!(
+        error(&registries[2], &specs[2], admission).kind,
+        CompileErrorKind::Budget {
+            required,
+            limit: required - 1,
+        }
+    );
+    for omitted in [
+        Admission {
+            active_bytes: 0,
+            ..admission
+        },
+        Admission {
+            replay_buffer_bytes: 0,
+            ..admission
+        },
+        Admission {
+            retained_snapshot_bytes: 0,
+            ..admission
+        },
+    ] {
+        assert!(compile(&registries[2], &specs[2], omitted).is_ok());
+    }
+    for overflowing in [
+        Admission {
+            active_bytes: usize::MAX,
+            ..admission
+        },
+        Admission {
+            replay_buffer_bytes: usize::MAX,
+            ..admission
+        },
+        Admission {
+            retained_snapshot_bytes: usize::MAX,
+            ..admission
+        },
+    ] {
+        assert_eq!(
+            error(&registries[2], &specs[2], overflowing).kind,
+            CompileErrorKind::SizeOverflow
+        );
+    }
+    assert_eq!(
+        first.snapshot(),
+        Snapshot {
+            context: held_context,
+            values: &held_values,
+            events: &held_events,
+        }
+    );
+    let candidate = compile(
+        &registries[2],
+        &specs[2],
+        Admission {
+            limit_bytes: required,
+            ..admission
+        },
+    )
+    .unwrap();
+    assert_eq!(candidate.allocated_bytes(), candidate_bytes);
+
+    let workers = [
+        (first, 3, 6, 0),
+        (second, 7, 6, 100),
+        (candidate, 13, 1, 200),
+    ];
+    let retained_storage = [
+        (held_values.as_ptr().addr(), held_values.capacity()),
+        (held_events.as_ptr().addr(), held_events.capacity()),
+        (replay.as_ptr().addr(), replay.capacity()),
+    ];
+    let barrier = std::sync::Barrier::new(workers.len());
+    std::thread::scope(|scope| {
+        for (mut plan, width, start, offset) in workers {
+            let barrier = &barrier;
+            let replay = &replay;
+            scope.spawn(move || {
+                let bytes = plan.allocated_bytes();
+                let output_address = plan.snapshot().values.as_ptr().addr();
+                let mut event_addresses = [None; 2];
+                barrier.wait();
+                for sequence in start..=160 {
+                    let value = sequence as i64 + offset;
+                    let (step, inputs) = if offset == 0 && (6..=7).contains(&sequence) {
+                        replay[(sequence - 6) as usize]
+                    } else {
+                        (context(sequence), [Value::I64(value)])
+                    };
+                    assert_eq!((step, inputs), (context(sequence), [Value::I64(value)]));
+                    let output = plan.step(step, &inputs, 1).unwrap();
+                    let expected = if sequence < width {
+                        Value::Missing
+                    } else {
+                        Value::F64(value as f64 - (width - 1) as f64 / 2.0)
+                    };
+                    assert_eq!(output.values, &[expected]);
+                    assert_eq!(output.values.as_ptr().addr(), output_address);
+                    assert_eq!(
+                        output.events,
+                        &[Event {
+                            node: NodeId(0),
+                            code: 10,
+                            detail: value,
+                        }]
+                    );
+                    let address = output.events.as_ptr().addr();
+                    let previous = event_addresses[(sequence % 2) as usize].replace(address);
+                    assert_eq!(previous.unwrap_or(address), address);
+                    assert_eq!(plan.allocated_bytes(), bytes);
+                }
+                assert_ne!(event_addresses[0], event_addresses[1]);
+            });
+        }
+    });
+    assert_eq!(held_context, Some(context(5)));
+    assert_eq!(held_values, [Value::F64(4.0)]);
+    assert_eq!(held_events[0].detail, 5);
+    assert_eq!(
+        retained_storage,
+        [
+            (held_values.as_ptr().addr(), held_values.capacity()),
+            (held_events.as_ptr().addr(), held_events.capacity()),
+            (replay.as_ptr().addr(), replay.capacity()),
+        ]
     );
 }
 

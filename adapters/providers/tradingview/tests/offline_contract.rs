@@ -55,6 +55,8 @@ fn at_88_partial_quote_retains_presence_and_rejects_malformed_atomically() {
         r#"{"volume":-1}"#,
         r#"{"close":13}"#,
         r#"{"open":0}"#,
+        // Positional struct alias in Quote's declared field order, with valid OHLCV.
+        r#"[123,10,12,9,11,0,-1]"#,
     ] {
         assert!(quote
             .apply_fragment(bad.as_bytes(), bad.len(), limits())

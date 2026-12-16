@@ -333,3 +333,141 @@ fn rejects_null_duplicate_members_and_unknown_fields() {
         .to_string()
         .contains("duplicate field"));
 }
+
+#[test]
+fn operation_decimals_keep_their_type_and_remove_cannot_carry_a_patch() {
+    let mut document = default_document();
+    let mut config = json!({"operations":[{
+        "value":{"definition":"region.fibonacci@1.0.0","params":{"ratios":[0.25, 1.618]}},
+        "id":"leg","op":"add"
+    }]});
+    for (op, id) in [("add", "leg"), ("replace", "fibonacci")] {
+        config["operations"][0]["op"] = json!(op);
+        config["operations"][0]["id"] = json!(id);
+        document["instances"][0]["config"] = config.clone();
+        let snapshot = resolve(&document).unwrap();
+        assert_eq!(
+            snapshot[0].regions()[id].params,
+            terminal_config::RegionParameters::Fibonacci {
+                ratios: vec![0.25, 1.618]
+            }
+        );
+    }
+    let op = &mut document["instances"][0]["config"]["operations"][0];
+    op["op"] = json!("remove");
+    reject(&document, "remove cannot carry a value");
+    document["instances"][0]["config"]["operations"][0] = json!({"id":"fibonacci", "op":"replace"});
+    reject(&document, "missing field");
+}
+
+#[test]
+fn positional_structs_are_rejected_at_every_configuration_boundary() {
+    let mut base = default_document();
+    base["templates"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"unused", "version":"1.0.0", "config":{}}));
+    base["instances"][0]["bindings"] = json!({"market": CONTEXT});
+    base["instances"][0]["config"] = json!({});
+    base["instances"][0]["overrides"] = json!({"config": {}});
+    base["lockfile"]["contexts"] = json!({CONTEXT: "fnv1a128:467cbb7bff5a5285691000136905937b"});
+    let cases = [
+        (
+            "/templates/2",
+            json!({"id":"unused", "version":"1.0.0"}),
+            json!(["unused", "1.0.0"]),
+        ),
+        ("/templates/2/config", json!({}), json!([])),
+        (
+            "/instances/0",
+            json!({"id":"main", "template":PRESET, "instrument":"SBER"}),
+            json!(["main", PRESET, "SBER"]),
+        ),
+        ("/instances/0/config", json!({}), json!([])),
+        ("/instances/0/overrides", json!({}), json!([])),
+        ("/instances/0/overrides", json!({"config":{}}), json!([{}])),
+        ("/instances/0/overrides/config", json!({}), json!([])),
+        (
+            "/instances/0/config",
+            json!({"regions":{"ema":{}}}),
+            json!({"regions":{"ema":[]}}),
+        ),
+        (
+            "/instances/0/config",
+            json!({"regions":{"ema":{"params":{}}}}),
+            json!({"regions":{"ema":{"params":[]}}}),
+        ),
+        (
+            "/instances/0/config",
+            json!({"operations":[{"op":"replace","id":"ema",
+                "value":{"definition":"region.ema_stack@1.0.0"}}]}),
+            json!({"operations":[{"op":"replace","id":"ema",
+                "value":["region.ema_stack@1.0.0"]}]}),
+        ),
+        (
+            "/instances/0/config",
+            json!({"operations":[{"op":"remove","id":"fibonacci"}]}),
+            json!({"operations":[["remove","fibonacci"]]}),
+        ),
+        (
+            "/instances/0/overrides",
+            json!({"binding_operations":[{"op":"remove","id":"market"}]}),
+            json!({"binding_operations":[["remove","market"]]}),
+        ),
+    ];
+    for (path, object, array) in cases {
+        let mut document = base.clone();
+        *document
+            .pointer_mut(path)
+            .unwrap_or_else(|| panic!("{path}")) = object;
+        assert!(resolve(&document).is_ok(), "valid object at {path}");
+        *document.pointer_mut(path).unwrap() = array;
+        assert!(
+            matches!(resolve(&document), Err(ConfigError::Json(_))),
+            "positional record at {path}"
+        );
+    }
+
+    let mut document = default_document();
+    let lock = &document["lockfile"];
+    let positional = json!([lock["templates"], lock["definitions"]]);
+    document["lockfile"] = positional;
+    assert!(matches!(resolve(&document), Err(ConfigError::Json(_))));
+    assert!(matches!(
+        resolve_json(r#"["tit/v1"]"#),
+        Err(ConfigError::Json(_))
+    ));
+}
+
+#[test]
+fn object_wrappers_preserve_duplicate_errors_and_template_hashes() {
+    // Both template pins include nested region operations and parameter patches.
+    let resolved = resolve_json(DEFAULT).unwrap();
+    assert_eq!(
+        resolved[0].lockfile().templates[BASE],
+        "fnv1a128:a680e181c08171fb3ae88086dcd48e15"
+    );
+    assert_eq!(
+        resolved[0].lockfile().templates[PRESET],
+        "fnv1a128:aad421cfff5ae501ef33ae20a9aa86c7"
+    );
+    let duplicate = DEFAULT.replace(
+        "\"params\": {\"periods\": [9, 21, 50, 100, 200]}",
+        "\"params\": {\"periods\": [9, 21], \"periods\": [9, 21, 50, 100, 200]}",
+    );
+    assert_ne!(duplicate, DEFAULT);
+    assert!(resolve_json(&duplicate)
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate field"));
+
+    let duplicate = DEFAULT.replace(
+        "\"regions\": {\"ema\": {\"params\"",
+        "\"regions\": {\"ema\": {}, \"ema\": {\"params\"",
+    );
+    assert_ne!(duplicate, DEFAULT);
+    assert!(resolve_json(&duplicate)
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate key"));
+}

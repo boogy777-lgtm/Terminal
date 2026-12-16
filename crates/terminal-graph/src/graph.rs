@@ -39,7 +39,13 @@ enum Execution {
 struct Trigger {
     inputs: Range<usize>,
     schedule: Range<usize>,
+    projection: Projection,
     max_events: usize,
+}
+
+enum Projection {
+    All,
+    Selected(Range<usize>),
 }
 
 pub struct Plan {
@@ -58,6 +64,7 @@ pub struct Plan {
     slots: Vec<Slot>,
     slot_types: Vec<PortType>,
     exports: Vec<usize>,
+    selected_exports: Vec<usize>,
     outputs: Vec<Value>,
     events: Vec<Event>,
     pending_events: Vec<Event>,
@@ -65,7 +72,19 @@ pub struct Plan {
     faults: Vec<FaultState>,
     has_faults: bool,
     last: Option<StepContext>,
+    last_work: Option<StepWork>,
     allocated_bytes: usize,
+}
+
+/// Work committed by a single graph step, excluding caller reads and kernel internals.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepWork {
+    pub inputs: usize,
+    pub nodes: usize,
+    /// Full passes over the exported snapshot, independent of the trigger.
+    pub output_scans: usize,
+    /// Value copies to exported positions, including repeated aliases.
+    pub output_writes: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,6 +92,14 @@ pub struct Snapshot<'a> {
     pub context: Option<StepContext>,
     pub values: &'a [Value],
     pub events: &'a [Event],
+}
+
+/// Cold-query prerequisites for one exported slot. Input indices refer to
+/// the graph's input declaration order, not the caller's binding order.
+#[derive(Debug, PartialEq, Eq)]
+pub struct OutputDependencies {
+    pub inputs: Vec<usize>,
+    pub warmup_events: usize,
 }
 
 impl Snapshot<'_> {
@@ -123,10 +150,21 @@ impl Checkpoint {
 }
 
 impl Plan {
+    /// Diagnostics are not durable state. Failed steps preserve the last receipt.
+    pub fn last_work(&self) -> Option<StepWork> {
+        self.last_work
+    }
+
     /// Stable diagnostic fingerprint of the definition, not a collision-safe
     /// identity or a key authorizing reuse of state across node instances.
     pub fn plan_hash(&self) -> u64 {
         self.plan_hash
+    }
+
+    /// Canonical compiled definition, including bound identity when present.
+    /// Generation and run seed are separate; `plan_hash` is diagnostic only.
+    pub fn canonical_identity(&self) -> &[u8] {
+        &self.identity
     }
 
     pub fn generation(&self) -> u64 {
@@ -166,6 +204,70 @@ impl Plan {
 
     pub fn node_warmup(&self, node: NodeId) -> Option<usize> {
         self.nodes.get(node.0).map(|node| node.warmup_events)
+    }
+
+    /// Resolve a handle only in the bound plan that produced it.
+    pub fn bound_input_index(&self, handle: SeriesHandle) -> Option<usize> {
+        (self.bound_token != 0
+            && handle.token == self.bound_token
+            && handle.slot < self.trigger_inputs.len())
+        .then_some(handle.slot)
+    }
+
+    /// Traverse actual compiled slot bindings, in snapshot export order.
+    /// The warmup is the maximum declared local minimum among reachable nodes;
+    /// it is not a guarantee that a computed value is present.
+    pub fn output_dependencies(&self) -> Result<Vec<OutputDependencies>, CompileError> {
+        let input_count = self.trigger_inputs.len();
+        let mut producers = reserve(self.slots.len())?;
+        producers.resize(self.slots.len(), None);
+        for (index, node) in self.nodes.iter().enumerate() {
+            for slot in node.outputs.clone() {
+                producers[slot] = Some(index);
+            }
+        }
+        let mut seen_slots = reserve(self.slots.len())?;
+        seen_slots.resize(self.slots.len(), false);
+        let mut seen_nodes = reserve(self.nodes.len())?;
+        seen_nodes.resize(self.nodes.len(), false);
+        let mut pending = reserve(self.slots.len())?;
+        let mut result = reserve(self.exports.len())?;
+        for &export in &self.exports {
+            seen_slots.fill(false);
+            seen_nodes.fill(false);
+            pending.clear();
+            seen_slots[export] = true;
+            pending.push(export);
+            let mut warmup_events = 0;
+            while let Some(slot) = pending.pop() {
+                if let Some(index) = producers[slot] {
+                    if seen_nodes[index] {
+                        continue;
+                    }
+                    seen_nodes[index] = true;
+                    let node = &self.nodes[index];
+                    warmup_events = warmup_events.max(node.warmup_events);
+                    for &source in &self.bindings[node.inputs.clone()] {
+                        if !seen_slots[source] {
+                            seen_slots[source] = true;
+                            pending.push(source);
+                        }
+                    }
+                }
+            }
+            let used = &seen_slots[..input_count];
+            let mut inputs = reserve(used.iter().filter(|&&seen| seen).count())?;
+            inputs.extend(
+                used.iter()
+                    .enumerate()
+                    .filter_map(|(index, &seen)| seen.then_some(index)),
+            );
+            result.push(OutputDependencies {
+                inputs,
+                warmup_events,
+            });
+        }
+        Ok(result)
     }
 
     /// Last outstanding direct failure or one of its transitive dependants.
@@ -377,13 +479,12 @@ impl Plan {
             slot.committed = value;
             slot.staged = None;
         }
-        for (output, &slot) in self.outputs.iter_mut().zip(&self.exports) {
-            *output = self.slots[slot].committed;
-        }
+        project_all(&self.exports, &self.slots, &mut self.outputs);
         self.events.clear();
         self.events.extend_from_slice(&checkpoint.events);
         self.pending_events.clear();
         self.last = checkpoint.last;
+        self.last_work = None;
         self.seed_locked = true;
         if self.has_faults {
             self.faults.fill(FaultState::default());
@@ -414,6 +515,18 @@ impl Plan {
     /// the kernel staging contract; it does not isolate a panic in commit, an
     /// abort, native faults, or mutation through interior mutability.
     pub fn step(
+        &mut self,
+        context: StepContext,
+        inputs: &[Value],
+        available_events: usize,
+    ) -> Result<Snapshot<'_>, StepError> {
+        if context.journal_record.is_some() {
+            return Err(StepError::ExplicitCauseNotAllowed);
+        }
+        self.step_positional(context, inputs, available_events)
+    }
+
+    pub(crate) fn step_positional(
         &mut self,
         context: StepContext,
         inputs: &[Value],
@@ -465,12 +578,18 @@ impl Plan {
         Ok(self.snapshot())
     }
 
-    fn step_inner(
-        &mut self,
+    /// Validate the positional input shape in trigger order, including for bound
+    /// plans, without mutating the plan or executing kernels.
+    ///
+    /// This checks the generation, positive monotonic sequence, trigger, input
+    /// count and types, and event budget. It does not grant permission to step
+    /// or establish the validity of any series handle or journal cause.
+    pub fn validate_inputs(
+        &self,
         context: StepContext,
         inputs: &[Value],
         available_events: usize,
-    ) -> Result<Snapshot<'_>, StepError> {
+    ) -> Result<(), StepError> {
         if context.generation != self.generation {
             return Err(StepError::WrongGeneration {
                 expected: self.generation,
@@ -507,9 +626,26 @@ impl Plan {
                 required: trigger.max_events,
             });
         }
+        Ok(())
+    }
+
+    fn step_inner(
+        &mut self,
+        context: StepContext,
+        inputs: &[Value],
+        available_events: usize,
+    ) -> Result<Snapshot<'_>, StepError> {
+        self.validate_inputs(context, inputs, available_events)?;
+        let trigger = &self.triggers[context.trigger.0];
+        let source_slots = &self.trigger_inputs[trigger.inputs.clone()];
 
         let schedule = trigger.schedule.clone();
         let source_range = trigger.inputs.clone();
+        let mut work = StepWork {
+            inputs: source_range.len(),
+            nodes: schedule.len(),
+            ..StepWork::default()
+        };
         self.pending_events.clear();
         for (&slot, &value) in source_slots.iter().zip(inputs) {
             self.slots[slot].staged = Some(value);
@@ -565,9 +701,19 @@ impl Plan {
                 publish(slot);
             }
         }
-        for (output, &slot) in self.outputs.iter_mut().zip(&self.exports) {
-            *output = self.slots[slot].committed;
+        match &self.triggers[context.trigger.0].projection {
+            Projection::All => {
+                work.output_scans = 1;
+                work.output_writes = project_all(&self.exports, &self.slots, &mut self.outputs);
+            }
+            Projection::Selected(range) => {
+                for &index in &self.selected_exports[range.clone()] {
+                    self.outputs[index] = self.slots[self.exports[index]].committed;
+                    work.output_writes += 1;
+                }
+            }
         }
+        self.last_work = Some(work);
         swap(&mut self.events, &mut self.pending_events);
         self.last = Some(context);
         self.seed_locked = true;
@@ -669,6 +815,13 @@ fn publish(slot: &mut Slot) {
     slot.committed = slot.staged.take().expect("completed slot");
 }
 
+fn project_all(exports: &[usize], slots: &[Slot], outputs: &mut [Value]) -> usize {
+    for (output, &slot) in outputs.iter_mut().zip(exports) {
+        *output = slots[slot].committed;
+    }
+    outputs.len()
+}
+
 #[derive(Clone, Copy)]
 enum Resolved {
     Input(usize),
@@ -676,6 +829,13 @@ enum Resolved {
 }
 
 impl Resolved {
+    fn affected(self, trigger: usize, clocks: &[usize], nodes: &[bool]) -> bool {
+        match self {
+            Self::Input(input) => clocks[input] == trigger,
+            Self::Node { index, .. } => nodes[index],
+        }
+    }
+
     fn ty(self, spec: &GraphSpec<'_>, nodes: &[Definition<'_>]) -> PortType {
         match self {
             Self::Input(index) => spec.inputs[index].ty,
@@ -896,6 +1056,7 @@ pub(crate) fn compile_internal(
     // Measure schedules before creating their retained dense table. This
     // also avoids allocating an unbounded trigger-by-node matrix.
     let mut count = 0;
+    let mut selected_count = 0;
     let mut max_events = 0;
     let mut affected = vec![false; definitions.len()];
     for trigger in 0..spec.triggers.len() {
@@ -904,9 +1065,17 @@ pub(crate) fn compile_internal(
             count = add(count, 1)?;
             events = add(events, definitions[id.0].contract.max_events)?;
         }
+        let writes = exports
+            .iter()
+            .filter(|source| source.affected(trigger, &input_clocks, &affected))
+            .count();
+        if writes < exports.len() {
+            selected_count = add(selected_count, writes)?;
+        }
         max_events = max_events.max(events);
     }
     memory.add::<NodeId>(count)?;
+    memory.add::<usize>(selected_count)?;
     memory.add::<Event>(max_events)?;
     memory.add::<Event>(max_events)?;
     admission.check(add(memory.0, kernel_bytes)?)?;
@@ -941,6 +1110,7 @@ pub(crate) fn compile_internal(
         slots: reserve(slot_count)?,
         slot_types: reserve(slot_count)?,
         exports: reserve(exports.len())?,
+        selected_exports: reserve(selected_count)?,
         outputs: reserve(exports.len())?,
         events: reserve(max_events)?,
         pending_events: reserve(max_events)?,
@@ -948,6 +1118,7 @@ pub(crate) fn compile_internal(
         faults: reserve(definitions.len())?,
         has_faults: false,
         last: None,
+        last_work: None,
         allocated_bytes: 0,
     };
     let plan_bytes = plan.storage_bytes()?;
@@ -967,7 +1138,7 @@ pub(crate) fn compile_internal(
             .extend(definitions[id].contract.outputs.iter().map(|port| port.ty));
     }
     plan.exports
-        .extend(exports.into_iter().map(|source| source.slot(&bases)));
+        .extend(exports.iter().map(|source| source.slot(&bases)));
     plan.scratch.resize(scratch_words, 0);
     plan.faults.resize(definitions.len(), FaultState::default());
 
@@ -1023,14 +1194,30 @@ pub(crate) fn compile_internal(
             plan.schedule.push(id);
             events = add(events, definitions[id.0].contract.max_events)?;
         }
+        // Keep the contiguous copy when every export participates. Otherwise
+        // store positions, not slots: the same slot can be exported repeatedly.
+        let dirty = |source: &Resolved| source.affected(trigger, &input_clocks, &affected);
+        let projection = if !exports.is_empty() && exports.iter().all(dirty) {
+            Projection::All
+        } else {
+            let start = plan.selected_exports.len();
+            plan.selected_exports.extend(
+                exports
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, source)| dirty(source).then_some(index)),
+            );
+            Projection::Selected(start..plan.selected_exports.len())
+        };
         plan.triggers.push(Trigger {
             inputs: input_start..plan.trigger_inputs.len(),
             schedule: schedule_start..plan.schedule.len(),
+            projection,
             max_events: events,
         });
     }
-    plan.outputs
-        .extend(plan.exports.iter().map(|&slot| plan.slots[slot].committed));
+    plan.outputs.resize(plan.exports.len(), Value::Missing);
+    project_all(&plan.exports, &plan.slots, &mut plan.outputs);
     plan.allocated_bytes = add(plan_bytes, actual_kernel_bytes)?;
     Ok(plan)
 }
@@ -1048,6 +1235,7 @@ impl Plan {
         size.vec(&self.slots)?;
         size.vec(&self.slot_types)?;
         size.vec(&self.exports)?;
+        size.vec(&self.selected_exports)?;
         size.vec(&self.outputs)?;
         size.vec(&self.events)?;
         size.vec(&self.pending_events)?;
@@ -1114,10 +1302,10 @@ fn affected_nodes<'a>(
         let node = &definitions[index];
         let dirty = node.clock == Some(trigger)
             || (node.contract.timing == Timing::Instant
-                && node.sources.iter().any(|source| match *source {
-                    Resolved::Input(input) => input_clocks[input] == trigger,
-                    Resolved::Node { index, .. } => affected[index],
-                }));
+                && node
+                    .sources
+                    .iter()
+                    .any(|source| source.affected(trigger, input_clocks, affected)));
         affected[index] = dirty;
         dirty.then_some(NodeId(index))
     })

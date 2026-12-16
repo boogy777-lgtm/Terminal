@@ -3,11 +3,14 @@ package com.boogy777.terminal
 import android.util.AtomicFile
 import okio.buffer
 import okio.source
+import uniffi.terminal_ffi.ReviewedSeriesV1
 import uniffi.terminal_ffi.WorkspaceV1
 import uniffi.terminal_ffi.WorkspaceWidgetV1
 import uniffi.terminal_ffi.decodeWorkspaceV1
 import uniffi.terminal_ffi.encodeWorkspaceV1
 import uniffi.terminal_ffi.workspaceDemoBarsV1
+import uniffi.terminal_ffi.workspaceSpreadV1
+import uniffi.terminal_ffi.workspaceWidgetV1
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -56,18 +59,19 @@ internal class WorkspaceStore(file: File) {
     }
 }
 
-internal suspend fun preview(widget: WorkspaceWidgetV1, reusable: WorkspacePreview.Chart?): WorkspacePreview {
-    val overlays = when (widget.renderer) {
-        "candles.fast" -> setOf(9, 21, 50)
-        "candles.slow" -> setOf(100, 200)
-        else -> return WorkspacePreview.Unsupported
-    }
-    if (widget.rendererVersion != 1.toUShort() || widget.output != "ohlcv" || widget.timeMode != "latest") {
-        return WorkspacePreview.Unsupported
-    }
-    if (reusable != null) return reusable.copy(overlays = overlays)
+internal suspend fun preview(widget: WorkspaceWidgetV1, reusable: ReviewedSeriesV1?): WorkspacePreview {
+    val presentation = workspaceWidgetV1(widget) ?: return WorkspacePreview.Unsupported
     // Imported labels never authorize market access. A demo binding identifies
     // the same deterministic input as Desktop, independent of local watchlists.
-    val bars = workspaceDemoBarsV1(widget.binding)
-    return WorkspacePreview.Chart(ReviewBridge.review("d1", bars, periods).single(), overlays)
+    val series = reusable ?: ReviewBridge.review("d1", workspaceDemoBarsV1(widget.binding), periods).single()
+    return if (presentation.spread) {
+        val value = series.points.lastOrNull()?.let { workspaceSpreadV1(periods, it.ema) }
+        WorkspacePreview.Spread(series, value)
+    } else {
+        WorkspacePreview.Chart(series, presentation.overlays.toSet())
+    }
+}
+
+internal fun workspaceTitles(widgets: List<WorkspaceWidgetV1>): List<String> = widgets.map { widget ->
+    workspaceWidgetV1(widget)?.title ?: if (widget.renderer == "desktop.journal") "Журнал" else widget.id
 }

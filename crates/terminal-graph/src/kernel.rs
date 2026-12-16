@@ -78,6 +78,11 @@ impl Registry {
         Self::default()
     }
 
+    /// Read the manifest of the currently registered implementation.
+    pub fn manifest(&self, module: ModuleRef<'_>) -> Option<ModuleManifest> {
+        self.resolve(module).ok().map(|factory| factory.manifest())
+    }
+
     pub fn register(&mut self, factory: impl Factory + 'static) -> Result<(), CompileError> {
         let manifest = factory.manifest();
         let key = manifest.module;

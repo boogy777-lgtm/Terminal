@@ -7,7 +7,7 @@ use std::fmt;
 use terminal_analytics::macro_context::SeriesKey;
 
 use crate::evaluation::{Fold, Plan, Report, WalkForward};
-use crate::hypotheses::{Definition, MacroRule, PositioningRule};
+use crate::hypotheses::{Definition, MacroRule, PositioningRule, PositioningStudyRule};
 use crate::{Dataset, Error, Scope};
 
 /// Unique within one owner; IDs are never reassigned by that owner.
@@ -293,6 +293,20 @@ fn identifier_bytes(data: &Dataset) -> Option<usize> {
             target_change: _,
             threshold: _,
             inverse: _,
+        })
+        | Definition::PositioningStudy(PositioningStudyRule {
+            positioning:
+                PositioningRule {
+                    family,
+                    cohort: _,
+                    lookback_seconds: _,
+                    max_age_seconds: _,
+                    target_span: _,
+                    target_change: _,
+                    threshold: _,
+                    inverse: _,
+                },
+            period: _,
         }) => bytes.checked_add(family.as_str().len()),
     }
 }

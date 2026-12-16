@@ -95,12 +95,19 @@ struct Pending {
 pub struct Writer(Arc<(Mutex<Pending>, Condvar)>);
 
 impl Writer {
-    pub fn submit(&self, workspace: &Workspace) {
+    pub fn submit(&self, workspace: &Workspace) -> bool {
+        if !workspace.valid() {
+            return false;
+        }
         let (state, wake) = &*self.0;
         let mut state = state.lock().unwrap();
+        if state.closing {
+            return false;
+        }
         state.latest = Some(workspace.clone());
         state.status = Status::Saving;
         wake.notify_one();
+        true
     }
 
     pub fn status(&self) -> Status {

@@ -26,44 +26,12 @@ const SEED: usize = 260;
 const TOKEN_ENV: &str = "TERMINAL_READ_TOKEN";
 const MAX_LOG: usize = terminal_protocol::MAX_RESPONSE + 4096;
 
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let suffix = RandomState::new().hash_one("terminal-at39");
-        let path = std::env::temp_dir().join(format!(
-            "terminal-at39-{}-{suffix:016x}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).expect("create isolated ownership test directory");
-        let scratch = Self(path);
-        fs::create_dir(scratch.0.join("alias")).expect("create equivalent path component");
-        scratch
-    }
-
-    fn store(&self) -> PathBuf {
-        self.0.join("journal.sqlite")
-    }
-
-    fn equivalent_store(&self) -> PathBuf {
-        let alias = self.0.join("alias").join("..").join("journal.sqlite");
-        assert_ne!(alias, self.store());
-        assert_eq!(
-            alias.canonicalize().unwrap(),
-            self.store().canonicalize().unwrap()
-        );
-        alias
-    }
-
-    fn finish(self) {
-        fs::remove_dir_all(&self.0).expect("remove ownership test database and process logs");
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+fn equivalent_store(dir: &Path) -> PathBuf {
+    let store = dir.join("journal.sqlite");
+    let alias = dir.join("alias").join("..").join("journal.sqlite");
+    assert_ne!(alias, store);
+    assert_eq!(alias.canonicalize().unwrap(), store.canonicalize().unwrap());
+    alias
 }
 
 struct Daemon {
@@ -73,9 +41,9 @@ struct Daemon {
 }
 
 impl Daemon {
-    fn start(dir: &Scratch, label: &str, store: &Path, token: Option<&str>) -> Self {
-        let stdout = dir.0.join(format!("{label}.stdout"));
-        let stderr = dir.0.join(format!("{label}.stderr"));
+    fn start(dir: &Path, label: &str, store: &Path, token: Option<&str>) -> Self {
+        let stdout = dir.join(format!("{label}.stdout"));
+        let stderr = dir.join(format!("{label}.stderr"));
         let mut command = Command::new(env!("CARGO_BIN_EXE_terminal-daemon"));
         command.arg("--store").arg(store).env_remove(TOKEN_ENV);
         if let Some(token) = token {
@@ -237,8 +205,9 @@ fn remote(address: SocketAddr, token: &str) -> Snapshot {
 
 #[test]
 fn embedded_owner_rejects_daemon_then_hands_off_its_commit() {
-    let dir = Scratch::new();
-    let store = dir.store();
+    let dir = tempfile::tempdir().expect("create isolated ownership test directory");
+    fs::create_dir(dir.path().join("alias")).expect("create equivalent path component");
+    let store = dir.path().join("journal.sqlite");
     let mut owner = embedded(&store);
     let bars = demo_bars(SEED + 1);
     for batch in bars[..SEED].chunks(BATCH) {
@@ -246,8 +215,8 @@ fn embedded_owner_rejects_daemon_then_hands_off_its_commit() {
     }
     let before = owner.reader().snapshot().unwrap(); // Client handle is dropped.
 
-    let alias = dir.equivalent_store();
-    let mut rejected = Daemon::start(&dir, "rejected", &alias, None);
+    let alias = equivalent_store(dir.path());
+    let mut rejected = Daemon::start(dir.path(), "rejected", &alias, None);
     assert!(!rejected.wait().success());
     assert!(
         log(&rejected.stdout).is_empty(),
@@ -267,7 +236,7 @@ fn embedded_owner_rejects_daemon_then_hands_off_its_commit() {
         "stale embedded reader still looks live"
     );
 
-    let mut takeover = Daemon::start(&dir, "takeover", &alias, None);
+    let mut takeover = Daemon::start(dir.path(), "takeover", &alias, None);
     assert!(
         takeover.wait().success(),
         "{}",
@@ -279,20 +248,22 @@ fn embedded_owner_rejects_daemon_then_hands_off_its_commit() {
     );
     drop(takeover);
     drop(rejected);
-    dir.finish();
+    dir.close()
+        .expect("remove ownership test database and process logs");
 }
 
 #[test]
 fn daemon_owner_rejects_embedded_then_embedded_recovers_after_takeover() {
-    let dir = Scratch::new();
-    let store = dir.store();
+    let dir = tempfile::tempdir().expect("create isolated ownership test directory");
+    fs::create_dir(dir.path().join("alias")).expect("create equivalent path component");
+    let store = dir.path().join("journal.sqlite");
     let random = RandomState::new();
     let token = format!(
         "{:016x}{:016x}",
         random.hash_one("first"),
         random.hash_one("second")
     );
-    let mut owner = Daemon::start(&dir, "owner", &store, Some(&token));
+    let mut owner = Daemon::start(dir.path(), "owner", &store, Some(&token));
     let address = owner.address();
     assert!(address.ip().is_loopback());
     let before = remote(address, &token); // The client's TCP connection is now closed.
@@ -301,7 +272,7 @@ fn daemon_owner_rejects_embedded_then_embedded_recovers_after_takeover() {
     assert_eq!(before.quality, profile.quality);
     assert_eq!(before.config_revision, profile.revision);
 
-    let alias = dir.equivalent_store();
+    let alias = equivalent_store(dir.path());
     let (send, receive) = mpsc::channel();
     let contender = thread::spawn(move || {
         let opened =
@@ -345,5 +316,6 @@ fn daemon_owner_rejects_embedded_then_embedded_recovers_after_takeover() {
         if snapshot.seq == recovered.seq + 1 && snapshot.as_of == bars[index].bar.date));
     drop(takeover);
     drop(owner);
-    dir.finish();
+    dir.close()
+        .expect("remove ownership test database and process logs");
 }

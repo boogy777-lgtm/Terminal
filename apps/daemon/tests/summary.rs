@@ -78,8 +78,7 @@ fn report(runtime: &Runtime<MemoryJournal>, after: u64, when: i64) -> String {
     String::from_utf8(runtime.recovery_report(after, when).unwrap()).unwrap()
 }
 
-// The daemon intentionally has no JSON dependency. These assertions target
-// canonical compact string fields in the wire contract, with ASCII test values.
+// These assertions target canonical compact string fields in the wire contract.
 fn has_string(json: &str, key: &str, value: &str) {
     assert!(
         json.contains(&format!("\"{key}\":\"{value}\"")),
@@ -174,6 +173,132 @@ fn daily_context_recovers_after_a_day_without_inventing_tick_evidence() {
     has_string(&configured, "review_readiness", "not_configured");
     assert!(configured.contains("\"conditions\":[]"));
     assert_eq!(report(&runtime, before.seq, detected_at), history);
+}
+
+#[test]
+fn per_output_readiness_tracks_independent_warmup_and_as_known_history() {
+    let mut runtime = Runtime::open(MemoryJournal::default(), profile()).unwrap();
+    let bars = bars(51);
+    seed(&mut runtime, &bars, usize::MAX);
+
+    for count in [0_usize, 8, 9, 14, 15, 21, 49, 50, 51] {
+        let when = JAN_2_2024 + (count as i64 - 1) * DAY;
+        let report: serde_json::Value = serde_json::from_str(&report(&runtime, 0, when)).unwrap();
+        let outputs = report["output_readiness"].as_array().unwrap();
+        let find = |name: &str, period: Option<&str>| {
+            outputs
+                .iter()
+                .find(|row| row["output"] == name && row["period"].as_str() == period)
+                .unwrap()
+        };
+        let generation = &report["recovery_generation"];
+        for output in outputs {
+            assert_eq!(&output["recovery_generation"], generation);
+            for unknown in ["expected_as_of", "age_seconds", "source_delay"] {
+                assert_eq!(output.get(unknown), Some(&serde_json::Value::Null));
+            }
+            assert_eq!(output["freshness"], "unknown");
+        }
+        let close = find("close", None);
+        assert_eq!(close["progress"]["observed_bars"], count.to_string());
+        assert_eq!(close["progress"]["required_bars"], "1");
+        assert_eq!(
+            close["current_readiness"],
+            if count == 0 {
+                "no_observed_bars"
+            } else {
+                "ready_from_observed_bars"
+            }
+        );
+        assert_eq!(
+            close["historical_completeness"],
+            "unverified_session_coverage"
+        );
+        assert_eq!(close["coverage_gaps"]["details_ref"], "coverage_gaps");
+        if count == 0 {
+            assert!(close["as_of"].is_null());
+        } else {
+            assert_eq!(close["as_of"], bars[count - 1].date);
+        }
+        for period in [9, 21, 50, 100, 200] {
+            let period = period.to_string();
+            let row = find("ema", Some(&period));
+            let actual = report["candle_context"]["ema"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|ema| ema["period"] == period)
+                .unwrap();
+            assert_eq!(row["progress"]["observed_bars"], count.to_string());
+            assert_eq!(row["progress"]["required_bars"], period);
+            assert_eq!(
+                row["current_readiness"] == "ready_from_observed_bars",
+                !actual["value"].is_null()
+            );
+        }
+        if count == 15 {
+            assert_eq!(
+                find("ema", Some("9"))["current_readiness"],
+                "ready_from_observed_bars"
+            );
+            assert_eq!(find("ema", Some("200"))["current_readiness"], "warming_up");
+        }
+        for indicator in ["atr", "rsi"] {
+            let row = find(indicator, Some("14"));
+            assert_eq!(row["progress"]["observed_bars"], count.to_string());
+            assert_eq!(row["progress"]["required_bars"], "15");
+            assert_eq!(
+                row["current_readiness"] == "ready_from_observed_bars",
+                !report["candle_context"][indicator].is_null()
+            );
+            if count == 14 {
+                assert_eq!(row["current_readiness"], "warming_up");
+            } else if count == 15 {
+                assert_eq!(row["current_readiness"], "ready_from_observed_bars");
+            }
+        }
+        let scenario = find("reviewed_scenario", None);
+        assert_eq!(scenario["progress"]["observed_bars"], count.to_string());
+        assert_eq!(scenario["progress"]["required_bars"], "50");
+        assert_eq!(
+            scenario["current_readiness"] == "ready_from_observed_bars",
+            report["candle_context"]["review_readiness"] == "ready_from_observed_bars"
+        );
+        if count == 49 {
+            assert_eq!(scenario["current_readiness"], "warming_up");
+        } else if count == 50 {
+            assert_eq!(scenario["current_readiness"], "ready_from_observed_bars");
+        }
+        let ticks = find("historical_ticks", None);
+        assert_eq!(ticks["current_readiness"], "unavailable");
+        assert_eq!(
+            ticks["historical_completeness"],
+            "no_intraday_tick_evidence"
+        );
+        assert_eq!(ticks["coverage_gaps"]["status"], "no_intraday_evidence");
+        assert!(ticks["as_of"].is_null());
+        assert!(ticks["progress"].is_null());
+    }
+
+    let before = runtime.snapshot().unwrap();
+    let changed_at = before.available_at + DAY;
+    runtime
+        .configure(before.config_revision, vec![21], changed_at)
+        .unwrap();
+    let configured: serde_json::Value =
+        serde_json::from_str(&report(&runtime, before.seq, changed_at)).unwrap();
+    let outputs = configured["output_readiness"].as_array().unwrap();
+    let scenario = outputs
+        .iter()
+        .find(|row| row["output"] == "reviewed_scenario")
+        .unwrap();
+    assert_eq!(scenario["current_readiness"], "not_configured");
+    assert_eq!(scenario["reason"], "disabled_by_configuration");
+    assert!(scenario["progress"].is_null());
+    assert_eq!(
+        outputs.iter().filter(|row| row["output"] == "ema").count(),
+        1
+    );
 }
 
 #[test]

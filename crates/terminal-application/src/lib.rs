@@ -11,7 +11,8 @@ mod multiscale;
 pub use multiscale::{aggregate, analyze_v2, MultiscalePoint, Series};
 mod review;
 pub use review::{
-    analyze_reviewed_v1, Bias, Brief, Observation, ObservationKind, RangePosition, ReviewedSeries,
+    Bias, Brief, Observation, ObservationKind, PriorWindow, RangePosition, ReviewedSeries,
+    EVENT_BARS, LOOKBACK,
 };
 
 #[derive(Debug, PartialEq)]
@@ -60,44 +61,37 @@ fn percent_move(from: i64, to: i64) -> f64 {
     (to - from) as f64 / from as f64 * 100.0
 }
 
-/// Streaming and replay share the same scale, arithmetic and SMA seed.
+// ferrochart-indicators 0.8.0, src/kernel.rs:149–221, byte-for-byte, Apache-2.0.
+// Smooth is private upstream. Its Copy state allows transactional graph steps
+// without allocating a Chart or retaining the stream. See vendor/README.md.
+#[path = "vendor/ferrochart_smooth.rs"]
+#[rustfmt::skip]
+#[allow(dead_code)]
+mod ferrochart_smooth;
+
+/// Streaming projection of FerroChart's SMA-seeded EMA.
 #[derive(Debug, Clone, Copy)]
-pub struct Ema {
-    period: usize,
-    alpha: f64,
-    seed_count: usize,
-    seed_sum: i128,
-    value: Option<f64>,
-}
+pub struct Ema(ferrochart_smooth::Smooth);
 
 impl Ema {
     /// Callers must validate the configured period before preparing the plan.
     pub fn new(period: usize) -> Self {
         assert!(period > 0, "EMA requires a positive period");
-        Self {
-            period,
-            alpha: 2.0 / (period as f64 + 1.0),
-            seed_count: 0,
-            seed_sum: 0,
-            value: None,
-        }
+        Self(ferrochart_smooth::Smooth::ema(period))
     }
 
     pub fn update(&mut self, close: i64) -> Option<f64> {
-        if self.period == 1 {
-            // Alpha is exactly one: the previous value must cancel even when
-            // the two closes are too far apart for floating-point subtraction.
-            return Some(close as f64);
+        // A rounded zero after catastrophic cancellation isn't a market price.
+        self.update_scalar(close as f64).filter(|&value| value > 0.)
+    }
+
+    /// Signed scalar inputs use the same kernel and preserve zero as a result.
+    pub fn update_scalar(&mut self, value: f64) -> Option<f64> {
+        if !value.is_finite() {
+            return None;
         }
-        if let Some(previous) = self.value {
-            self.value = Some(previous + self.alpha * (close as f64 - previous));
-        } else {
-            self.seed_count += 1;
-            self.seed_sum += i128::from(close);
-            if self.seed_count == self.period {
-                self.value = Some(self.seed_sum as f64 / self.period as f64);
-            }
-        }
-        self.value
+        let current = self.0.peek(value);
+        self.0.push(value);
+        current.is_finite().then_some(current)
     }
 }

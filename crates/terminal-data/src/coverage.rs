@@ -4,7 +4,12 @@ use std::{
     num::NonZeroUsize,
 };
 
+mod recorded;
 mod sessions;
+pub use recorded::{
+    CurrentRefreshError, CurrentStatus, PullPause, PullStatus, PullWait, RecordedBackfill,
+    RecordedCatchUp, RecordedError, RecordedPull,
+};
 pub use sessions::{SessionSchedule, SessionSlice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +130,7 @@ pub struct Backfill {
     cursors: BTreeSet<Label>,
     last_page: Option<HistoryPage>,
     bars: BTreeMap<i64, Candle>,
+    native_slots: BTreeMap<Label, i64>,
     ingested: usize,
     applied: usize,
 }
@@ -161,6 +167,7 @@ impl Backfill {
             cursors: BTreeSet::new(),
             last_page: None,
             bars: BTreeMap::new(),
+            native_slots: BTreeMap::new(),
             ingested: 0,
             applied: 0,
         }
@@ -181,9 +188,10 @@ impl Backfill {
     ) -> Result<Self, CoverageError> {
         let mut job = Self::new(request, max_pages, max_page_rows);
         for page in durable_pages {
-            job = job.stage(page)?;
+            job.validate_page(&page)?;
+            job.publish_page(page);
         }
-        if applied_cursor != 0 && (applied_cursor != job.ingested || !job.coverage().complete()) {
+        if applied_cursor != 0 && (applied_cursor != job.ingested || !job.complete()) {
             return Err(CoverageError::InvalidAppliedCursor);
         }
         job.applied = applied_cursor;
@@ -219,7 +227,9 @@ impl Backfill {
         {
             return Ok(false);
         }
-        let next = self.stage(page).map_err(CommitError::Evidence)?;
+        self.validate_page(&page).map_err(CommitError::Evidence)?;
+        let mut next = self.clone();
+        next.publish_page(page);
         store
             .commit_ingested(self, &next)
             .map_err(CommitError::Store)?;
@@ -236,7 +246,7 @@ impl Backfill {
         if self.applied == self.ingested {
             return Ok(false);
         }
-        if !self.coverage().complete() {
+        if !self.complete() {
             return Err(CommitError::Evidence(CoverageError::InvalidAppliedCursor));
         }
         let mut next = self.clone();
@@ -276,7 +286,19 @@ impl Backfill {
         }
     }
 
-    fn stage(&self, page: HistoryPage) -> Result<Self, CoverageError> {
+    // All stored bars occupy distinct scheduled slots. Callers that need
+    // only completeness can avoid materializing the two evidence vectors.
+    pub(crate) fn complete(&self) -> bool {
+        matches!(self.position, Position::Ended(Some(_)))
+            && self.bars.len() == self.request.slots.len()
+            && self
+                .bars
+                .values()
+                .all(|bar| bar.finality == Finality::Final)
+    }
+
+    /// Return the number of new distinct scheduled slots, excluding repeats.
+    fn validate_page(&self, page: &HistoryPage) -> Result<usize, CoverageError> {
         use CoverageError::*;
         if self.ended() {
             return Err(AlreadyEnded);
@@ -293,24 +315,16 @@ impl Backfill {
         if self.ingested >= self.max_pages.get() || page.candles.len() > self.max_page_rows.get() {
             return Err(LimitsExceeded);
         }
-        let mut next = self.clone();
         match &page.end {
             PageEnd::Next(cursor) => {
-                if !next.cursors.insert(cursor.clone()) {
+                if self.cursors.contains(cursor) {
                     return Err(RepeatedCursor);
                 }
-                next.next = Some(cursor.clone());
             }
-            PageEnd::End(terminator) => {
-                next.position = Position::Ended(Some(*terminator));
-                next.next = None;
-            }
-            PageEnd::Unknown => {
-                next.position = Position::Ended(None);
-                next.next = None;
-            }
+            PageEnd::End(_) | PageEnd::Unknown => {}
         }
-        let mut inserted = false;
+        let mut page_bars = BTreeMap::new();
+        let mut page_native = BTreeMap::new();
         for candle in &page.candles {
             let at = candle.slot.start();
             if self.request.slot_at(at) != Some(candle.slot)
@@ -319,22 +333,57 @@ impl Backfill {
             {
                 return Err(UnexpectedCandle);
             }
-            match next.bars.entry(at) {
-                std::collections::btree_map::Entry::Vacant(slot) => {
-                    slot.insert(candle.clone());
-                    inserted = true;
+            if self
+                .native_slots
+                .get(&candle.provenance.native_id)
+                .is_some_and(|&slot| slot != at)
+                || page_native
+                    .get(&candle.provenance.native_id)
+                    .is_some_and(|&slot| slot != at)
+            {
+                return Err(ConflictingCandle);
+            }
+            match self.bars.get(&at).or_else(|| page_bars.get(&at).copied()) {
+                None => {
+                    page_native.insert(&candle.provenance.native_id, at);
+                    page_bars.insert(at, candle);
                 }
-                std::collections::btree_map::Entry::Occupied(slot)
-                    if slot.get().same_delivery(candle) => {}
-                std::collections::btree_map::Entry::Occupied(_) => return Err(ConflictingCandle),
+                Some(existing) if existing.same_delivery(candle) => {}
+                Some(_) => return Err(ConflictingCandle),
             }
         }
-        if !page.candles.is_empty() && !inserted {
+        if !page.candles.is_empty() && page_bars.is_empty() {
             return Err(NoPageProgress);
         }
-        next.ingested += 1;
-        next.last_page = Some(page);
-        Ok(next)
+        Ok(page_bars.len())
+    }
+
+    fn publish_page(&mut self, page: HistoryPage) {
+        match &page.end {
+            PageEnd::Next(cursor) => {
+                self.cursors.insert(cursor.clone());
+                self.next = Some(cursor.clone());
+            }
+            PageEnd::End(terminator) => {
+                self.position = Position::Ended(Some(*terminator));
+                self.next = None;
+            }
+            PageEnd::Unknown => {
+                self.position = Position::Ended(None);
+                self.next = None;
+            }
+        }
+        for candle in &page.candles {
+            if let std::collections::btree_map::Entry::Vacant(slot) =
+                self.bars.entry(candle.slot.start())
+            {
+                self.native_slots
+                    .insert(candle.provenance.native_id.clone(), candle.slot.start());
+                slot.insert(candle.clone());
+            }
+        }
+        self.ingested += 1;
+        self.last_page = Some(page);
     }
 }
 

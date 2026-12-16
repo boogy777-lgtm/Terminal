@@ -1,0 +1,10 @@
+[
+  {
+    "trigger": "position", "sequence": "1", "time": "100", "revision": "1",
+    "values": [{"i64": "3"}, {"i64": "10"}, {"i64": "-7"}, {"i64": "2"}, {"i64": "3"}, {"i64": "50"}, {"bool": false}]
+  },
+  {
+    "trigger": "position", "sequence": "2", "time": "200", "revision": "1",
+    "values": [{"i64": "-9"}, {"i64": "1"}, {"i64": "-10"}, {"i64": "1"}, {"i64": "2"}, {"i64": "100"}, {"bool": false}]
+  }
+]

@@ -16,7 +16,7 @@ const MAX_PAGE_BYTES: u64 = 1_048_576;
 const REQUEST_TIME: Duration = Duration::from_secs(10);
 const FETCH_TIME: Duration = Duration::from_secs(35);
 
-/// Public, credential-free access to the MOEX ISS FUTOI endpoint.
+/// Public, credential-free access to MOEX ISS.
 ///
 /// One agent and deadline are shared by all requests in a bounded load.
 /// Create a new instance for each independent load.
@@ -92,6 +92,41 @@ fn futoi_uri(ticker: &str, range: Option<(NaiveDate, NaiveDate)>) -> Result<Uri,
         .map_err(|_| ProviderError::InvalidRequest("invalid FUTOI URL".into()))
 }
 
+fn exchange_error(error: ureq::Error) -> ProviderError {
+    match error {
+        ureq::Error::Timeout(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
+            ProviderError::Unavailable
+        }
+        ureq::Error::Io(ref io)
+            if matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::UnexpectedEof
+                    | std::io::ErrorKind::ConnectionRefused
+                    | std::io::ErrorKind::NotConnected
+            ) =>
+        {
+            ProviderError::Unavailable
+        }
+        _ => malformed(&format!("HTTPS exchange with {HOST}: {error}")),
+    }
+}
+
+fn retry_after(value: &str, now: SystemTime) -> Option<u64> {
+    let value = value.trim();
+    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        // An oversized cooldown must not turn into a short default retry.
+        return Some(value.parse().unwrap_or(u64::MAX));
+    }
+    let remaining = httpdate::parse_http_date(value)
+        .ok()?
+        .duration_since(now)
+        .unwrap_or_default();
+    Some(remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0))
+}
+
 impl PublicIss {
     pub(super) fn get_uri(&self, uri: Uri) -> Result<ReadResponse, ProviderError> {
         let timeout = self
@@ -108,24 +143,20 @@ impl PublicIss {
             .timeout_global(Some(timeout))
             .build()
             .call()
-            .map_err(|error| malformed(&format!("HTTPS exchange with {HOST}: {error}")))?;
+            .map_err(exchange_error)?;
         let status = response.status().as_u16();
         let retry_after_seconds = response
             .headers()
             .get(header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse().ok());
+            .and_then(|v| retry_after(v, SystemTime::now()));
         let body = if status == 200 {
             response
                 .body_mut()
                 .with_config()
                 .limit(MAX_PAGE_BYTES)
                 .read_to_string()
-                .map_err(|error| {
-                    malformed(&format!(
-                        "ISS response body (limit {MAX_PAGE_BYTES} bytes): {error}"
-                    ))
-                })?
+                .map_err(exchange_error)?
         } else {
             String::new()
         };
@@ -146,6 +177,24 @@ impl PublicIss {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quota_deadlines_round_up_and_only_transport_failures_are_retryable() {
+        let now = UNIX_EPOCH + Duration::from_millis(250);
+        assert_eq!(retry_after(" 15 ", now), Some(15));
+        assert_eq!(retry_after("Thu, 01 Jan 1970 00:00:02 GMT", now), Some(2));
+        assert_eq!(retry_after("Thu, 01 Jan 1970 00:00:00 GMT", now), Some(0));
+        assert_eq!(retry_after("18446744073709551616", now), Some(u64::MAX));
+        assert_eq!(retry_after("-1", now), None);
+        assert_eq!(
+            exchange_error(ureq::Error::Io(std::io::ErrorKind::ConnectionReset.into())),
+            ProviderError::Unavailable
+        );
+        assert!(matches!(
+            exchange_error(ureq::Error::BodyExceedsLimit(MAX_PAGE_BYTES)),
+            ProviderError::InvalidResponse(_)
+        ));
+    }
 
     fn date(year: i32, month: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(year, month, day).unwrap()

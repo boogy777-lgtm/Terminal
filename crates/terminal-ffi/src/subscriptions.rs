@@ -341,7 +341,7 @@ struct ReviewInput {
 impl ReviewInput {
     fn checked(
         source: String,
-        bars: Vec<BarV2>,
+        mut bars: Vec<BarV2>,
         periods: Vec<i32>,
     ) -> Result<Self, ReviewSubscriptionErrorV1> {
         let invalid = |reason| ReviewSubscriptionErrorV1::InvalidRequest { reason };
@@ -352,10 +352,13 @@ impl ReviewInput {
         if bars.iter().any(|bar| bar.date.len() > 10) {
             return Err(invalid("Expected YYYY-MM-DD dates".into()));
         }
+        for bar in &mut bars {
+            bar.date = std::mem::take(&mut bar.date).into_boxed_str().into_string();
+        }
         Ok(Self {
-            source,
-            bars,
-            periods,
+            source: source.into_boxed_str().into_string(),
+            bars: bars.into_boxed_slice().into_vec(),
+            periods: periods.into_boxed_slice().into_vec(),
         })
     }
 }
@@ -440,13 +443,57 @@ impl Work {
         if !running(&self) {
             return;
         }
+        #[cfg(test)]
+        let replay_probe = self
+            .owner
+            .upgrade()
+            .and_then(|owner| owner.pool.replay_probe.lock().unwrap().clone());
+        #[cfg(test)]
+        if let Some(probe) = &replay_probe {
+            let _ = probe.gate.started.send(self.job);
+            let _ = probe.gate.resume.lock().unwrap().recv();
+        }
         // Replay is one bounded synchronous application operation. A cancellation
         // during it suppresses DTO conversion and publication, not that replay quantum.
-        let result = terminal_application::analyze_reviewed_v1(
-            &self.input.source,
-            &bars,
-            &self.input.periods,
-        );
+        let result =
+            terminal_runtime::analyze_reviewed_v1(&self.input.source, &bars, &self.input.periods);
+        #[cfg(test)]
+        if let Some(probe) = &replay_probe {
+            let summary = result
+                .as_ref()
+                .map(|series| {
+                    let input_bytes = bars.capacity() * std::mem::size_of::<TimedBar>()
+                        + bars
+                            .iter()
+                            .map(|bar| bar.bar.date.capacity())
+                            .sum::<usize>();
+                    let output_bytes = series.capacity()
+                        * std::mem::size_of::<terminal_application::ReviewedSeries>()
+                        + series
+                            .iter()
+                            .map(|item| {
+                                item.series.points.capacity()
+                                * std::mem::size_of::<terminal_application::MultiscalePoint>()
+                                + item.series.points.iter().map(|point| {
+                                    point.bar.bar.date.capacity()
+                                        + point.ema.capacity() * std::mem::size_of::<Option<f64>>()
+                                }).sum::<usize>()
+                                + item.brief.as_ref().map_or(0, |brief| {
+                                    brief.events.capacity()
+                                        * std::mem::size_of::<terminal_application::Observation>()
+                                })
+                            })
+                            .sum::<usize>();
+                    ReplayObservation {
+                        series: series.len(),
+                        points: series.iter().map(|s| s.series.points.len()).sum(),
+                        input_bytes,
+                        output_bytes,
+                    }
+                })
+                .map_err(ToString::to_string);
+            let _ = probe.completed.send((self.job, summary));
+        }
         if running(&self) {
             let outcome = match result {
                 Ok(series) => Outcome::Ready {
@@ -471,6 +518,8 @@ struct Pool {
     snapshot_ttl: Duration,
     #[cfg(test)]
     test_gate: Mutex<Option<Arc<TestGate>>>,
+    #[cfg(test)]
+    replay_probe: Mutex<Option<Arc<ReplayProbe>>>,
 }
 
 impl Pool {
@@ -488,6 +537,8 @@ impl Pool {
             snapshot_ttl,
             #[cfg(test)]
             test_gate: Mutex::new(None),
+            #[cfg(test)]
+            replay_probe: Mutex::new(None),
         })
     }
 
@@ -678,6 +729,21 @@ struct TestGate {
     resume: Mutex<std::sync::mpsc::Receiver<()>>,
 }
 
+#[cfg(test)]
+struct ReplayProbe {
+    gate: TestGate,
+    completed: std::sync::mpsc::Sender<(ReviewJobV1, Result<ReplayObservation, String>)>,
+    returned: std::sync::mpsc::Sender<ReviewJobV1>,
+}
+
+#[cfg(test)]
+struct ReplayObservation {
+    series: usize,
+    points: usize,
+    input_bytes: usize,
+    output_bytes: usize,
+}
+
 #[derive(Default)]
 struct Queue {
     jobs: Mutex<VecDeque<Work>>,
@@ -734,7 +800,21 @@ impl Queue {
                 work
             };
             // Never take a subscriber lock while holding the queue lock.
+            #[cfg(test)]
+            let probe = work.owner.upgrade().and_then(|owner| {
+                owner
+                    .pool
+                    .replay_probe
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .map(|probe| (probe, work.job))
+            });
             work.run();
+            #[cfg(test)]
+            if let Some((probe, job)) = probe {
+                let _ = probe.returned.send(job);
+            }
         }
     }
 }
@@ -1039,6 +1119,133 @@ mod tests {
         );
         assert!(submit(extra, 0).is_ok());
         assert_eq!(pool.queue.jobs.lock().unwrap().len(), MAX_QUEUED);
+    }
+
+    #[test]
+    fn queued_and_executing_inputs_have_bounded_owned_capacity() {
+        use terminal_domain::multiscale::{MAX_INPUT_BARS, MAX_PERIODS};
+
+        fn oversized() -> (String, Vec<BarV2>, Vec<i32>) {
+            let mut source = String::with_capacity(4096);
+            source.push_str("mo1");
+            let mut bars = Vec::with_capacity(MAX_INPUT_BARS * 2);
+            for _ in 0..MAX_INPUT_BARS {
+                let mut date = String::with_capacity(128);
+                date.push_str("2024-01-01");
+                bars.push(BarV2 {
+                    date,
+                    minute: 0,
+                    open: 1,
+                    high: 1,
+                    low: 1,
+                    close: 1,
+                    volume: 0,
+                });
+            }
+            let mut periods = Vec::with_capacity(MAX_PERIODS * 4);
+            periods.extend(1..=MAX_PERIODS as i32);
+            (source, bars, periods)
+        }
+
+        fn bytes(input: &ReviewInput) -> usize {
+            assert_eq!(input.source.capacity(), input.source.len());
+            assert_eq!(input.bars.capacity(), input.bars.len());
+            assert_eq!(input.periods.capacity(), input.periods.len());
+            assert!(input.bars.iter().all(|bar| bar.date.capacity() == 10));
+            input.source.capacity()
+                + input.bars.capacity() * std::mem::size_of::<BarV2>()
+                + input.periods.capacity() * std::mem::size_of::<i32>()
+                + input
+                    .bars
+                    .iter()
+                    .map(|bar| bar.date.capacity())
+                    .sum::<usize>()
+        }
+
+        let pool = Pool::new();
+        let handles: Vec<_> = (0..MAX_QUEUED + WORKERS as usize)
+            .map(|_| pool.subscribe().unwrap())
+            .collect();
+        let submit_oversized = |index: usize, generation| {
+            let (source, bars, periods) = oversized();
+            handles[index]
+                .clone()
+                .submit(generation, source, bars, periods)
+                .unwrap()
+        };
+        let mut executing = Vec::new();
+        for index in 0..WORKERS as usize {
+            submit_oversized(index, 0);
+            let work = pool.queue.jobs.lock().unwrap().pop_front().unwrap();
+            assert!(work.start());
+            executing.push(work);
+        }
+        let jobs: Vec<_> = (WORKERS as usize..handles.len())
+            .map(|index| submit_oversized(index, 0))
+            .collect();
+        let max_source = Source::ALL.iter().map(|s| s.id().len()).max().unwrap();
+        let per_input = max_source
+            + MAX_INPUT_BARS * (std::mem::size_of::<BarV2>() + 10)
+            + MAX_PERIODS * std::mem::size_of::<i32>();
+        let total = {
+            let queue = pool.queue.jobs.lock().unwrap();
+            assert_eq!(queue.len(), MAX_QUEUED);
+            queue
+                .iter()
+                .chain(&executing)
+                .map(|w| bytes(&w.input))
+                .sum::<usize>()
+        };
+        assert!(total <= (MAX_QUEUED + WORKERS as usize) * per_input);
+        println!("review input heap capacity: {total} bytes across {MAX_QUEUED} queued + {WORKERS} executing; bound {} bytes (excludes allocator overhead)", (MAX_QUEUED + WORKERS as usize) * per_input);
+
+        let first = WORKERS as usize;
+        let replacement = submit_oversized(first, 1);
+        assert_eq!(
+            handles[first].next_batch(jobs[0], 1).update,
+            ReviewUpdateV1::Superseded
+        );
+        handles[first].cancel(jobs[0]);
+        assert_eq!(pool.queue.jobs.lock().unwrap().len(), MAX_QUEUED);
+        handles[first].cancel(replacement);
+        assert_eq!(pool.queue.jobs.lock().unwrap().len(), MAX_QUEUED - 1);
+        handles[0].cancel(executing[0].job);
+        assert!(bytes(&executing[0].input) <= per_input);
+        assert_eq!(
+            handles[0].next_batch(executing[0].job, 1).update,
+            ReviewUpdateV1::Cancelled
+        );
+    }
+
+    #[test]
+    fn checked_input_keeps_already_tight_allocations() {
+        let source = String::from("h1");
+        let bars = vec![BarV2 {
+            date: String::from("2024-01-01"),
+            minute: 0,
+            open: 1,
+            high: 1,
+            low: 1,
+            close: 1,
+            volume: 0,
+        }];
+        let periods = vec![21];
+        let pointers = (
+            source.as_ptr(),
+            bars.as_ptr(),
+            bars[0].date.as_ptr(),
+            periods.as_ptr(),
+        );
+        let input = ReviewInput::checked(source, bars, periods).unwrap();
+        assert_eq!(
+            pointers,
+            (
+                input.source.as_ptr(),
+                input.bars.as_ptr(),
+                input.bars[0].date.as_ptr(),
+                input.periods.as_ptr()
+            )
+        );
     }
 
     #[test]

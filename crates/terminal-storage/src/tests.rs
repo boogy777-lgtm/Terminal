@@ -2,49 +2,11 @@ use super::*;
 use rusqlite::params;
 use std::{
     collections::HashSet,
-    fs,
     io::{self, BufRead, BufReader, Write},
-    path::{Path, PathBuf},
-    process::{self, Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    path::Path,
+    process::{Command, Stdio},
 };
 use terminal_application::journal::{Finality, HistoryCursor, HistoryView};
-
-struct TestDir(PathBuf);
-impl TestDir {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let platform_temp = std::env::temp_dir();
-        let approved_temp = platform_temp.join("opencode");
-        let root = if approved_temp.is_dir() {
-            approved_temp
-        } else {
-            platform_temp
-        };
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = root.join(format!(
-            "terminal-storage-{}-{nonce}-{}",
-            process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-
-    fn db(&self) -> PathBuf {
-        self.0.join("journal.sqlite")
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn record(sequence: u64) -> Record {
     Record {
@@ -108,8 +70,8 @@ fn effect(id: &str, value: u8) -> OutboxMessage {
 
 #[test]
 fn append_is_atomic_contiguous_and_idempotent_in_full_unsigned_domain() {
-    let path = TestDir::new();
-    let db = SqliteJournal::open(path.db()).unwrap();
+    let path = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(path.path().join("journal.sqlite")).unwrap();
     let first = i64::MAX as u64;
     assert_eq!(db.cursor("a").unwrap(), 0);
     assert_eq!(
@@ -145,7 +107,7 @@ fn append_is_atomic_contiguous_and_idempotent_in_full_unsigned_domain() {
         Err(JournalError::InvalidInput(_))
     ));
     drop(db);
-    let db = SqliteJournal::open(path.db()).unwrap();
+    let db = SqliteJournal::open(path.path().join("journal.sqlite")).unwrap();
     assert_eq!(db.read("a", first, 1).unwrap(), [record(first + 1)]);
     assert_eq!(
         db.read("a", first, 20).unwrap(),
@@ -155,8 +117,8 @@ fn append_is_atomic_contiguous_and_idempotent_in_full_unsigned_domain() {
 
 #[test]
 fn event_revisions_keep_forming_final_and_point_in_time_history_distinct() {
-    let path = TestDir::new();
-    let db = SqliteJournal::open(path.db()).unwrap();
+    let path = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(path.path().join("journal.sqlite")).unwrap();
     let forming = event(11, 0, Some(101), Finality::Forming);
     let closed = event(12, 1, Some(120), Finality::Final);
     let corrected = event(13, 2, Some(200), Finality::Final);
@@ -235,8 +197,8 @@ fn event_revisions_keep_forming_final_and_point_in_time_history_distinct() {
 
 #[test]
 fn history_cursor_clamps_to_from_and_resumes_ties_in_unsigned_order() {
-    let path = TestDir::new();
-    let db = SqliteJournal::open(path.db()).unwrap();
+    let path = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(path.path().join("journal.sqlite")).unwrap();
     // The tied rows encode to -1 and 0, on opposite sides of SQLite's sign boundary.
     let first = i64::MAX as u64;
     let entries = [
@@ -286,8 +248,8 @@ fn history_cursor_clamps_to_from_and_resumes_ties_in_unsigned_order() {
 
 #[test]
 fn applied_cursor_state_and_outbox_form_one_transaction() {
-    let dir = TestDir::new();
-    let db = SqliteJournal::open(dir.db()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     let consumer = key("LIVE", "one", 4);
     let output = effect("alert/one", 12);
     db.append("source", &[record(10), record(11), record(12)])
@@ -345,7 +307,7 @@ fn applied_cursor_state_and_outbox_form_one_transaction() {
         std::slice::from_ref(&output)
     );
     drop(db);
-    let db = SqliteJournal::open(dir.db()).unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     assert_eq!(db.cursor("source").unwrap(), 12);
     assert_eq!(
         db.checkpoint(&consumer, None).unwrap(),
@@ -384,15 +346,15 @@ fn applied_cursor_state_and_outbox_form_one_transaction() {
     assert!(db.pending_outbox("LIVE", 5).unwrap().is_empty());
     assert_eq!(db.pending_outbox("REPLAY", 5).unwrap(), [output]);
     drop(db);
-    let db = SqliteJournal::open(dir.db()).unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     assert!(db.pending_outbox("LIVE", 5).unwrap().is_empty());
 }
 
 #[test]
 fn sequence_and_time_pages_use_expected_indexes() {
-    let dir = TestDir::new();
-    let db = SqliteJournal::open(dir.db()).unwrap();
-    db.run(|connection| {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
+    db.run(&db.reserve(0).unwrap(), |connection| {
         fn explain(
             connection: &Connection,
             sql: &str,
@@ -455,8 +417,8 @@ fn sequence_and_time_pages_use_expected_indexes() {
 
 #[test]
 fn backfill_is_page_bounded_at_one_ten_and_hundred_times_history() {
-    let dir = TestDir::new();
-    let db = SqliteJournal::open(dir.db()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     let mut buffer = Vec::with_capacity(16);
     let initial_buffer = buffer.as_ptr();
     for pages in [1_u64, 10, 100] {
@@ -510,9 +472,85 @@ fn backfill_is_page_bounded_at_one_ten_and_hundred_times_history() {
 }
 
 #[test]
+fn journal_reuses_worker_and_connection_until_drop() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
+    let caller = thread::current().id();
+    let worker = db
+        .run(&db.reserve(0).unwrap(), |connection| {
+            connection.execute_batch(
+                "CREATE TEMP TABLE worker_probe (value INTEGER NOT NULL);
+                 CREATE TEMP TRIGGER worker_probe_commit
+                 AFTER INSERT ON main.journal_checkpoint
+                 BEGIN
+                     INSERT INTO worker_probe VALUES (NEW.applied_seq);
+                 END;",
+            )?;
+            Ok(thread::current().id())
+        })
+        .unwrap();
+    assert_ne!(worker, caller);
+
+    let consumer = key("LIVE", "graph", 1);
+    for sequence in 1..=3 {
+        db.append("source", &[record(sequence)]).unwrap();
+        db.commit(
+            &consumer,
+            sequence - 1,
+            &checkpoint(sequence, sequence as u8),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            db.read("source", 0, 10).unwrap(),
+            (1..=sequence).map(record).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            db.checkpoint(&consumer, None).unwrap(),
+            Some(checkpoint(sequence, sequence as u8))
+        );
+        let (current_worker, commits) = db
+            .run(&db.reserve(0).unwrap(), |connection| {
+                let commits =
+                    connection.query_row("SELECT COUNT(*) FROM temp.worker_probe", [], |row| {
+                        row.get::<_, u64>(0)
+                    })?;
+                Ok((thread::current().id(), commits))
+            })
+            .unwrap();
+        assert_eq!(current_worker, worker);
+        assert_eq!(commits, sequence);
+    }
+
+    drop(db);
+    let reopened = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
+    assert_eq!(
+        reopened.read("source", 0, 10).unwrap(),
+        (1..=3).map(record).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        reopened.checkpoint(&consumer, None).unwrap(),
+        Some(checkpoint(3, 3))
+    );
+    let (reopened_worker, temporary_objects) = reopened
+        .run(&reopened.reserve(0).unwrap(), |connection| {
+            let count = connection.query_row(
+                "SELECT COUNT(*) FROM sqlite_temp_master \
+                 WHERE name IN ('worker_probe', 'worker_probe_commit')",
+                [],
+                |row| row.get::<_, u64>(0),
+            )?;
+            Ok((thread::current().id(), count))
+        })
+        .unwrap();
+    assert_ne!(reopened_worker, caller);
+    assert_eq!(temporary_objects, 0);
+}
+
+#[test]
 fn saturated_worker_queue_reports_backpressure_without_acquiring_an_extra_slot() {
-    let dir = TestDir::new();
-    let db = SqliteJournal::open(dir.db()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     let (release, block) = mpsc::sync_channel::<()>(0);
     let (started, wait) = mpsc::sync_channel::<()>(0);
     let queue = db.queue.as_ref().unwrap();
@@ -529,27 +567,247 @@ fn saturated_worker_queue_reports_backpressure_without_acquiring_an_extra_slot()
     let error = db.append("saturated", &[record(1)]).unwrap_err();
     drop(release);
     assert_eq!(error, JournalError::QueueFull);
+    assert_eq!(db.usage.lock().unwrap().items, 0);
+}
+
+#[test]
+fn admission_enforces_exact_bytes_items_and_releases_after_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
+    assert!(matches!(
+        db.reserve(usize::MAX),
+        Err(JournalError::QueueFull)
+    ));
+    assert!(matches!(
+        db.reserve(TRANSPORT_BYTES - DIAGNOSTIC_BYTES + 1),
+        Err(JournalError::QueueFull)
+    ));
+    let full = db.reserve(TRANSPORT_BYTES - DIAGNOSTIC_BYTES).unwrap();
+    assert!(matches!(db.reserve(0), Err(JournalError::QueueFull)));
+    let mut oversized = Vec::with_capacity(MAX_PAGE_RECORDS + 1);
+    let capacity = oversized.capacity();
+    assert_eq!(
+        db.read_events_into("s", 0, 1, &mut oversized),
+        Err(JournalError::QueueFull)
+    );
+    assert_eq!(oversized.capacity(), capacity);
+    drop(full);
+    let reservations: Vec<_> = (0..TRANSPORT_ITEMS)
+        .map(|_| db.reserve(0).unwrap())
+        .collect();
+    assert!(matches!(db.reserve(0), Err(JournalError::QueueFull)));
+    drop(reservations);
+    assert!(matches!(
+        db.append("s", &[record(1), record(3)]),
+        Err(JournalError::SequenceGap { .. })
+    ));
+    assert_eq!(db.usage.lock().unwrap().items, 0);
+    db.append("s", &[record(1)]).unwrap();
+}
+
+#[test]
+fn disconnected_worker_releases_reservation_and_diagnostics_are_bounded() {
+    let (queue, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
+    drop(receiver);
+    let db = SqliteJournal {
+        queue: Some(queue),
+        worker: None,
+        usage: Mutex::new(Usage::default()),
+    };
+    assert_eq!(db.cursor("s"), Err(JournalError::WorkerUnavailable));
+    assert_eq!(db.usage.lock().unwrap().items, 0);
+
+    let error = sqlite::DbError::from(rusqlite::Error::InvalidColumnName("я".repeat(4096)));
+    let JournalError::Storage(message) = JournalError::from(error) else {
+        panic!("expected storage error");
+    };
+    assert!(message.len() <= DIAGNOSTIC_BYTES);
+}
+
+#[test]
+fn sqlite_policy_and_wal_checkpoint_survive_reopen() {
+    fn verify(db: &SqliteJournal, sequence: u64) {
+        db.append("policy", &[record(sequence)]).unwrap();
+        let (mode, synchronous, autocheckpoint, size_limit, locking, foreign_keys, wal) = db
+            .run(&db.reserve(0).unwrap(), |connection| {
+                let mode: String =
+                    connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+                let synchronous: i64 =
+                    connection.pragma_query_value(None, "synchronous", |row| row.get(0))?;
+                let autocheckpoint: i64 =
+                    connection.pragma_query_value(None, "wal_autocheckpoint", |row| row.get(0))?;
+                let size_limit: i64 =
+                    connection.pragma_query_value(None, "journal_size_limit", |row| row.get(0))?;
+                let locking: String =
+                    connection.pragma_query_value(None, "locking_mode", |row| row.get(0))?;
+                let foreign_keys: i64 =
+                    connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+                let wal: (i64, i64, i64) =
+                    connection.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })?;
+                Ok((
+                    mode,
+                    synchronous,
+                    autocheckpoint,
+                    size_limit,
+                    locking,
+                    foreign_keys,
+                    wal,
+                ))
+            })
+            .unwrap();
+        assert!(mode.eq_ignore_ascii_case("wal"));
+        assert_eq!(synchronous, 2); // SQLite FULL
+        assert_eq!(autocheckpoint, 1_000);
+        assert_eq!(size_limit, 16 * 1024 * 1024);
+        assert!(locking.eq_ignore_ascii_case("exclusive"));
+        assert_eq!(foreign_keys, 1);
+        eprintln!(
+            "commit {sequence}: WAL checkpoint busy={}, frames={}, checkpointed={}",
+            wal.0, wal.1, wal.2
+        );
+        assert_eq!(wal.0, 0);
+        assert!(wal.1 >= 1);
+        assert_eq!(wal.2, wal.1);
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
+    let db = SqliteJournal::open(&path).unwrap();
+    verify(&db, 1);
+    drop(db);
+    let db = SqliteJournal::open(&path).unwrap();
+    verify(&db, 2);
+}
+
+#[test]
+fn concurrent_page_reservations_exhaust_bytes_before_items_and_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
+    let page_bytes = MAX_COMMAND_BYTES + MAX_PAGE_RECORDS * mem::size_of::<JournalEntry>() + 1;
+    let (ready, admitted) = mpsc::sync_channel(3);
+    let (release, released) = mpsc::sync_channel::<()>(0);
+    let (started, wait) = mpsc::sync_channel::<()>(0);
+    assert!(db
+        .queue
+        .as_ref()
+        .unwrap()
+        .try_send(Box::new(move |_| {
+            started.send(()).unwrap();
+            let _ = released.recv();
+        }))
+        .is_ok());
+    wait.recv().unwrap();
+    thread::scope(|scope| {
+        for _ in 0..3 {
+            let ready = ready.clone();
+            let db = &db;
+            scope.spawn(move || {
+                let reservation = db.reserve(page_bytes).unwrap();
+                let mut out = Vec::with_capacity(MAX_PAGE_RECORDS);
+                ready.send(()).unwrap();
+                db.run(&reservation, move |connection| {
+                    sqlite::page(
+                        connection,
+                        "s",
+                        sqlite::Query::Ingest(0),
+                        MAX_PAGE_RECORDS,
+                        &mut out,
+                    )?;
+                    Ok(out)
+                })
+                .unwrap();
+            });
+        }
+        for _ in 0..3 {
+            admitted.recv().unwrap();
+        }
+        assert_eq!(db.usage.lock().unwrap().items, 3);
+        let mut out = Vec::new();
+        assert_eq!(
+            db.read_events_into("s", 0, MAX_PAGE_RECORDS, &mut out),
+            Err(JournalError::QueueFull)
+        );
+        drop(release);
+    });
+    let mut out = Vec::new();
+    db.read_events_into("s", 0, MAX_PAGE_RECORDS, &mut out)
+        .unwrap();
+    assert!(out.is_empty());
+}
+
+#[test]
+fn page_ignores_excess_caller_capacity_and_rejects_oversized_database_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
+    db.append("s", &[record(1)]).unwrap();
+    let mut out = Vec::with_capacity(MAX_PAGE_RECORDS + 1);
+    db.read_events_into("s", 0, 1, &mut out).unwrap();
+    assert_eq!(out.len(), 1);
+    assert!(out.capacity() <= MAX_PAGE_RECORDS);
+
+    let normal_capacity = out.capacity();
+    db.read_events_into("s", 0, 1, &mut out).unwrap();
+    assert_eq!(out.capacity(), normal_capacity);
+
+    let key = key("n", "c", 1);
+    db.append("source", &[record(1)]).unwrap();
+    let projection = key.clone();
+    db.run(&db.reserve(0).unwrap(), move |connection| {
+        connection.execute(
+            "INSERT INTO journal_input (stream, seq, event_time, revision, payload)
+             VALUES ('corrupt', ?1, 0, 0, zeroblob(?2))",
+            params![i64::MIN + 1, (MAX_COMMAND_BYTES + 1) as i64],
+        )?;
+        connection.execute(
+            "INSERT INTO journal_checkpoint (namespace, consumer, generation, stream, applied_seq, state)
+             VALUES (?1, ?2, ?3, ?4, ?5, zeroblob(?6))",
+            params![projection.namespace, projection.consumer_id, i64::MIN + 1,
+                    projection.stream, i64::MIN + 1, (MAX_PAYLOAD_BYTES + 1) as i64],
+        )?;
+        connection.execute(
+            "INSERT INTO journal_outbox (namespace, id, payload) VALUES ('n', 'bad', zeroblob(?1))",
+            [(MAX_COMMAND_BYTES + 1) as i64],
+        )?;
+        Ok(())
+    }).unwrap();
+    assert!(matches!(
+        db.read_events_into("corrupt", 0, 1, &mut out),
+        Err(JournalError::Storage(_))
+    ));
+    assert!(out.is_empty());
+    assert!(matches!(
+        db.checkpoint(&key, None),
+        Err(JournalError::Storage(_))
+    ));
+    assert!(matches!(
+        db.pending_outbox("n", 1),
+        Err(JournalError::Storage(_))
+    ));
+    assert_eq!(db.usage.lock().unwrap().items, 0);
+    assert_eq!(db.cursor("s").unwrap(), 1);
 }
 
 #[test]
 fn rejects_unknown_schema_and_does_not_adopt_unrelated_database() {
-    let dir = TestDir::new();
-    let db = SqliteJournal::open(dir.db()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     assert!(matches!(
-        SqliteJournal::open(dir.db()),
+        SqliteJournal::open(dir.path().join("journal.sqlite")),
         Err(JournalError::StoreBusy)
     ));
-    db.run(|connection| {
+    db.run(&db.reserve(0).unwrap(), |connection| {
         connection.pragma_update(None, "user_version", 100)?;
         Ok(())
     })
     .unwrap();
     drop(db);
     assert!(matches!(
-        SqliteJournal::open(dir.db()),
+        SqliteJournal::open(dir.path().join("journal.sqlite")),
         Err(JournalError::UnsupportedSchema(100))
     ));
-    let other = dir.0.join("other.sqlite");
+    let other = dir.path().join("other.sqlite");
     let db = Connection::open(&other).unwrap();
     db.execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)", [])
         .unwrap();
@@ -579,7 +837,7 @@ fn crash_helper() {
     let consumer = key("LIVE", "graph", 1);
     db.commit(&consumer, 0, &checkpoint(42, 4), &[effect("unacked", 5)])
         .unwrap();
-    db.run(|connection| {
+    db.run(&db.reserve(0).unwrap(), |connection| {
         let tx = connection.transaction()?;
         tx.execute("UPDATE journal_checkpoint SET state = x'ff'", [])?;
         tx.execute("UPDATE journal_outbox SET delivered = 1", [])?;
@@ -595,8 +853,8 @@ fn crash_helper() {
 
 #[test]
 fn rejects_second_process_and_recovers_commits_after_forced_exit() {
-    let dir = TestDir::new();
-    let path = dir.db();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "tests::crash_helper", "--nocapture"])
         .env(OWNER_TEST_PATH, &path)

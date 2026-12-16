@@ -1,11 +1,13 @@
-//! Offline-only synthetic adapter contract. This is not a TradingView client.
+//! Offline synthetic adapter and optional SDK-backed quote replay, not a network client.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use terminal_data::coverage::GapKind;
 
 pub mod reconnect;
+#[cfg(feature = "vnquants")]
+pub mod vnquants;
 
-/// This crate has no concrete provider transport or selected library.
+/// The optional SDK integration is for offline quote replay, not provider access.
 pub const STATUS: &str = "EXPERIMENTAL/ACCESS_UNCONFIRMED";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +37,9 @@ fn decode<T: serde::de::DeserializeOwned>(
     if frame_bytes > limits.frame_bytes || bytes.len() > limits.message_bytes {
         return Err(Error::Bounds);
     }
-    serde_json::from_slice(bytes).map_err(|_| Error::Malformed)
+    serde_json::from_slice::<terminal_input::Object<T>>(bytes)
+        .map(|terminal_input::Object(record)| record)
+        .map_err(|_| Error::Malformed)
 }
 
 /// Missing fields leave prior values unchanged; null and omission both mean no update.
@@ -48,9 +52,34 @@ pub struct Quote {
     pub low: Option<f64>,
     pub close: Option<f64>,
     pub volume: Option<f64>,
+    pub change: Option<f64>,
+}
+
+// Shared by synthetic quotes, replayed quotes and recovery bars.
+fn valid_ohlcv(
+    open: Option<f64>,
+    high: Option<f64>,
+    low: Option<f64>,
+    close: Option<f64>,
+    volume: Option<f64>,
+) -> bool {
+    ![open, high, low, close]
+        .into_iter()
+        .flatten()
+        .any(|value| !value.is_finite() || value <= 0.0)
+        && !volume.is_some_and(|value| !value.is_finite() || value < 0.0)
+        && !low.zip(high).is_some_and(|(low, high)| low > high)
+        && [open, close].into_iter().flatten().all(|value| {
+            !low.is_some_and(|low| value < low) && !high.is_some_and(|high| value > high)
+        })
 }
 
 impl Quote {
+    fn valid(&self) -> bool {
+        valid_ohlcv(self.open, self.high, self.low, self.close, self.volume)
+            && !self.change.is_some_and(|value| !value.is_finite())
+    }
+
     pub fn apply_fragment(
         &mut self,
         bytes: &[u8],
@@ -58,15 +87,6 @@ impl Quote {
         limits: Limits,
     ) -> Result<(), Error> {
         let update: Quote = decode(bytes, frame_bytes, limits)?;
-        let prices = [update.open, update.high, update.low, update.close];
-        if prices
-            .into_iter()
-            .flatten()
-            .any(|v| !v.is_finite() || v <= 0.0)
-            || update.volume.is_some_and(|v| !v.is_finite() || v < 0.0)
-        {
-            return Err(Error::Invalid);
-        }
         let mut next = self.clone();
         macro_rules! merge {
             ($($field:ident),+) => {$(
@@ -75,14 +95,9 @@ impl Quote {
                 }
             )+};
         }
-        merge!(exchange_time, open, high, low, close, volume);
-        if let (Some(low), Some(high)) = (next.low, next.high) {
-            if low > high
-                || next.open.is_some_and(|v| v < low || v > high)
-                || next.close.is_some_and(|v| v < low || v > high)
-            {
-                return Err(Error::Invalid);
-            }
+        merge!(exchange_time, open, high, low, close, volume, change);
+        if !next.valid() {
+            return Err(Error::Invalid);
         }
         *self = next;
         Ok(())
@@ -105,6 +120,7 @@ impl Range {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Finality {
+    Unknown,
     Provisional,
     Final,
 }
@@ -216,12 +232,17 @@ impl History {
             if self.slots.binary_search(&row.slot).is_err() {
                 return Err(Error::Invalid);
             }
-            match next.get(&row.slot) {
-                Some(Finality::Final) if row.finality == Finality::Provisional => {
-                    return Err(Error::Conflict)
-                }
-                _ => {
+            match (next.get(&row.slot).copied(), row.finality) {
+                (None, _)
+                | (Some(Finality::Unknown), Finality::Unknown | Finality::Final)
+                | (Some(Finality::Provisional), Finality::Provisional | Finality::Final)
+                | (Some(Finality::Final), Finality::Final) => {
                     next.insert(row.slot, row.finality);
+                }
+                (Some(Finality::Unknown), Finality::Provisional)
+                | (Some(Finality::Provisional), Finality::Unknown)
+                | (Some(Finality::Final), Finality::Unknown | Finality::Provisional) => {
+                    return Err(Error::Conflict);
                 }
             }
         }
@@ -249,7 +270,8 @@ impl History {
             match self.rows.get(slot).copied() {
                 Some(Finality::Final) => covered.push(*slot),
                 Some(Finality::Provisional) => gaps.push((*slot, GapKind::ProvisionalBar)),
-                None => gaps.push((*slot, GapKind::MissingBar)),
+                // GapKind has no unknown-finality variant; do not claim it was provisional.
+                Some(Finality::Unknown) | None => gaps.push((*slot, GapKind::MissingBar)),
             }
         }
         Ok(HistoryResult {

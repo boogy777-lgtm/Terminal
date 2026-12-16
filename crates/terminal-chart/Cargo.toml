@@ -1,0 +1,26 @@
+[package]
+name = "terminal-chart"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = ["raster"]
+raster = ["dep:ferrochart-render-cpu"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+terminal-domain = { path = "../terminal-domain" }
+terminal-input = { path = "../terminal-input" }
+ferrochart-core.workspace = true
+ferrochart-indicators.workspace = true
+ferrochart-render-cpu = { version = "=0.8.0", optional = true }
+
+[dev-dependencies]
+terminal-analytics = { path = "../terminal-analytics" }
+terminal-application = { path = "../terminal-application" }
+
+[[example]]
+name = "ferrochart"
+path = "../../TESTS/performance/ferrochart.rs"
+required-features = ["raster"]

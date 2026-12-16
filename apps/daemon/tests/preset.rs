@@ -1,9 +1,6 @@
 use serde_json::{json, Value};
 use std::{
-    collections::hash_map::RandomState,
     fs,
-    hash::BuildHasher,
-    path::PathBuf,
     process::{Command, Output},
 };
 use terminal_application::snapshot::Quality;
@@ -30,26 +27,20 @@ const REVERSE: &[&str] = &[
     "main",
 ];
 
-struct Scratch(PathBuf);
+struct Scratch(tempfile::TempDir);
 
 impl Scratch {
     fn new() -> Self {
-        let suffix = RandomState::new().hash_one("terminal-preset");
-        let path = std::env::temp_dir().join(format!(
-            "terminal-preset-{}-{suffix:016x}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(tempfile::tempdir().unwrap())
     }
 
     fn put(&self, name: &str, data: impl AsRef<[u8]>) {
-        fs::write(self.0.join(name), data).unwrap();
+        fs::write(self.0.path().join(name), data).unwrap();
     }
 
     fn daemon(&self, args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> Output {
         Command::new(env!("CARGO_BIN_EXE_terminal-daemon"))
-            .current_dir(&self.0)
+            .current_dir(self.0.path())
             .env_remove("TERMINAL_READ_TOKEN")
             .args(args)
             .output()
@@ -68,12 +59,6 @@ impl Scratch {
         self.put("library.json", library.to_string());
         self.put("instance.json", instance.to_string());
         instance
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -336,7 +321,7 @@ fn inspect_and_daily_replay_share_one_pinned_config_without_a_store() {
         matrix["frames"][0]["ema"],
         json!([12345.0, null, null, null, null])
     );
-    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 3);
+    assert_eq!(fs::read_dir(scratch.0.path()).unwrap().count(), 3);
 }
 
 #[test]
@@ -354,7 +339,7 @@ fn conflicts_bad_schema_and_config_limits_fail_before_replay() {
 
     let instance = scratch.split_config();
     let pad = " ".repeat(600 * 1024);
-    let library = fs::read_to_string(scratch.0.join("library.json")).unwrap();
+    let library = fs::read_to_string(scratch.0.path().join("library.json")).unwrap();
     scratch.put("library.json", library + &pad);
     scratch.put("instance.json", instance.to_string() + &pad);
     reject(scratch.daemon(FORWARD), "exceed 1 MiB in total");
@@ -404,7 +389,7 @@ fn normalized_history_rejects_bad_shapes_duplicates_and_bounds() {
     scratch.put("history.json", invalid.to_string());
     reject(replay(&scratch), "bars exceeds the limit");
 
-    fs::File::create(scratch.0.join("history.json"))
+    fs::File::create(scratch.0.path().join("history.json"))
         .unwrap()
         .set_len(16 * 1024 * 1024 + 1)
         .unwrap();
@@ -438,13 +423,13 @@ fn ordinary_arguments_preserve_store_default_and_repeated_config() {
         ),
         "--store",
     );
-    assert!(!scratch.0.join("forbidden.sqlite").exists());
+    assert!(!scratch.0.path().join("forbidden.sqlite").exists());
     let original = success(scratch.daemon(["--store", "default.sqlite"]));
     let default = terminal_protocol::decode(&original).unwrap();
     assert_eq!(default.binding.instance, "main");
     assert_eq!(default.binding.instrument, "SBER");
     assert_eq!(default.quality, Quality::Demo);
-    assert!(scratch.0.join("default.sqlite").is_file());
+    assert!(scratch.0.path().join("default.sqlite").is_file());
 
     let configured = success(scratch.daemon([
         "--store",

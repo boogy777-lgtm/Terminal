@@ -95,6 +95,23 @@ pub fn validate_date(date: &str, index: u32) -> Result<(), SeriesError> {
     }
 }
 
+/// Unix seconds at midnight UTC for a Gregorian date label, not a market time.
+///
+/// The label must be ASCII `YYYY-MM-DD` in years 0001 through 9999.
+/// Invalid labels return `InvalidDate` with index zero.
+pub fn date_label_unix_seconds(date: &str) -> Result<i64, SeriesError> {
+    let parts = date_parts(date).ok_or(SeriesError::InvalidDate { index: 0 })?;
+    Ok((i64::from(gregorian_day(parts)) - 719_162) * 86_400)
+}
+
+// Days since Monday 0001-01-01. The input has already passed date_parts.
+fn gregorian_day((year, month, day): (u16, u16, u16)) -> u32 {
+    let (year, month, day) = (u32::from(year), u32::from(month), u32::from(day));
+    let year = year - u32::from(month <= 2);
+    let month = (month + 9) % 12;
+    365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + day - 307
+}
+
 fn validate_ohlcv(bar: &Bar, index: u32) -> Result<(), SeriesError> {
     if [bar.open, bar.high, bar.low, bar.close]
         .iter()
@@ -144,4 +161,39 @@ fn date_parts(date: &str) -> Option<(u16, u16, u16)> {
         _ => return None,
     };
     (1..=last_day).contains(&day).then_some((year, month, day))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{date_label_unix_seconds, SeriesError};
+
+    #[test]
+    fn date_labels_are_strict_and_use_proleptic_gregorian_midnights() {
+        for (date, seconds) in [
+            ("0001-01-01", -62_135_596_800),
+            ("1969-12-31", -86_400),
+            ("1970-01-01", 0),
+            ("2000-02-29", 951_782_400),
+            ("9999-12-31", 253_402_214_400),
+        ] {
+            assert_eq!(date_label_unix_seconds(date), Ok(seconds), "{date}");
+        }
+        for date in [
+            "0000-01-01",
+            "1900-02-29",
+            "2000-02-30",
+            "10000-01-01",
+            "1970-1-01",
+            "1970+01-01",
+            "1970-01-+1",
+            "1970-01-é",
+            "２０２４-01-01",
+        ] {
+            assert_eq!(
+                date_label_unix_seconds(date),
+                Err(SeriesError::InvalidDate { index: 0 }),
+                "{date}"
+            );
+        }
+    }
 }

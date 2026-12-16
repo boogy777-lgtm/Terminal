@@ -41,7 +41,7 @@ export interface Snapshot {
   readonly as_of: string;
   readonly available_at: string;
   readonly config_revision: string;
-  readonly graph_version: "1";
+  readonly graph_version: "2";
   readonly model_version: null;
   readonly quality: Quality;
   readonly data: {
@@ -202,7 +202,7 @@ function validate(value: unknown): Snapshot {
   const version = integer(root.version, 0, 65_535);
   const graph = wireString(root.graph_version);
   const model = root.model_version == null ? null : wireString(root.model_version);
-  if (version !== 1 || graph !== "1" || model !== null) {
+  if (version !== 1 || graph !== "2" || model !== null) {
     throw new SnapshotError("SNAPSHOT_VERSION_UNSUPPORTED");
   }
   if (root.next_cursor != null) invalid();
@@ -218,7 +218,7 @@ function validate(value: unknown): Snapshot {
   const timeframe = binding(data.timeframe);
   const key = [namespace, instance, instrument, series, timeframe]
     .map(part => `${Buffer.byteLength(part, "utf8")}:${part}`).join("");
-  const id = `v1:${key}:${revision}:${seq}`;
+  const id = `v${graph}:${key}:${revision}:${seq}`;
   if (root.snapshot_id !== id) invalid();
 
   // Project only contract fields. Unknown wire fields never become model context.
@@ -230,7 +230,7 @@ function validate(value: unknown): Snapshot {
     as_of: date(root.as_of),
     available_at: exactInteger(root.available_at, -i64max - 1n, i64max),
     config_revision: revision,
-    graph_version: "1",
+    graph_version: "2",
     model_version: null,
     quality: quality(root.quality),
     data: {

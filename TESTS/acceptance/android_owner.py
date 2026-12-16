@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 from queue import Empty, Queue
+import re
 import secrets
 import subprocess
 from tempfile import TemporaryDirectory
@@ -134,14 +135,36 @@ def check(adb):
 def workspace(adb):
     desktop = ROOT / "apps/desktop/target/debug" / (
         "terminal-desktop.exe" if os.name == "nt" else "terminal-desktop")
-    output = subprocess.check_output(
+    result = subprocess.run(
         [*adb, "shell", "am", "instrument", "-w", "-r", "-e", "class", f"{PACKAGE}.WorkspaceTest",
          "-e", "returnDemoWorkspace", "1", f"{PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"],
-        timeout=75, encoding="utf-8", errors="replace")
+        timeout=75, encoding="utf-8", errors="replace", stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT)
+    output = result.stdout
+    if (result.returncode or "OK (1 test)" not in output.splitlines()
+            or re.search(r"(?m)^INSTRUMENTATION_STATUS_CODE: -[12]\s*$", output)):
+        # Never forward arbitrary exception messages or the workspace payload.
+        error = re.search(
+            r"(?m)^(?:INSTRUMENTATION_STATUS: stack=)?[ \t]*"
+            r"(?:(?:java\.lang|java\.io|kotlin|androidx\.compose\.ui\.test|"
+            r"org\.junit|junit\.framework)\.)?"
+            r"(ComposeTimeoutException|AssertionError|IllegalStateException|"
+            r"IllegalArgumentException|NullPointerException|IOException|RuntimeException|"
+            r"UnsupportedOperationException|SecurityException|ComparisonFailure|Exception|Error)"
+            r"(?::|$)", output)
+        location = re.search(r"\bWorkspaceTest\.kt:(\d+)\b", output)
+        kind = error.group(1) if error else "unknown error"
+        where = f"WorkspaceTest.kt:{location.group(1)}" if location else "location unavailable"
+        state = re.search(
+            r"\bphase=(?:chart-(?:SBER|GAZP)|spread-SBER|select-widget|select-tab|journal) "
+            r"busy=(?:true|false) preview=(?:Loading|Missing|Unsupported|Chart|Spread) "
+            r"binding=(?:none|SBER|GAZP|other) notice=(?:none|present)\b", output)
+        detail = f"; {state.group()}" if state else ""
+        raise AssertionError(f"Android WorkspaceTest instrumentation failed: {kind} at {where}{detail}")
     prefix = "INSTRUMENTATION_STATUS: demo_workspace="
     documents = [line[len(prefix):] for line in output.splitlines() if line.startswith(prefix)]
-    if "OK (1 test)" not in output or len(documents) != 1:
-        raise AssertionError("Expected one portable demo workspace from Android WorkspaceTest")
+    if len(documents) != 1:
+        raise AssertionError(f"Expected one portable demo workspace from Android WorkspaceTest; got {len(documents)}")
     with TemporaryDirectory() as folder:
         def run(flag, path):
             subprocess.run([desktop, flag, path], cwd=ROOT, timeout=15, check=True,

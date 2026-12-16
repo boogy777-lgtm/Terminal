@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from core_boundary import graph, unregistered_manifests, violations, yata_profile_violations
+from core_boundary import ferrochart_profile_violations, graph, unregistered_manifests, violations
 
 
 class ArchitectureTest(unittest.TestCase):
@@ -91,66 +91,116 @@ bridge = {package="terminal-ffi", path="../terminal-ffi", optional=true}""")
         self.assertIn("terminal-graph -[normal]-> serde -[normal]-> jni",
                       self.feature_fixture('["jni"]'))
 
-    def yata_package(self, version="0.7.0", directory=None):
-        self.package("yata", "[features]\ndefault=[]\nperiod_type_u32=[]\nunsafe_performance=[]",
-                     external=True, version=version, directory=directory)
-
-    def yata_fixture(self, *, features='["period_type_u32"]', version="0.7.0", kind="dependencies"):
-        self.yata_package(version)
+    def ferrochart_fixture(self, *, core_options='version="=0.8.0",default-features=false',
+                           indicators_options='version="=0.8.0"', kind="dependencies"):
+        # Local sources emulate registry crates so the fixture works fully offline.
+        self.package("ferrochart-core", '[features]\ndefault=[]\nextra=[]',
+                     external=True, version="0.8.0")
+        self.package("ferrochart-indicators", external=True, version="0.8.0")
         self.package("analytics", f'[{kind}]\n'
-                     'indicators={package="yata",path="../../external/yata",'
-                     f'default-features=false,features={features}}}')
+                     'core_alias={package="ferrochart-core",path="../../external/ferrochart-core",'
+                     f'{core_options}}}\n'
+                     'indicators_alias={package="ferrochart-indicators",path="../../external/ferrochart-indicators",'
+                     f'{indicators_options}}}')
 
-    def check_yata_profile(self):
-        return list(yata_profile_violations(graph(self.root / "Cargo.toml", locked=False)))
+    def check_ferrochart_profile(self):
+        return list(ferrochart_profile_violations(graph(self.root / "Cargo.toml", locked=False)))
 
-    def test_yata_accepts_an_alias_to_the_required_normal_profile(self):
-        self.yata_fixture()
-        self.assertEqual(self.check_yata_profile(), [])
-
-    def test_yata_rejects_features_unified_by_another_packages_alias(self):
-        self.yata_fixture()
-        for enabled, expected in [
-            ('default-features=false,features=["unsafe_performance"]', "unsafe_performance"),
-            ('default-features=true', "default"),
-        ]:
-            with self.subTest(feature=expected):
-                self.package("storage", '[dependencies]\n'
-                             'other_indicators={package="yata",path="../../external/yata",'
-                             + enabled + '}')
-                issues = self.check_yata_profile()
-                self.assertEqual(len(issues), 1)
-                self.assertIn(f"found {sorted([expected, 'period_type_u32'])}", issues[0])
-
-    def test_yata_rejects_missing_period_feature(self):
-        self.yata_fixture(features="[]")
-        self.assertEqual(self.check_yata_profile(),
-                         ["Yata profile: expected Yata features ['period_type_u32']; found []"])
-
-    def test_yata_rejects_a_different_version_even_with_the_right_features(self):
-        self.yata_fixture(version="0.8.0")
-        issues = self.check_yata_profile()
-        self.assertEqual(len(issues), 1)
-        self.assertIn("expected Yata version 0.7.0; found 0.8.0", issues[0])
-
-    def test_yata_rejects_a_second_resolved_package_behind_an_alias(self):
-        self.yata_fixture()
-        self.yata_package(version="0.6.0", directory="old-yata")
+    def test_ferrochart_accepts_aliases_and_unified_extra_features(self):
+        self.ferrochart_fixture()
         self.package("storage", '[dependencies]\n'
-                     'old_indicators={package="yata",path="../../external/old-yata",default-features=false}')
-        issues = self.check_yata_profile()
-        self.assertEqual(len(issues), 1)
-        self.assertIn("expected exactly one resolved Yata package", issues[0])
-        self.assertIn("yata 0.6.0", issues[0])
-        self.assertIn("yata 0.7.0", issues[0])
+                     'core={package="ferrochart-core",path="../../external/ferrochart-core",features=["extra"]}')
+        self.assertEqual(self.check_ferrochart_profile(), [])
 
-    def test_yata_requires_a_normal_edge_from_analytics(self):
+    def test_ferrochart_requires_exact_declarations_and_core_default_features_disabled(self):
+        for options, message in [
+            ('version="0.8.0",default-features=false', "pinned to =0.8.0"),
+            ('version="=0.8.0"', "must disable ferrochart-core default features"),
+        ]:
+            with self.subTest(options=options):
+                self.ferrochart_fixture(core_options=options)
+                self.assertTrue(any(message in issue for issue in self.check_ferrochart_profile()))
+        self.ferrochart_fixture(indicators_options='version="0.8.0"')
+        self.assertIn("normal ferrochart-indicators dependency pinned to =0.8.0",
+                      "\n".join(self.check_ferrochart_profile()))
+
+    def test_ferrochart_requires_normal_direct_edges(self):
         for kind in ["build-dependencies", "dev-dependencies"]:
             with self.subTest(kind=kind):
-                self.yata_fixture(kind=kind)
-                self.assertEqual(self.check_yata_profile(), [
-                    "Yata profile: terminal-analytics must have a normal dependency on the resolved Yata package"
-                ])
+                self.ferrochart_fixture(kind=kind)
+                issues = "\n".join(self.check_ferrochart_profile())
+                for name in ("ferrochart-core", "ferrochart-indicators"):
+                    self.assertIn(f"normal direct dependency on {name}", issues)
+
+    def test_ferrochart_rejects_additional_version_behind_alias(self):
+        for name in ("ferrochart-core", "ferrochart-indicators"):
+            with self.subTest(name=name):
+                self.ferrochart_fixture()
+                self.package(name, external=True, version="0.7.0", directory="old-version")
+                self.package("storage", '[dependencies]\n'
+                             f'old={{package="{name}",path="../../external/old-version"}}')
+                issues = "\n".join(self.check_ferrochart_profile())
+                self.assertIn(f"expected exactly one {name} 0.8.0", issues)
+                self.assertIn("0.7.0", issues)
+                self.assertIn("0.8.0", issues)
+
+    def test_ferrochart_rejects_target_specific_only_dependencies(self):
+        self.ferrochart_fixture(kind="target.'cfg(windows)'.dependencies")
+        issues = "\n".join(self.check_ferrochart_profile())
+        for name in ("ferrochart-core", "ferrochart-indicators"):
+            self.assertIn(f"unconditional normal {name} dependency", issues)
+            self.assertIn(f"normal direct dependency on {name}", issues)
+
+    def test_ferrochart_rejects_yata_even_behind_an_alias(self):
+        self.ferrochart_fixture()
+        self.package("yata", external=True, version="0.7.0")
+        self.package("storage", '[dependencies]\nold={package="yata",path="../../external/yata"}')
+        self.assertIn("forbidden Yata package", "\n".join(self.check_ferrochart_profile()))
+
+    def test_ferrochart_checks_daemon_closure_not_workspace_feature_union(self):
+        self.ferrochart_fixture()
+        self.package("ferrochart-render-cpu", external=True, version="0.8.0")
+        self.package("fontdb", external=True)
+        self.package("storage", '[dependencies]\nrender={package="ferrochart-render-cpu",'
+                     'path="../../external/ferrochart-render-cpu"}')
+        self.package("daemon", '[dependencies]\nterminal-analytics={path="../terminal-analytics"}')
+        self.assertEqual(self.check_ferrochart_profile(), [])
+        self.package("daemon", '[dependencies]\nterminal-analytics={path="../terminal-analytics"}\n'
+                     'render={package="ferrochart-render-cpu",path="../../external/ferrochart-render-cpu"}\n'
+                     'fontdb={path="../../external/fontdb"}')
+        issues = "\n".join(self.check_ferrochart_profile())
+        self.assertIn("render/font package ferrochart-render-cpu", issues)
+        self.assertIn("render/font package fontdb", issues)
+
+    def test_ferrochart_checks_unified_transitive_features_against_daemon_tree(self):
+        self.ferrochart_fixture()
+        self.package("ferrochart-render-cpu", external=True, version="0.8.0")
+        self.package("ferrochart-core", '[dependencies]\n'
+                     'render={package="ferrochart-render-cpu",path="../ferrochart-render-cpu",optional=true}\n'
+                     '[features]\ndefault=[]\nextra=[]', external=True, version="0.8.0")
+        self.package("storage", '[dependencies]\n'
+                     'core={package="ferrochart-core",path="../../external/ferrochart-core",features=["render"]}')
+        self.package("daemon", '[dependencies]\nterminal-analytics={path="../terminal-analytics"}')
+        self.assertEqual(self.check_ferrochart_profile(), [])
+        self.package("daemon", '[dependencies]\nterminal-analytics={path="../terminal-analytics"}\n'
+                     'core={package="ferrochart-core",path="../../external/ferrochart-core",features=["render"]}')
+        self.assertIn("render/font package ferrochart-render-cpu",
+                      "\n".join(self.check_ferrochart_profile()))
+
+    def test_ferrochart_rejects_nonobvious_font_and_render_packages(self):
+        self.ferrochart_fixture()
+        self.package("ab_glyph", external=True)
+        self.package("tiny-skia", external=True)
+        self.package("daemon", '[target.\'cfg(windows)\'.dependencies]\n'
+                     'ab_glyph={path="../../external/ab_glyph"}\n'
+                     'tiny-skia={path="../../external/tiny-skia"}')
+        issues = "\n".join(self.check_ferrochart_profile())
+        self.assertIn("render/font package ab_glyph", issues)
+        self.assertIn("render/font package tiny-skia", issues)
+
+    def test_ferrochart_requires_resolved_metadata(self):
+        self.assertEqual(list(ferrochart_profile_violations({"resolve": None})),
+                         ["FerroChart profile requires resolved Cargo metadata"])
 
     def test_orphan_adapter_is_not_silently_excluded(self):
         directory = self.root / "adapters/providers/new/private/helper"

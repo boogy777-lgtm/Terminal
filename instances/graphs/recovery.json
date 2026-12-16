@@ -1,0 +1,66 @@
+{
+  "schema": "terminal.group.v1",
+  "owner": "desk",
+  "generation": "1",
+  "configuration": {
+    "schema_version": "tit/v1",
+    "templates": [
+      {
+        "id": "analysis.base",
+        "version": "1.0.0",
+        "config": {
+          "operations": [
+            {"op": "add", "id": "ema", "value": {"definition": "region.ema_stack@1.0.0"}},
+            {"op": "add", "id": "fibonacci", "value": {"definition": "region.fibonacci@1.0.0"}}
+          ]
+        }
+      }
+    ],
+    "instances": [
+      {
+        "id": "sber",
+        "namespace": "demo",
+        "template": "analysis.base@1.0.0",
+        "instrument": "SBER",
+        "series_ref": "z.sber",
+        "calendar": "moex-tqbr-moscow-civil-day",
+        "revision": 1,
+        "config": {
+          "timeframes": ["d1"],
+          "regions": {
+            "ema": {"params": {"periods": [2]}},
+            "fibonacci": {"enabled": false}
+          }
+        }
+      },
+      {
+        "id": "gazp",
+        "namespace": "demo",
+        "template": "analysis.base@1.0.0",
+        "instrument": "GAZP",
+        "series_ref": "a.gazp",
+        "calendar": "moex-tqbr-moscow-civil-day",
+        "revision": 1,
+        "config": {
+          "timeframes": ["d1"],
+          "regions": {
+            "ema": {"params": {"periods": [3]}},
+            "fibonacci": {"enabled": false}
+          }
+        }
+      }
+    ],
+    "lockfile": {
+      "templates": {"analysis.base@1.0.0": "fnv1a128:a680e181c08171fb3ae88086dcd48e15"},
+      "definitions": {
+        "region.ema_stack@1.0.0": "fnv1a128:f987dfb675e5d0fa2e0bedde74349d38",
+        "region.fibonacci@1.0.0": "fnv1a128:2cc3e6e6f1f8dad2c029ca66c96fb188"
+      },
+      "contexts": {},
+      "models": {}
+    }
+  },
+  "anchors": [],
+  "contexts": [],
+  "models": []
+}

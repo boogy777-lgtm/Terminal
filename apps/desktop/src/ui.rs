@@ -14,7 +14,10 @@ use gpui_kit::component::{
     table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     v_flex,
 };
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 use terminal_application::{Bias, MultiscalePoint, ObservationKind};
 use terminal_desktop::{
     BARS, PERIODS, Snapshots, Symbol,
@@ -22,6 +25,7 @@ use terminal_desktop::{
     profile::{self, Profile, Status, Writer},
 };
 
+pub mod chat;
 pub mod remote;
 mod smoke;
 
@@ -172,6 +176,18 @@ fn numeric(text: impl Into<SharedString>, color: u32, font_size: f32) -> Div {
     label(text, color, font_size).font_family("Consolas")
 }
 
+fn spread_text(ema: &[Option<f64>]) -> String {
+    use terminal_runtime::widgets::{self, SPREAD};
+
+    let value = widgets::ema_spread(&PERIODS, ema)
+        .map(price)
+        .unwrap_or_else(|| "—".into());
+    format!(
+        "{} {}/{}  {value} ₽",
+        SPREAD.title, SPREAD.overlays[0], SPREAD.overlays[1]
+    )
+}
+
 fn button(id: &'static str, text: &'static str) -> Button {
     Button::new(id).ghost().small().compact().label(text)
 }
@@ -241,7 +257,9 @@ struct Desktop {
     name: Entity<InputState>,
     invalid_name: bool,
     bounds: [Rc<Cell<Bounds<Pixels>>>; 2],
+    charts: [Rc<RefCell<chart::Cache>>; 2],
     paint_probe: Option<smoke::PaintedCharts>,
+    spread_probe: Option<Rc<RefCell<Option<String>>>>,
     dragging: Option<(Pane, f32, View)>,
 }
 
@@ -279,7 +297,9 @@ impl Desktop {
             name,
             invalid_name: false,
             bounds: Default::default(),
+            charts: Default::default(),
             paint_probe: None,
+            spread_probe: None,
             dragging: None,
         };
         this.sync_watch(cx);
@@ -755,21 +775,50 @@ impl Desktop {
             )
             .px_3()
         });
+        let spread = (!slow && tab.spread).then(|| {
+            let last = chart.publication().reviewed().series.points.last().unwrap();
+            let text = spread_text(&last.ema);
+            let mut row = h_flex().relative().px_3().flex_shrink_0().h(px(21.));
+            if let Some(probe) = &self.spread_probe {
+                let probe = probe.clone();
+                let rendered = text.clone();
+                row = row.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, (), _, _| {
+                            if bounds.size.width > px(0.) && bounds.size.height > px(0.) {
+                                *probe.borrow_mut() = Some(rendered.clone());
+                            }
+                        },
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                );
+            }
+            row.child(numeric(text, MUTED, 12.))
+        });
         let bounds = self.bounds[slow as usize].clone();
         let geometry = bounds.clone();
-        let prepaint = move |rect, _: &mut Window, _: &mut App| geometry.set(rect);
-        let plot = if let Some(probe) = &self.paint_probe {
-            let probe = probe.clone();
-            canvas(prepaint, move |rect, (), window, cx| {
-                if chart.paint(rect, window, cx) {
-                    probe[slow as usize].set(Some((chart, std::time::Instant::now())));
+        let cache = self.charts[slow as usize].clone();
+        let probe = self.paint_probe.clone();
+        let plot = canvas(
+            |_, _, _| (),
+            move |rect, (), window, _| match chart.paint(rect, window, &mut cache.borrow_mut()) {
+                Ok(Some(plot)) => {
+                    geometry.set(plot);
+                    if let Some(probe) = probe {
+                        probe[slow as usize].set(Some((chart, std::time::Instant::now())));
+                    }
                 }
-            })
-        } else {
-            canvas(prepaint, move |rect, (), window, cx| {
-                chart.paint(rect, window, cx);
-            })
-        }
+                Ok(None) => geometry.set(Bounds::default()),
+                Err(error) => {
+                    geometry.set(Bounds::default());
+                    eprintln!("Desktop chart: {error}");
+                }
+            },
+        )
         .size_full();
         let hit = move |x| chart::fraction(bounds.get(), x);
         let down = hit.clone();
@@ -847,6 +896,7 @@ impl Desktop {
             .child(top)
             .children(compact_quote)
             .when(tab.ema || slow && tab.volume, |v| v.child(studies))
+            .children(spread)
             .child(area)
     }
 }

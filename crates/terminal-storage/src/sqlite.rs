@@ -1,9 +1,9 @@
-use crate::MAX_COMMAND_BYTES;
+use crate::{DIAGNOSTIC_BYTES, MAX_COMMAND_BYTES, MAX_PAYLOAD_BYTES};
 use rusqlite::{
     params, Connection, ErrorCode, OpenFlags, OptionalExtension, Params, Row, Rows,
     TransactionBehavior,
 };
-use std::{path::Path, time::Duration};
+use std::{fmt, fmt::Write, path::Path, time::Duration};
 use terminal_application::journal::{
     ApplyOutcome, Checkpoint, EventMetadata, Finality, HistoryCursor, HistoryRange, HistoryView,
     JournalEntry, JournalError, OutboxMessage, ProjectionKey, Record,
@@ -81,8 +81,25 @@ impl From<rusqlite::Error> for DbError {
     fn from(error: rusqlite::Error) -> Self {
         Self(match error.sqlite_error_code() {
             Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => JournalError::StoreBusy,
-            _ => JournalError::Storage(error.to_string()),
+            _ => {
+                let mut message = BoundedMessage(String::with_capacity(DIAGNOSTIC_BYTES));
+                let _ = write!(message, "{error}");
+                JournalError::Storage(message.0)
+            }
         })
+    }
+}
+
+struct BoundedMessage(String);
+
+impl fmt::Write for BoundedMessage {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let mut end = text.len().min(DIAGNOSTIC_BYTES - self.0.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        self.0.push_str(&text[..end]);
+        Ok(())
     }
 }
 
@@ -417,7 +434,10 @@ fn collect_page<T>(
                 _ => 8,
             };
         }
-        if bytes > MAX_COMMAND_BYTES && !out.is_empty() {
+        if bytes > MAX_COMMAND_BYTES {
+            if out.is_empty() {
+                return Err(JournalError::Storage("oversized journal row".into()).into());
+            }
             break;
         }
         out.push(parse(row)?);
@@ -430,28 +450,29 @@ pub(super) fn checkpoint(
     key: &ProjectionKey,
     at_or_before: Option<u64>,
 ) -> Result<Option<Checkpoint>> {
-    Ok(connection
-        .prepare_cached(
-            "SELECT applied_seq, state FROM journal_checkpoint
+    let mut statement = connection.prepare_cached(
+        "SELECT applied_seq, state FROM journal_checkpoint
          WHERE namespace = ?1 AND consumer = ?2 AND generation = ?3 AND stream = ?4
              AND applied_seq <= ?5 ORDER BY applied_seq DESC LIMIT 1",
-        )?
-        .query_row(
-            params![
-                key.namespace,
-                key.consumer_id,
-                encode(key.config_generation),
-                key.stream,
-                encode(at_or_before.unwrap_or(u64::MAX))
-            ],
-            |row| {
-                Ok(Checkpoint {
-                    applied_cursor: decode(row.get(0)?),
-                    state: row.get(1)?,
-                })
-            },
-        )
-        .optional()?)
+    )?;
+    let mut rows = statement.query(params![
+        key.namespace,
+        key.consumer_id,
+        encode(key.config_generation),
+        key.stream,
+        encode(at_or_before.unwrap_or(u64::MAX))
+    ])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    if matches!(row.get_ref(1)?, rusqlite::types::ValueRef::Blob(state) if state.len() > MAX_PAYLOAD_BYTES)
+    {
+        return Err(JournalError::Storage("oversized checkpoint state".into()).into());
+    }
+    Ok(Some(Checkpoint {
+        applied_cursor: decode(row.get(0)?),
+        state: row.get(1)?,
+    }))
 }
 
 pub(super) fn commit(
@@ -535,7 +556,7 @@ pub(super) fn pending_outbox(
         "SELECT id, payload FROM journal_outbox WHERE namespace = ?1 AND delivered = 0
          ORDER BY ordinal LIMIT ?2",
     )?;
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(limit);
     collect_page(
         statement.query(params![namespace, limit as i64])?,
         &mut out,

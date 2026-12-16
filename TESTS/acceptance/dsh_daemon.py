@@ -58,7 +58,7 @@ def verify_desktop(expected, env):
 
 
 def cursor(snapshot, expected, stage):
-    # A v1 snapshot ID ends with :<config_revision>:<seq>. Keep the entire
+    # A v2 snapshot ID ends with :<config_revision>:<seq>. Keep the entire
     # binding/revision prefix, including for the compact GPUI paint receipt.
     prefix = expected["snapshot_id"].rsplit(":", 1)[0]
     seq = snapshot["seq"]
@@ -91,6 +91,8 @@ def check_owner(mode, desktop):
                 return json.loads(result)
 
             expected = json.loads(snapshot)
+            if expected.get("graph_version") != "2" or not expected.get("snapshot_id", "").startswith("v2:"):
+                raise AssertionError("daemon did not publish the current graph identity")
             android_fixture = ROOT / "app/src/androidTest/assets/daemon-demo.json"
             if expected != json.loads(android_fixture.read_text(encoding="utf-8")):
                 raise AssertionError(f"Android fixture diverges from headless replay: {android_fixture}")

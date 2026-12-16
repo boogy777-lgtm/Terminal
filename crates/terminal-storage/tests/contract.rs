@@ -1,9 +1,3 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process,
-    time::{SystemTime, UNIX_EPOCH},
-};
 use terminal_application::journal::{
     ApplyOutcome, Checkpoint, EventMetadata, Finality, HistoryCursor, HistoryRange, HistoryView,
     JournalEntry, JournalError, OutboxMessage, ProjectionKey, Record, RecoveryJournal,
@@ -365,40 +359,6 @@ fn negative_contract(journal: &dyn RecoveryJournal) {
     assert_eq!(journal.pending_outbox("NEGATIVE", 3).unwrap(), [output]);
 }
 
-struct TestDir(PathBuf);
-
-impl TestDir {
-    fn new() -> Self {
-        let platform_temp = std::env::temp_dir();
-        let approved_temp = platform_temp.join("opencode");
-        let root = if approved_temp.is_dir() {
-            approved_temp
-        } else {
-            platform_temp
-        };
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = root.join(format!(
-            "terminal-storage-contract-{}-{nonce}",
-            process::id()
-        ));
-        fs::create_dir(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn memory_satisfies_port_contract() {
     let adapter = MemoryJournal::default();
@@ -408,7 +368,7 @@ fn memory_satisfies_port_contract() {
 
 #[test]
 fn sqlite_satisfies_port_contract() {
-    let dir = TestDir::new();
+    let dir = tempfile::tempdir().unwrap();
     let adapter = SqliteJournal::open(dir.path().join("journal.sqlite")).unwrap();
     normal_contract(&adapter);
     negative_contract(&adapter);

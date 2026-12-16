@@ -1,11 +1,7 @@
 //! AT-49 / REC-05 (latest daily candle), round 8.
 //! `cargo test --offline --locked -p terminal-daemon --test forming`
 //! Windows x64, Rust 1.100.1, workspace-pinned bundled SQLite, synthetic fixture.daily.v1.
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::path::Path;
 use terminal_application::{
     fixture,
     journal::{Finality, HistoryRange, HistoryView, Journal, RecoveryJournal},
@@ -19,36 +15,6 @@ const CLOSED: &str = "candles.v1:Historical:1:12:test.forming:5:owner:4:SBER:7:f
 const FORMING: &str =
     "forming.v1:candles.v1:Historical:1:12:test.forming:5:owner:4:SBER:7:fixture:2:d1";
 const AVAILABLE: i64 = 1_706_140_800;
-
-struct TestDir(PathBuf);
-
-impl TestDir {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "terminal-daemon-forming-{}-{id}",
-                std::process::id()
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create test directory {}: {error}", path.display()),
-            }
-        }
-    }
-
-    fn database(&self) -> PathBuf {
-        self.0.join("journal.sqlite")
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn profile() -> Profile {
     Profile {
@@ -83,8 +49,8 @@ fn forming(bar: &Bar, revision: u32, available_at: i64) -> FormingBar {
 
 #[test]
 fn actual_final_replaces_restarted_forming_without_affecting_closed_replay_twice() {
-    let dir = TestDir::new();
-    let path = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
     let profile = profile();
     let mut bars: Vec<_> = fixture::daily(2, 25).into_iter().map(|b| b.bar).collect();
     let actual = bars.pop().unwrap();
@@ -198,8 +164,8 @@ fn actual_final_replaces_restarted_forming_without_affecting_closed_replay_twice
 
 #[test]
 fn rollover_requires_the_exact_pending_date_to_close_and_rejects_bad_observations() {
-    let dir = TestDir::new();
-    let path = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
     let profile = profile();
     let bars: Vec<_> = fixture::daily(3, 5).into_iter().map(|b| b.bar).collect();
     let pending = forming(&bars[1], 5, AVAILABLE);
@@ -274,8 +240,8 @@ fn rollover_requires_the_exact_pending_date_to_close_and_rejects_bad_observation
 
 #[test]
 fn reopen_resolves_a_durable_final_even_when_its_projection_was_interrupted() {
-    let dir = TestDir::new();
-    let path = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
     let profile = profile();
     let bars: Vec<_> = fixture::daily(5, 3).into_iter().map(|b| b.bar).collect();
     let (history, final_batch) = bars.split_at(2);
@@ -312,8 +278,8 @@ fn reopen_resolves_a_durable_final_even_when_its_projection_was_interrupted() {
 
 #[test]
 fn forming_and_resolution_are_scoped_to_the_complete_runtime_stream() {
-    let dir = TestDir::new();
-    let path = dir.database();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.sqlite");
     let base = profile();
     let mut variants = [(); 6].map(|()| base.clone());
     variants[0].binding.namespace.push_str(":other");

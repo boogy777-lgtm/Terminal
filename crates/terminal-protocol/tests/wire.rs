@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 use terminal_application::snapshot::{Binding, Quality, Snapshot};
-use terminal_protocol::{decode, encode, ProtocolError, MAX_RESPONSE};
+use terminal_protocol::{decode, encode, ProtocolError, GRAPH_VERSION, MAX_RESPONSE, PRICE_SCALE};
 
 fn snapshot() -> Snapshot {
     Snapshot {
@@ -28,10 +28,47 @@ fn counters_and_prices_are_lossless_for_javascript_clients() {
     let s = snapshot();
     let bytes = encode(&s).unwrap();
     let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(GRAPH_VERSION, "2");
+    assert_eq!(value["version"], 1);
+    assert_eq!(PRICE_SCALE, 4);
+    assert_eq!(value["graph_version"], "2");
+    assert!(s.id().starts_with(&format!("v{GRAPH_VERSION}:")));
+    assert_eq!(value["snapshot_id"], s.id());
+    assert_eq!(value["model_version"], Value::Null);
     assert_eq!(value["seq"], "18446744073709551615");
     assert_eq!(value["data"]["close"], "9223372036854775807");
     assert_eq!(value["data"]["ema"][1]["reason"], "WARMUP");
     assert_eq!(decode(&bytes).unwrap(), s);
+}
+
+#[test]
+fn legacy_snapshot_id_is_rejected_even_with_current_graph() {
+    let mut value: Value = serde_json::from_slice(&encode(&snapshot()).unwrap()).unwrap();
+    let id = value["snapshot_id"].as_str().unwrap();
+    value["snapshot_id"] = json!(id.replacen(&format!("v{GRAPH_VERSION}:"), "v1:", 1));
+    assert_eq!(
+        decode(&serde_json::to_vec(&value).unwrap()),
+        Err(ProtocolError::Invalid("snapshot_id"))
+    );
+}
+
+#[test]
+fn unknown_graph_and_model_versions_are_rejected() {
+    let original: Value = serde_json::from_slice(&encode(&snapshot()).unwrap()).unwrap();
+    for (field, replacement) in [
+        ("graph_version", json!("1")),
+        ("graph_version", json!("3")),
+        ("graph_version", json!("02")),
+        ("model_version", json!("unknown")),
+    ] {
+        let mut bad = original.clone();
+        bad[field] = replacement;
+        assert_eq!(
+            decode(&serde_json::to_vec(&bad).unwrap()),
+            Err(ProtocolError::Version),
+            "{field}"
+        );
+    }
 }
 
 #[test]

@@ -1,0 +1,107 @@
+{
+  "schema": "terminal.group.v1",
+  "owner": "desk",
+  "generation": "1",
+  "configuration": {
+    "schema_version": "tit/v1",
+    "templates": [
+      {
+        "id": "analysis.base",
+        "version": "1.0.0",
+        "config": {
+          "operations": [
+            {"op": "add", "id": "ema", "value": {"definition": "region.ema_stack@1.0.0"}},
+            {"op": "add", "id": "fibonacci", "value": {"definition": "region.fibonacci@1.0.0"}}
+          ]
+        }
+      }
+    ],
+    "instances": [
+      {
+        "id": "leader",
+        "namespace": "demo",
+        "template": "analysis.base@1.0.0",
+        "instrument": "SBER",
+        "series_ref": "demo.sber.daily",
+        "calendar": "moex",
+        "revision": 1,
+        "config": {
+          "timeframes": ["d1"],
+          "regions": {
+            "ema": {"params": {"periods": [2]}},
+            "fibonacci": {"params": {"ratios": [0.5]}}
+          }
+        }
+      },
+      {
+        "id": "follower",
+        "namespace": "demo",
+        "template": "analysis.base@1.0.0",
+        "instrument": "SBER",
+        "series_ref": "demo.sber.daily",
+        "calendar": "moex",
+        "revision": 1,
+        "model_refs": ["fair@3.0.0"],
+        "bindings": {"shared": "peer@1.0.0"},
+        "config": {
+          "timeframes": ["d1"],
+          "regions": {
+            "ema": {"params": {"periods": [3]}},
+            "fibonacci": {"enabled": false}
+          },
+          "operations": [
+            {"op": "add", "id": "peer", "value": {"definition": "region.context@1.0.0", "bindings": {"context": "shared"}}}
+          ]
+        }
+      }
+    ],
+    "lockfile": {
+      "templates": {"analysis.base@1.0.0": "fnv1a128:a680e181c08171fb3ae88086dcd48e15"},
+      "definitions": {
+        "region.ema_stack@1.0.0": "fnv1a128:f987dfb675e5d0fa2e0bedde74349d38",
+        "region.fibonacci@1.0.0": "fnv1a128:2cc3e6e6f1f8dad2c029ca66c96fb188",
+        "region.context@1.0.0": "fnv1a128:7f5765dcc41038ea8d407d067385dbc0"
+      },
+      "contexts": {"peer@1.0.0": "fnv1a128:77ccf99c303c80db8a74eb450e7320da"},
+      "models": {"fair@3.0.0": "fnv1a128:3250f9d8695dca7100a17c351db01a9e"}
+    }
+  },
+  "anchors": [{"instance": "leader", "region": "fibonacci", "from": "1", "to": "3"}],
+  "contexts": [{"reference": "peer@1.0.0", "producer": "leader", "output": "fib.fibonacci.0"}],
+  "models": [
+    {
+      "reference": "fair@3.0.0",
+      "instance": "follower",
+      "series": "demo.sber.daily",
+      "calendar": "moex",
+      "features": ["context.peer", "ema.3"],
+      "input_contract": {
+        "version": "terminal.model-inputs.v1",
+        "features": [
+          {
+            "name": "context.peer",
+            "context": {"reference": "peer@1.0.0", "producer": "leader", "output": "fib.fibonacci.0"},
+            "producer": {
+              "kind": "fibonacci",
+              "module": {"id": "indicator.anchored_fibonacci", "version": 1, "api_version": 1, "state_version": 1, "build": "terminal-analytics.anchored-fibonacci.v1"},
+              "input": {"series": "demo.sber.daily", "key": "series/1/5:LOCAL5:DAILY4:SBER5:stock7:candles5:trade8:currency3:RUB5:share3:raw8:calendar3:day1:18:calendar4:moex1:18:provider11:local.owner", "time_policy": "owner.daily.v1", "close": "confirmed_daily_i64_rub_scale4"},
+              "from": "1", "to": "3", "ratio_bits": "4602678819172646912"
+            }
+          },
+          {
+            "name": "ema.3",
+            "context": null,
+            "producer": {
+              "kind": "ema",
+              "module": {"id": "indicator.ema", "version": 1, "api_version": 1, "state_version": 2, "build": "ferrochart-indicators.0.8.0.ema.v2"},
+              "input": {"series": "demo.sber.daily", "key": "series/1/5:LOCAL5:DAILY4:SBER5:stock7:candles5:trade8:currency3:RUB5:share3:raw8:calendar3:day1:18:calendar4:moex1:18:provider11:local.owner", "time_policy": "owner.daily.v1", "close": "confirmed_daily_i64_rub_scale4"},
+              "period": 3
+            }
+          }
+        ]
+      },
+      "weights": [0.25, 0.75],
+      "bias": 1.0
+    }
+  ]
+}

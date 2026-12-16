@@ -6,11 +6,13 @@ pub mod workspace;
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
 use std::str::FromStr;
+pub use terminal_application::snapshot::GRAPH_VERSION;
 use terminal_application::snapshot::{Binding, Quality, Snapshot};
 
 pub const VERSION: u16 = 1;
 pub const MAX_RESPONSE: usize = 64 * 1024;
-const SCALE: u8 = 4;
+/// Fixed-point close price scale for the v1 wire profile.
+pub const PRICE_SCALE: u8 = 4;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ProtocolError {
@@ -115,7 +117,7 @@ pub fn encode(s: &Snapshot) -> Result<Vec<u8>, ProtocolError> {
         as_of: s.as_of.clone(),
         available_at: s.available_at.to_string(),
         config_revision: s.config_revision.to_string(),
-        graph_version: "1".into(),
+        graph_version: GRAPH_VERSION.into(),
         model_version: None,
         quality: match s.quality {
             Quality::Demo => "demo",
@@ -128,7 +130,7 @@ pub fn encode(s: &Snapshot) -> Result<Vec<u8>, ProtocolError> {
             instrument: b.instrument.clone(),
             series: b.series.clone(),
             timeframe: b.timeframe.clone(),
-            price_scale: SCALE,
+            price_scale: PRICE_SCALE,
             close: s.close.to_string(),
             ema: s
                 .ema
@@ -156,11 +158,11 @@ pub fn decode(bytes: &[u8]) -> Result<Snapshot, ProtocolError> {
         return Err(ProtocolError::TooLarge);
     }
     let e: Envelope = serde_json::from_slice(bytes).map_err(|_| Invalid("schema"))?;
-    if e.version != VERSION || e.graph_version != "1" || e.model_version.is_some() {
+    if e.version != VERSION || e.graph_version != GRAPH_VERSION || e.model_version.is_some() {
         return Err(ProtocolError::Version);
     }
     let data = e.data;
-    if data.price_scale != SCALE || e.next_cursor.is_some() {
+    if data.price_scale != PRICE_SCALE || e.next_cursor.is_some() {
         return Err(Invalid("scale or pagination"));
     }
     let mut ema = Vec::new();

@@ -1,7 +1,9 @@
 //! AT-22 / REG-01, round 8. Synthetic minute intervals, Windows 11 / Rust 1.100.1.
 //! Run: `cargo test --offline --locked -j 2 -p terminal-research --test shared_meta`.
 
-use terminal_analytics::macro_context::{Change, Interval, Series, SeriesKey};
+use terminal_analytics::macro_context::{
+    correlation, Association, Change, Interval, Join, Series, SeriesKey,
+};
 use terminal_research::evaluation::{forecast, walk_forward, Fold, Forecast, Plan, Status};
 use terminal_research::hypotheses::{macro_dataset, Definition, MacroRule};
 use terminal_research::{Error, Scope};
@@ -60,6 +62,135 @@ fn prices(mut level: i64, tick_move: impl Fn(i64) -> i64) -> Vec<Interval> {
 
 fn dollar_move(at: i64) -> i64 {
     [7, -5, 3, -9, 0, 11, -4][at.rem_euclid(7) as usize]
+}
+
+#[test]
+fn macro_lag_and_cutoff_match_independent_goldens() {
+    let factor_key = key("FACTOR", "fixture/factor");
+    let target_key = key("TARGET", "fixture/target");
+    let intervals = |levels: &[i64]| {
+        levels
+            .windows(2)
+            .enumerate()
+            .map(|(i, pair)| Interval {
+                start: i as i64 * 10,
+                end: (i as i64 + 1) * 10,
+                available_at: (i as i64 + 1) * 10,
+                from: pair[0],
+                to: pair[1],
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut factor_rows = intervals(&[-3, 0, -5, -3, 4, 4, 5, 3, 8]);
+    factor_rows[2].available_at = 41;
+    factor_rows[3].available_at = 50;
+    let mut target_rows = intervals(&[-1, -4, 2, -3, 1, 0, -6, -6, -4]);
+    target_rows[7].available_at = 85;
+    let factor = series(&factor_key, &factor_rows);
+    let build = |rows: &[Interval], lag, cutoff| {
+        let target = series(&target_key, rows);
+        let scope = Scope {
+            target: target_key.clone(),
+            timeframe: "10s".into(),
+            calendar_revision: "fixture/ten-seconds/v1".into(),
+            regime: "fixture".into(),
+            definition: Definition::MacroLeadLag(MacroRule {
+                factor: factor_key.clone(),
+                factor_change: Change::Absolute,
+                target_change: Change::Absolute,
+                lag,
+                max_age: 10,
+                target_span: 10,
+                threshold: 0.0,
+                inverse: false,
+            }),
+        };
+        macro_dataset(scope, "lag-cutoff".into(), target, factor, cutoff).unwrap()
+    };
+    let measure = |rows: &[Interval], lag, cutoff| {
+        correlation(
+            series(&target_key, rows),
+            Some(factor),
+            Join {
+                expected_factor: &factor_key,
+                lag,
+                max_age: 10,
+                as_of: cutoff,
+            },
+        )
+        .unwrap()
+    };
+
+    // Fixed Pearson values are independently calculated from the selected changes.
+    for (lag, cutoff, count, expected) in [
+        (1, 80, 4, 0.7434568349820312),
+        (2, 80, 4, -0.9681520675584877), // -273 / sqrt(79513)
+        (2, 85, 5, -0.9031537397539684),
+    ] {
+        let dataset = build(&target_rows, lag, cutoff);
+        assert_eq!(dataset.examples.len(), count);
+        match measure(&target_rows, lag, cutoff) {
+            Association::Measured {
+                pairs,
+                correlation: Some(actual),
+            } => {
+                assert_eq!(pairs, count);
+                assert!(
+                    (actual - expected).abs() < 1e-14,
+                    "lag={lag} cutoff={cutoff}: expected {expected}, got {actual}"
+                );
+            }
+            actual => panic!("expected measured correlation, got {actual:?}"),
+        }
+    }
+
+    let early = build(&target_rows, 2, 80);
+    let features: Vec<_> = early
+        .examples
+        .iter()
+        .map(|e| (e.feature.decision_at, e.feature.value))
+        .collect();
+    assert_eq!(features, [(20, 3.0), (30, -5.0), (50, 7.0), (60, 0.0)]);
+    let at_decision = &early.examples[2];
+    assert_eq!(
+        (
+            at_decision.feature.available_at,
+            at_decision.feature.decision_at
+        ),
+        (50, 50)
+    );
+    assert_eq!(build(&target_rows, 2, 84).examples.len(), 4);
+    assert_eq!(measure(&target_rows, 2, 80), measure(&target_rows, 2, 84));
+    let at_cutoff = build(&target_rows, 2, 85);
+    let last = at_cutoff.examples.last().unwrap();
+    assert_eq!(
+        (last.feature.decision_at, last.target_available_at),
+        (70, 85)
+    );
+
+    let mut revised = target_rows.clone();
+    revised[7].to = 1_000;
+    let snapshot = |rows: &[Interval]| {
+        build(rows, 2, 80)
+            .examples
+            .iter()
+            .map(|e| {
+                (
+                    e.feature.event_at,
+                    e.feature.available_at,
+                    e.feature.decision_at,
+                    e.feature.signal,
+                    e.feature.value,
+                    e.target_at,
+                    e.target_available_at,
+                    e.outcome,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(snapshot(&target_rows), snapshot(&revised));
+    assert_eq!(measure(&target_rows, 2, 80), measure(&revised, 2, 80));
+    assert_ne!(measure(&target_rows, 2, 85), measure(&revised, 2, 85));
 }
 
 #[test]

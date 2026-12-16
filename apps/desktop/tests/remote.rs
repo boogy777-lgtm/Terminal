@@ -116,6 +116,7 @@ fn rejects_redirects_unscoped_or_ambiguous_responses_and_limits_size() {
     for (response, failure) in [
         ("302 Found\r\nLocation: http://127.0.0.1:1", Failure::Http),
         ("401 Unauthorized", Failure::Unauthorized),
+        ("403 Forbidden", Failure::Unauthorized),
         ("503 Service Unavailable", Failure::Unavailable),
         ("200 OK\r\nContent-Length: 65537", Failure::Limit),
         ("200 OK\r\nTransfer-Encoding: chunked", Failure::Http),
@@ -135,6 +136,63 @@ fn rejects_redirects_unscoped_or_ambiguous_responses_and_limits_size() {
         assert_eq!(reader.fetch().err(), Some(failure));
         worker.join().unwrap();
     }
+}
+
+#[test]
+fn rejects_malformed_and_ambiguous_http_headers() {
+    let responses: &[&[u8]] = &[
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\ncontent-length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2, 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nContent-Length: +2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999999999999\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\ncontent-type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: text/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\nContent-Encoding: identity\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nContent-Length : 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nBad(Name): x\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\n Content-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nX-Note: a\rb\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 200 OK\r\nX-Note: \xff\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"HTTP/1.1 2000 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+    ];
+    for &response in responses {
+        let (reader, worker) = serve(move |mut socket| {
+            let _ = socket.write_all(response);
+        });
+        assert_eq!(reader.fetch().err(), Some(Failure::Http), "{response:?}");
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn accepts_fragmented_crlf_headers_and_json_media_type_parameters() {
+    let expected = sample(42, 3);
+    let bytes = terminal_protocol::encode(&expected).unwrap();
+    let (reader, worker) = serve(move |mut socket| {
+        let header = format!(
+            "HTTP/1.0 200 OK\r\nCONTENT-TYPE: Application/JSON; charset=utf-8\r\nCONTENT-LENGTH: {}\r\n\r\n",
+            bytes.len()
+        );
+        for byte in header.bytes() {
+            socket.write_all(&[byte]).unwrap();
+        }
+        socket.write_all(&bytes).unwrap();
+    });
+    assert_eq!(reader.fetch().unwrap().snapshot, expected);
+    worker.join().unwrap();
+}
+
+#[test]
+fn rejects_oversized_header_frame() {
+    let (reader, worker) = serve(move |mut socket| {
+        let _ = socket
+            .write_all(format!("HTTP/1.1 200 OK\r\nX: {}\r\n\r\n", "a".repeat(8192)).as_bytes());
+    });
+    assert_eq!(reader.fetch().err(), Some(Failure::Limit));
+    worker.join().unwrap();
 }
 
 #[test]

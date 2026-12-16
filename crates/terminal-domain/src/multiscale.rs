@@ -1,4 +1,4 @@
-use crate::{check_count, date_parts, validate_ohlcv, Bar, SeriesError};
+use crate::{check_count, date_parts, gregorian_day, validate_ohlcv, Bar, SeriesError};
 use std::fmt;
 
 pub const MAX_INPUT_BARS: usize = 16_384;
@@ -98,21 +98,31 @@ impl Interval {
         }
     }
 
-    fn date_key(self, (year, month, day): (u16, u16, u16)) -> u32 {
+    fn date_key(self, date @ (year, month, day): (u16, u16, u16)) -> u32 {
         let (year, month, day) = (u32::from(year), u32::from(month), u32::from(day));
         match self {
             Self::Minutes(_) | Self::Day => year * 10_000 + month * 100 + day,
             Self::Month => year * 12 + month,
-            Self::Week => {
-                // March-based Gregorian day count. 0001-01-01 was a Monday.
-                let year = year - u32::from(month <= 2);
-                let month = (month + 9) % 12;
-                let days =
-                    365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + day
-                        - 307;
-                days / 7
-            }
+            Self::Week => gregorian_day(date) / 7,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Interval;
+    use crate::date_parts;
+
+    #[test]
+    fn weekly_keys_start_on_monday_across_years_and_epoch() {
+        let week = |date| Interval::Week.date_key(date_parts(date).unwrap());
+        assert_eq!(week("0001-01-01"), week("0001-01-07"));
+        assert_ne!(week("0001-01-07"), week("0001-01-08"));
+        assert_eq!(week("1969-12-29"), week("1970-01-04"));
+        assert_ne!(week("1970-01-04"), week("1970-01-05"));
+        assert_eq!(week("2018-12-31"), week("2019-01-06"));
+        assert_ne!(week("2019-01-06"), week("2019-01-07"));
+        assert_eq!(week("9999-12-27"), week("9999-12-31"));
     }
 }
 

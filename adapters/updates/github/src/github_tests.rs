@@ -2,6 +2,7 @@ use super::*;
 use std::collections::VecDeque;
 use std::io;
 use std::sync::{Arc, Mutex};
+use std::time::UNIX_EPOCH;
 
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::json;
@@ -192,6 +193,49 @@ fn retry_after_accepts_delta_and_http_date_without_retrying_early() {
         Err(UpdateError::RateLimited { retry_after_seconds: Some(n) }) if n > 1_000_000
     ));
     assert!(script.lock().unwrap().is_empty());
+}
+
+#[test]
+fn retry_after_rejects_invalid_or_obsolete_dates_and_overflow() {
+    for value in [
+        "Fri, 01 Jan 1970 00:00:10 GMT",
+        "Tue, 29 Feb 2100 00:00:00 GMT",
+        "Mon, 31 Apr 2000 00:00:00 GMT",
+        "Thu, 01 Jan 1970 24:00:00 GMT",
+        "Thu, 01 Jan 1970 00:00:60 GMT",
+        "Wed, 31 Dec 1969 23:59:59 GMT",
+        "Thursday, 01-Jan-70 00:00:10 GMT",
+        "Thu Jan  1 00:00:10 1970",
+        "Thu, 1 Jan 1970 00:00:10 GMT",
+        "Thu, 01 Jan 1970 00:00:10 UTC",
+        "Thu, 01 Jan 1970 00:00:10 GMTx",
+        "Thu, 01 Jän 1970 00:00:10 GMT",
+        "18446744073709551616",
+        "-1",
+        "1.5",
+        "",
+    ] {
+        assert_eq!(retry_after_seconds(value, UNIX_EPOCH), None, "{value:?}");
+    }
+    assert_eq!(
+        retry_after_seconds("18446744073709551615", UNIX_EPOCH),
+        Some(u64::MAX)
+    );
+    assert_eq!(
+        retry_after_seconds("Fri, 31 Dec 9999 23:59:59 GMT", UNIX_EPOCH),
+        Some(253_402_300_799)
+    );
+
+    // Exercise every day near the library's upper year bound, including
+    // invalid dates that could otherwise roll over into year 10000.
+    for month in [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ] {
+        for day in 0..=99 {
+            let value = format!("Fri, {day:02} {month} 9999 23:59:59 GMT");
+            let _ = retry_after_seconds(&value, UNIX_EPOCH);
+        }
+    }
 }
 
 #[test]

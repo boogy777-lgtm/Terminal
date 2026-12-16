@@ -1,12 +1,7 @@
 //! AT-09/23/83 (round 8), Windows x64, Rust 1.100.1, bundled libsqlite3-sys 0.35.0.
 //! `cargo test -j 2 --locked --offline -p terminal-daemon --test activation`
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{path::Path, sync::Arc};
 use terminal_application::{
     fixture,
     journal::{Journal, JournalError, ProjectionKey, RecoveryJournal},
@@ -20,27 +15,6 @@ const SEED: [i32; 5] = [9, 21, 50, 100, 200];
 const ACTIVE: [i32; 5] = [9, 21, 50, 100, 233];
 const HISTORY: usize = 260;
 const STREAM: &str = "candles.v1:Demo:1:4:demo:4:left:4:SBER:18:fixture.daily.v1:1:2:d1";
-
-struct TestDir(PathBuf);
-impl TestDir {
-    fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "terminal-activation-{}-{nonce}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn open(path: &Path, profile: &Profile) -> Runtime<SqliteJournal> {
     Runtime::open(SqliteJournal::open(path).unwrap(), profile.clone()).unwrap()
@@ -79,8 +53,8 @@ fn reference_ema(bars: &[ClosedBar], period: usize) -> f64 {
 
 #[test]
 fn warmed_generation_is_atomically_shared_isolated_and_replayable() {
-    let dir = TestDir::new();
-    let db = dir.0.join("owner.sqlite");
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("owner.sqlite");
     let left = profile(64 * 1024 * 1024);
     let mut right = left.clone();
     right.binding.instance = "right".into();
@@ -230,7 +204,7 @@ fn warmed_generation_is_atomically_shared_isolated_and_replayable() {
     // Replay the real events without copying checkpoints. Stop after activation,
     // then make the live tail durable before attempting a stale projection commit.
     let source = SqliteJournal::open(&db).unwrap();
-    let replay_db = dir.0.join("replay.sqlite");
+    let replay_db = dir.path().join("replay.sqlite");
     let copy = SqliteJournal::open(&replay_db).unwrap();
     let mut entries = Vec::new();
     source
@@ -246,13 +220,16 @@ fn warmed_generation_is_atomically_shared_isolated_and_replayable() {
             staged.historical(before.seq).unwrap().as_ref(),
             Some(before.as_ref())
         );
-        assert_eq!(staged.pending_alerts(8).unwrap(), previous_alerts);
+        assert!(staged.pending_alerts(8).unwrap().is_empty());
     }
     let copy = SqliteJournal::open(&replay_db).unwrap();
     copy.append_events(STREAM, tail).unwrap();
     let key = ProjectionKey {
-        namespace: format!("daily-alerts.v1:{STREAM}"),
-        consumer_id: "daily.v1".into(),
+        namespace: format!(
+            "daily-alerts.v{}:{STREAM}",
+            terminal_application::snapshot::GRAPH_VERSION
+        ),
+        consumer_id: format!("daily.v{}", terminal_application::snapshot::GRAPH_VERSION),
         config_generation: left.revision,
         stream: STREAM.into(),
     };
@@ -270,18 +247,15 @@ fn warmed_generation_is_atomically_shared_isolated_and_replayable() {
         copy.checkpoint(&key, None).unwrap().unwrap().applied_cursor,
         active.seq
     );
-    assert_eq!(
-        copy.pending_outbox(&key.namespace, 8).unwrap(),
-        previous_alerts
-    );
+    assert_eq!(copy.pending_outbox(&key.namespace, 8).unwrap(), Vec::new());
     let replayed = Runtime::open(copy, left).unwrap();
     assert_eq!(encode(&replayed.snapshot().unwrap()).unwrap(), canonical);
-    assert_eq!(replayed.pending_alerts(8).unwrap(), pending);
+    assert_eq!(replayed.pending_alerts(8).unwrap(), pending[1..]);
 }
 
 #[test]
 fn owner_budget_rejects_activation_and_rollback_before_journaling_but_not_recovery() {
-    let dir = TestDir::new();
+    let dir = tempfile::tempdir().unwrap();
     // A restart may compact the history vectors to their length. This limit
     // still excludes the full history, without relying on Vec's growth factor.
     let tight = profile(16 * 1024);
@@ -299,12 +273,12 @@ fn owner_budget_rejects_activation_and_rollback_before_journaling_but_not_recove
 
     // Same budgets and actual plans: the pair fits when little history is held.
     {
-        let mut shallow = open(&dir.0.join("shallow.sqlite"), &tight);
+        let mut shallow = open(&dir.path().join("shallow.sqlite"), &tight);
         assert_eq!(shallow.ingest(&input[..1]).unwrap(), 1);
         assert_eq!(shallow.configure(1, ACTIVE.to_vec(), at).unwrap(), 2);
     }
 
-    let db = dir.0.join("owner.sqlite");
+    let db = dir.path().join("owner.sqlite");
     let durable_cursor = || SqliteJournal::open(&db).unwrap().cursor(STREAM).unwrap();
     let reject_activation = |runtime: &mut Runtime<SqliteJournal>| {
         let before = runtime.snapshot().unwrap();
