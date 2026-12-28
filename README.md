@@ -1,5 +1,11 @@
 # Trading Intelligence Terminal
 
+**Android на базе Wealthfolio** · [Спецификация](docs/Wealthfolio_Android.md) · [Критерии приёмки](docs/Wealthfolio_Android.md#tests) · [Порядок работы SWARM](docs/Wealthfolio_Android.md#run) · [Очередь](todo.md)
+
+В Terminal ведём требования и приёмку. Приложение с настраиваемой аналитикой и подключением Finam разрабатывается в [форке Wealthfolio](https://github.com/boogy777-lgtm/wealthfolio). План не подтверждает готовность APK или доступ к брокеру.
+
+## Прежнее приложение Terminal
+
 Модульный терминал анализа рынков с общим Rust-ядром и интерфейсами Desktop / Android.
 
 **FerroChart 0.8.0.** В Android откройте «График» → «Индикаторы», выберите первый блок и нажмите «+ шаг». Можно соединить до восьми блоков из каталога 30 индикаторов, например EMA → RSI → SMA. [Командная строка](apps/daemon/README.md#индикаторы-ferrochart) использует тот же расчёт. [Численные контракты и границы миграции](docs/research/FerroChart_Audit.md).
@@ -109,6 +115,8 @@
 Источник, commit и хеши импортированных файлов записаны в [workflow-source.json](docs/workflow-source.json). Проектные требования и состояние находятся в [REQUIREMENTS.md](REQUIREMENTS.md), [LAST_STATE.md](LAST_STATE.md) и [todo.md](todo.md).
 
 ## Сборка Android
+
+Команды этого раздела относятся к прежнему Terminal. Для Wealthfolio см. [сборку и проверки](docs/Wealthfolio_Android.md#run).
 
 Установите JDK 17, Rust через `rustup`, Android SDK Platform 35, Build Tools 35.0.0 и NDK 27.2.12479018. Укажите SDK через `ANDROID_HOME` или `local.properties`. Gradle Wrapper загрузит Gradle 8.9. Версия Rust и цели Android закреплены в `rust-toolchain.toml`. Из корня репозитория (Windows: `gradlew.bat` вместо `bash gradlew`):
 
