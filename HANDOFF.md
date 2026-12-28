@@ -1,3 +1,3 @@
-state_rev:49
-reason:connection-lost
-refs:P0,spec.terminal,AT-36,AT-37,AT-42,VALIDATION-66
+state_rev:166
+reason:user
+refs:SWARM-001,WF-SPEC,spec.wealthfolio,accept.wealthfolio.baseline,docs/research/WF-01.md
