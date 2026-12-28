@@ -1,13 +1,13 @@
-rev:161
-round:20
-phase:BUILD
-status:ready
+rev:163
+round:21
+phase:PLAN
+status:awaiting_user
 root:.
 source:https://github.com/boogy777-lgtm/workflow-playbook/tree/main@187af7951f51703126b1baa0a6f3b430162070f1
 storage:git:https://github.com/boogy777-lgtm/Terminal
-base:sha256:8d64d9e697fde17ae4a88ed46b95dc08f6c0ec444316432bf24ad2c6ac34da7f
-cursor:P0/FERRO-MIGRATION
+base:sha256:2e3ab18bc6d6ac4211e08c419fff8e1dc50348a85f1fc9685039c3e745dd2c90
+cursor:WF-SPEC/review
 inflight:-
-last:V265–268 verified: scheduled readiness from committed cuts, two public TQBR reference series, common saved studies on Android, 795 Rust and 51 API 35 tests. Coverage 120/254 and 84/100 unchanged.
-next:Carry verified cut readiness and age into client snapshot read models with explicit unknowns.
-block:Local commit at 135 MET; Finam plan-only. Authorized LIVE evidence unavailable.
+last:docs/Wealthfolio_Android.md. PLAN only. Verified queue, links, numerical examples and TESTS/contracts/test_coverage.py on Linux with Python 3.12.16. Legacy P0/FERRO-MIGRATION at 0e666d2 is dormant.
+next:Рассмотреть WF-SPEC и порядок работ. Первое действие после согласования запуска — SWARM-001 в форке Wealthfolio.
+block:Finam plan-only. No application changes, APK verification or account access in this round.
