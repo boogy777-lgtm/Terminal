@@ -2,10 +2,16 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::num::NonZeroU64;
 use std::process::Command;
+use std::sync::Mutex;
 
 use serde_json::json;
 use terminal_update::{OwnerBoundary, OwnerPair, StateVersions, UpdateError};
 use terminal_update_github::{FileRecoveryProfile, ProfileData, ProfilePhase};
+
+// A child forked by another test can temporarily inherit an open profile lock
+// until exec closes it. Keep profile handles and subprocess launches in this
+// test binary from overlapping. The exec'd child has its own mutex.
+static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 fn pair(build: u64, storage: u32) -> OwnerPair {
     OwnerPair {
@@ -31,6 +37,7 @@ fn data() -> ProfileData {
 // Separate process, terminated without dropping its profile/lock.
 #[test]
 fn migration_interruption_child() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(root) = std::env::var("TERMINAL_RECOVERY_TEST_CHILD") else {
         return;
     };
@@ -55,6 +62,7 @@ fn migration_interruption_child() {
 
 #[test]
 fn process_interruption_after_migration_commit_reopens_backup() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let initial = data();
     drop(FileRecoveryProfile::create(root.path(), pair(1, 1), initial.clone()).unwrap());
@@ -77,6 +85,7 @@ fn process_interruption_after_migration_commit_reopens_backup() {
 
 #[test]
 fn process_interruption_reopens_and_rolls_back_committed_events_and_user_data() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let initial = data();
     drop(FileRecoveryProfile::create(root.path(), pair(1, 1), initial.clone()).unwrap());
@@ -119,6 +128,7 @@ fn process_interruption_reopens_and_rolls_back_committed_events_and_user_data() 
 
 #[test]
 fn migration_failure_preserves_backup_and_never_opens_empty_state() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let initial = data();
     let mut profile =
@@ -139,6 +149,7 @@ fn migration_failure_preserves_backup_and_never_opens_empty_state() {
 
 #[test]
 fn migrated_profile_keeps_fields_and_live_blocked_until_verified_recovery() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let initial = data();
     let mut profile =
@@ -179,6 +190,7 @@ fn migrated_profile_keeps_fields_and_live_blocked_until_verified_recovery() {
 
 #[test]
 fn torn_tail_is_discarded_corruption_fails_closed_and_lock_is_exclusive() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let mut profile = FileRecoveryProfile::create(root.path(), pair(1, 1), data()).unwrap();
     assert!(FileRecoveryProfile::open(root.path()).is_err());
@@ -201,6 +213,7 @@ fn torn_tail_is_discarded_corruption_fails_closed_and_lock_is_exclusive() {
 
 #[test]
 fn migration_cannot_rewrite_events() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let mut profile = FileRecoveryProfile::create(root.path(), pair(1, 1), data()).unwrap();
     profile.prepare(pair(1, 1)).unwrap();
