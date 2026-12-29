@@ -39,3 +39,5 @@ E-WF-PRIVACY|При отказе записи в localStorage после пов�
 E-WF-TOOLSDATA|Матрица 159 полей покрывает 12 BT структурно; 137 синтетических проверок, 32 допуска, 105 отказов, 0 неожиданных, 49 полей связано с проекциями. Документированный доступ не равен доступу клиента.|docs/research/TOOLS-DATA.md;docs/research/tools-data/field-matrix.json|Linux Rust/Wasm, имитатор и повтор отдельных RND; реальный брокер и Android не проверены|wealthfolio/analytics
 
 E-WF-RND3|Синтетическое восстановление архива, 15 wire, 10 Rust, 15 Wasm, 4 ключа/5 ревизий SQLite, независимая сверка и повтор RND-001/002|docs/research/RND-003.md;docs/research/rnd003/stand/evidence/replay.json|FinamWeb 2c42f08b; Rust/Wasm/Linux seccomp, SQLite и Python oracle; не Android, не реальный API|wealthfolio/analytics
+
+E-WF-RND4|Семейство FUTOI отдельно от серий/OI; 54 Rust/Wasm сценария, 8 Rust, SQLite 6 ключей/7 ревизий плюс 2 OI, 6 дневных результатов независимого оракула, мост BT-10|docs/research/RND-004.md;docs/research/rnd004/stand/evidence/replay.json|MOEX docs 0443bf4, Wealthfolio upstream 8dbc50b; Linux/seccomp, SQLite и Decimal oracle; без данных биржи и Android|wealthfolio/analytics

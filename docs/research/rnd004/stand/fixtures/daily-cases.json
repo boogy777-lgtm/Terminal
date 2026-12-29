@@ -1,0 +1,177 @@
+{
+  "schema": "rnd004-daily-v1",
+  "scope": "Supplementary daily oracle; synthetic policy only, not a MOEX finality guarantee.",
+  "calendar_version": "lab-daily-v1",
+  "days": [
+    {
+      "trade_session_date": "2027-01-06",
+      "expected_slots": [
+        "2027-01-05T20:50:00Z",
+        "2027-01-05T20:55:00Z"
+      ],
+      "close_at": "2027-01-05T21:00:00Z"
+    },
+    {
+      "trade_session_date": "2027-01-07",
+      "expected_slots": [
+        "2027-01-06T20:50:00Z",
+        "2027-01-06T20:55:00Z"
+      ],
+      "close_at": "2027-01-06T21:00:00Z"
+    }
+  ],
+  "observations": [
+    {
+      "trade_session_date": "2027-01-06",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "group": "FIZ",
+      "long": 80,
+      "short_signed": -20,
+      "known_at": "2027-01-05T20:50:10Z",
+      "revision": 1
+    },
+    {
+      "trade_session_date": "2027-01-06",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "group": "YUR",
+      "long": 20,
+      "short_signed": -80,
+      "known_at": "2027-01-05T20:50:10Z",
+      "revision": 1
+    },
+    {
+      "trade_session_date": "2027-01-06",
+      "effective_at": "2027-01-05T20:55:00Z",
+      "group": "FIZ",
+      "long": 90,
+      "short_signed": -10,
+      "known_at": "2027-01-05T20:55:10Z",
+      "revision": 1
+    },
+    {
+      "trade_session_date": "2027-01-06",
+      "effective_at": "2027-01-05T20:55:00Z",
+      "group": "YUR",
+      "long": 10,
+      "short_signed": -90,
+      "known_at": "2027-01-05T20:55:20Z",
+      "revision": 1
+    },
+    {
+      "trade_session_date": "2027-01-07",
+      "effective_at": "2027-01-06T20:50:00Z",
+      "group": "FIZ",
+      "long": 92,
+      "short_signed": -8,
+      "known_at": "2027-01-06T20:50:10Z",
+      "revision": 1
+    },
+    {
+      "trade_session_date": "2027-01-07",
+      "effective_at": "2027-01-06T20:50:00Z",
+      "group": "YUR",
+      "long": 8,
+      "short_signed": -92,
+      "known_at": "2027-01-06T20:50:20Z",
+      "revision": 1
+    },
+    {
+      "trade_session_date": "2027-01-07",
+      "effective_at": "2027-01-06T20:55:00Z",
+      "group": "FIZ",
+      "long": 95,
+      "short_signed": -5,
+      "known_at": "2027-01-06T20:55:20Z",
+      "revision": 1
+    },
+    {
+      "trade_session_date": "2027-01-06",
+      "effective_at": "2027-01-05T20:55:00Z",
+      "group": "FIZ",
+      "long": 88,
+      "short_signed": -12,
+      "known_at": "2027-01-06T21:05:00Z",
+      "revision": 2
+    }
+  ],
+  "queries": [
+    {
+      "id": "day1-before-close",
+      "cutoff": "2027-01-05T20:55:30Z",
+      "group": "FIZ",
+      "trade_session_date": "2027-01-06",
+      "expected": {
+        "state": "provisional_session_open",
+        "selected_slot": "2027-01-05T20:55:00Z",
+        "net": 80,
+        "revision": 1,
+        "daily_delta": null
+      }
+    },
+    {
+      "id": "day1-final-slot",
+      "cutoff": "2027-01-05T21:00:05Z",
+      "group": "FIZ",
+      "trade_session_date": "2027-01-06",
+      "expected": {
+        "state": "complete_synthetic",
+        "selected_slot": "2027-01-05T20:55:00Z",
+        "net": 80,
+        "revision": 1,
+        "daily_delta": null
+      }
+    },
+    {
+      "id": "day2-final-not-known",
+      "cutoff": "2027-01-06T20:55:15Z",
+      "group": "FIZ",
+      "trade_session_date": "2027-01-07",
+      "expected": {
+        "state": "provisional_session_open",
+        "selected_slot": "2027-01-06T20:50:00Z",
+        "net": 84,
+        "revision": 1,
+        "daily_delta": null
+      }
+    },
+    {
+      "id": "day2-final-before-correction",
+      "cutoff": "2027-01-06T21:00:01Z",
+      "group": "FIZ",
+      "trade_session_date": "2027-01-07",
+      "expected": {
+        "state": "complete_synthetic",
+        "selected_slot": "2027-01-06T20:55:00Z",
+        "net": 90,
+        "revision": 1,
+        "daily_delta": 10
+      }
+    },
+    {
+      "id": "day2-yur-incomplete",
+      "cutoff": "2027-01-06T21:00:01Z",
+      "group": "YUR",
+      "trade_session_date": "2027-01-07",
+      "expected": {
+        "state": "incomplete_last_slot_missing",
+        "selected_slot": "2027-01-06T20:50:00Z",
+        "net": -84,
+        "revision": 1,
+        "daily_delta": null
+      }
+    },
+    {
+      "id": "day2-final-after-prior-day-correction",
+      "cutoff": "2027-01-06T21:05:00Z",
+      "group": "FIZ",
+      "trade_session_date": "2027-01-07",
+      "expected": {
+        "state": "complete_synthetic",
+        "selected_slot": "2027-01-06T20:55:00Z",
+        "net": 90,
+        "revision": 1,
+        "daily_delta": 14
+      }
+    }
+  ]
+}

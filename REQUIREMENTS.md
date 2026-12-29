@@ -72,3 +72,5 @@ wealthfolio.tools_data:Разрешено выполнить TOOLS-DATA и не�
 spec.wealthfolio.tools_data:docs/research/TOOLS-DATA.md|wealthfolio.tools_data|wealthfolio/analytics
 
 wealthfolio.rnd003:Разовое поручение на слияние PR #5 и самостоятельный RND-003 на имитаторе с исследовательским кодом/документацией/состоянием в отдельной ветке. Не изменять Legacy и Wealthfolio; WF-01 открыт; без реального API и торговых операций, новый PR не сливать без согласования.|research-material/user-request-wealthfolio-rnd003-2026-12-29.txt;docs/research/RND-003.md|wealthfolio/analytics
+
+wealthfolio.rnd004:Разовое поручение на слияние PR #6 и независимый RND-004 с исследовательским кодом/документацией/состоянием в отдельной ветке. Семейный FUTOI отдельно от серии и OI. Только синтетика, сохранить WF-01 и исходные ограничения, новый PR не сливать без согласования.|research-material/user-request-wealthfolio-rnd004-2026-12-29.txt;docs/research/RND-004.md|wealthfolio/analytics

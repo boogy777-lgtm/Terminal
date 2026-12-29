@@ -1,0 +1,1 @@
+PASS Linux seccomp. Child attempting to create an IPv4 socket terminated by SIGSYS before connect.
