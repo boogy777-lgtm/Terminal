@@ -129,4 +129,4 @@ jobs:
         working-directory: host
         run: |
           unset WEALTHFOLIO_E2E
-          cargo test --locked -p wealthfolio-core --lib finam::
+          cargo test --locked -p wealthfolio-core --lib -- finam:: secrets::tests::validate_unscoped_secret_service_id_rejects_addon_namespace
