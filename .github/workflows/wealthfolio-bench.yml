@@ -1,7 +1,7 @@
 name: Wealthfolio ARM64 bench
 on:
-  push:
-    branches: [docs/swarm-002-003-006]
+  pull_request:
+    branches: [main]
     paths:
       - .github/workflows/wealthfolio-bench.yml
       - docs/research/swarm-002-003-006/source.sha
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   apk:
-    if: github.repository == 'boogy777-lgtm/Terminal'
+    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-002-003-006' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
