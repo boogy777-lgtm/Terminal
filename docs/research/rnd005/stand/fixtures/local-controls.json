@@ -1,0 +1,560 @@
+[
+  {
+    "id": "published-per-unit",
+    "kind": "published_funding",
+    "input": {
+      "side": 1,
+      "count": 2,
+      "currency": "RUB",
+      "stage": "final",
+      "amount": "0.5",
+      "amount_unit": "rub_per_underlying",
+      "lot": 10
+    },
+    "expected": {
+      "ok": "-10"
+    }
+  },
+  {
+    "id": "published-per-contract",
+    "kind": "published_funding",
+    "input": {
+      "side": 1,
+      "count": 2,
+      "currency": "RUB",
+      "stage": "final",
+      "amount": "5",
+      "amount_unit": "rub_per_contract",
+      "lot": 10
+    },
+    "expected": {
+      "ok": "-10"
+    }
+  },
+  {
+    "id": "published-indicative",
+    "kind": "published_funding",
+    "input": {
+      "side": 1,
+      "count": 2,
+      "currency": "RUB",
+      "stage": "indicative",
+      "amount": "0.5",
+      "amount_unit": "rub_per_underlying",
+      "lot": 10
+    },
+    "expected": {
+      "ok": null
+    }
+  },
+  {
+    "id": "published-missing",
+    "kind": "published_funding",
+    "input": {
+      "side": 1,
+      "count": 2,
+      "currency": "RUB",
+      "stage": "final",
+      "amount": null,
+      "amount_unit": "rub_per_underlying",
+      "lot": 10
+    },
+    "expected": {
+      "error": "unknown_amount"
+    }
+  },
+  {
+    "id": "F04-tick-derived",
+    "kind": "sizing_ticks",
+    "input": {
+      "asset": "future",
+      "capital": "4000",
+      "risk": "2",
+      "side": 1,
+      "entry": "1000",
+      "target": "1040",
+      "stop": "980",
+      "tick": "0.5",
+      "tick_value": "5",
+      "margin": "5000"
+    },
+    "expected": {
+      "ok": [
+        "0",
+        "0",
+        "0",
+        "0"
+      ]
+    }
+  },
+  {
+    "id": "F01-tick-derived",
+    "kind": "sizing_ticks",
+    "input": {
+      "asset": "future",
+      "capital": "100000",
+      "risk": "2",
+      "side": 1,
+      "entry": "1000",
+      "target": "1040",
+      "stop": "980",
+      "tick": "0.5",
+      "tick_value": "5",
+      "margin": "5000"
+    },
+    "expected": {
+      "ok": [
+        "10",
+        "50000",
+        "4000",
+        "2000"
+      ]
+    }
+  },
+  {
+    "id": "F-off-tick",
+    "kind": "sizing_ticks",
+    "input": {
+      "asset": "future",
+      "capital": "4000",
+      "risk": "2",
+      "side": 1,
+      "entry": "1000.20",
+      "target": "1040",
+      "stop": "980",
+      "tick": "0.5",
+      "tick_value": "5",
+      "margin": "5000"
+    },
+    "expected": {
+      "error": "off_tick"
+    }
+  },
+  {
+    "id": "F-zero-tick",
+    "kind": "sizing_ticks",
+    "input": {
+      "asset": "future",
+      "capital": "4000",
+      "risk": "2",
+      "side": 1,
+      "entry": "1000",
+      "target": "1040",
+      "stop": "980",
+      "tick": "0",
+      "tick_value": "5",
+      "margin": "5000"
+    },
+    "expected": {
+      "error": "range"
+    }
+  },
+  {
+    "id": "S01-lot-derived",
+    "kind": "sizing_ticks",
+    "input": {
+      "asset": "share",
+      "capital": "100000",
+      "risk": "2",
+      "side": 1,
+      "entry": "100",
+      "target": "110",
+      "stop": "95",
+      "tick": "0.01",
+      "lot": 10
+    },
+    "expected": {
+      "ok": [
+        "40",
+        "40000",
+        "4000",
+        "2000"
+      ]
+    }
+  },
+  {
+    "id": "O-expiry-matched",
+    "kind": "option_contract",
+    "input": {
+      "underlying": "LAB-FUT",
+      "series": "LAB-MAR",
+      "expiry": "2027-03-19",
+      "as_of": "2027-01-05",
+      "exercise_at": "2027-03-19",
+      "currency": "RUB",
+      "spots": [
+        "99",
+        "100",
+        "101"
+      ],
+      "contracts": [
+        {
+          "underlying": "LAB-FUT",
+          "series": "LAB-MAR",
+          "expiry": "2027-03-19",
+          "currency": "RUB",
+          "leg": [
+            "call",
+            "90",
+            "11",
+            4,
+            "10"
+          ]
+        },
+        {
+          "underlying": "LAB-FUT",
+          "series": "LAB-MAR",
+          "expiry": "2027-03-19",
+          "currency": "RUB",
+          "leg": [
+            "put",
+            "100",
+            "4",
+            -1,
+            "10"
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "ok": [
+        "-50",
+        "0",
+        "40"
+      ]
+    }
+  },
+  {
+    "id": "O-series-refused",
+    "kind": "option_contract",
+    "input": {
+      "underlying": "LAB-FUT",
+      "series": "LAB-MAR",
+      "expiry": "2027-03-19",
+      "as_of": "2027-01-05",
+      "exercise_at": "2027-03-19",
+      "currency": "RUB",
+      "spots": [
+        "99",
+        "100",
+        "101"
+      ],
+      "contracts": [
+        {
+          "underlying": "LAB-FUT",
+          "series": "LAB-MAR",
+          "expiry": "2027-03-19",
+          "currency": "RUB",
+          "leg": [
+            "call",
+            "90",
+            "11",
+            4,
+            "10"
+          ]
+        },
+        {
+          "underlying": "LAB-FUT",
+          "series": "OTHER",
+          "expiry": "2027-03-19",
+          "currency": "RUB",
+          "leg": [
+            "put",
+            "100",
+            "4",
+            -1,
+            "10"
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "error": "series_mismatch"
+    }
+  },
+  {
+    "id": "O-past-expiry",
+    "kind": "option_contract",
+    "input": {
+      "underlying": "LAB-FUT",
+      "series": "LAB-MAR",
+      "expiry": "2027-03-19",
+      "as_of": "2027-03-20",
+      "exercise_at": "2027-03-19",
+      "currency": "RUB",
+      "spots": [
+        "99",
+        "100",
+        "101"
+      ],
+      "contracts": [
+        {
+          "underlying": "LAB-FUT",
+          "series": "LAB-MAR",
+          "expiry": "2027-03-19",
+          "currency": "RUB",
+          "leg": [
+            "call",
+            "90",
+            "11",
+            4,
+            "10"
+          ]
+        },
+        {
+          "underlying": "LAB-FUT",
+          "series": "LAB-MAR",
+          "expiry": "2027-03-19",
+          "currency": "RUB",
+          "leg": [
+            "put",
+            "100",
+            "4",
+            -1,
+            "10"
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "error": "expiry"
+    }
+  },
+  {
+    "id": "O-wrong-exercise-date",
+    "kind": "option_contract",
+    "input": {
+      "underlying": "LAB-FUT",
+      "series": "LAB-MAR",
+      "expiry": "2027-03-19",
+      "as_of": "2027-01-05",
+      "exercise_at": "2027-03-20",
+      "currency": "RUB",
+      "spots": [
+        "99",
+        "100",
+        "101"
+      ],
+      "contracts": [
+        {
+          "underlying": "LAB-FUT",
+          "series": "LAB-MAR",
+          "expiry": "2027-03-19",
+          "currency": "RUB",
+          "leg": [
+            "call",
+            "90",
+            "11",
+            4,
+            "10"
+          ]
+        },
+        {
+          "underlying": "LAB-FUT",
+          "series": "LAB-MAR",
+          "expiry": "2027-03-19",
+          "currency": "RUB",
+          "leg": [
+            "put",
+            "100",
+            "4",
+            -1,
+            "10"
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "error": "expiry"
+    }
+  },
+  {
+    "id": "B03-accrual-estimated",
+    "kind": "estimated_accrual",
+    "input": {
+      "begin": "2025-04-11",
+      "end": "2025-07-20",
+      "offer": "2025-05-31",
+      "coupon": null,
+      "previous_coupon": "20",
+      "allow_estimate": true
+    },
+    "expected": {
+      "ok": {
+        "accrued": "10",
+        "status": "estimated_previous_coupon",
+        "elapsed_days": "50",
+        "total_days": "100"
+      }
+    }
+  },
+  {
+    "id": "B-accrual-no-assumption",
+    "kind": "estimated_accrual",
+    "input": {
+      "begin": "2025-04-11",
+      "end": "2025-07-20",
+      "offer": "2025-05-31",
+      "coupon": null,
+      "previous_coupon": "20",
+      "allow_estimate": false
+    },
+    "expected": {
+      "error": "unknown_amount"
+    }
+  },
+  {
+    "id": "round-positive",
+    "kind": "display_round",
+    "input": {
+      "amount": "0.005",
+      "places": 2
+    },
+    "expected": {
+      "ok": "0.01"
+    }
+  },
+  {
+    "id": "round-negative",
+    "kind": "display_round",
+    "input": {
+      "amount": "-0.005",
+      "places": 2
+    },
+    "expected": {
+      "ok": "-0.01"
+    }
+  },
+  {
+    "id": "round-no-early",
+    "kind": "display_round",
+    "input": {
+      "amount": "1.004",
+      "places": 2
+    },
+    "expected": {
+      "ok": "1"
+    }
+  },
+  {
+    "id": "Q-overflow",
+    "kind": "sizing",
+    "input": [
+      "170141183460469231731687303715884105727",
+      "100",
+      1,
+      "100",
+      "170141183460469231731687303715884105727",
+      "99",
+      "2",
+      "1"
+    ],
+    "expected": {
+      "error": "overflow"
+    }
+  },
+  {
+    "id": "B-offer-percent",
+    "kind": "offer_price",
+    "input": {
+      "currency": "RUB",
+      "price": "101",
+      "unit": "percent_of_remaining_face",
+      "remaining_face": "800"
+    },
+    "expected": {
+      "ok": "808"
+    }
+  },
+  {
+    "id": "B-offer-cash",
+    "kind": "offer_price",
+    "input": {
+      "currency": "RUB",
+      "price": "808",
+      "unit": "cash_per_bond",
+      "remaining_face": "800"
+    },
+    "expected": {
+      "ok": "808"
+    }
+  },
+  {
+    "id": "B-offer-unit-unknown",
+    "kind": "offer_price",
+    "input": {
+      "currency": "RUB",
+      "price": "101",
+      "unit": "unknown",
+      "remaining_face": "800"
+    },
+    "expected": {
+      "error": "unit"
+    }
+  },
+  {
+    "id": "published-fractional-lot",
+    "kind": "published_funding",
+    "input": {
+      "side": 1,
+      "count": 2,
+      "currency": "RUB",
+      "stage": "final",
+      "amount": "1000",
+      "amount_unit": "rub_per_underlying",
+      "lot": "0.001"
+    },
+    "expected": {
+      "ok": "-2"
+    }
+  },
+  {
+    "id": "published-zero-lot",
+    "kind": "published_funding",
+    "input": {
+      "side": 1,
+      "count": 2,
+      "currency": "RUB",
+      "stage": "final",
+      "amount": "0.5",
+      "amount_unit": "rub_per_underlying",
+      "lot": "0"
+    },
+    "expected": {
+      "error": "range"
+    }
+  },
+  {
+    "id": "published-indicative-malformed",
+    "kind": "published_funding",
+    "input": {
+      "side": 1,
+      "count": 2,
+      "currency": "RUB",
+      "stage": "indicative",
+      "amount": "NaN",
+      "amount_unit": "rub_per_underlying",
+      "lot": 10
+    },
+    "expected": {
+      "error": "decimal"
+    }
+  },
+  {
+    "id": "rate-indicative-malformed",
+    "kind": "funding",
+    "input": {
+      "side": 1,
+      "count": 2,
+      "multiplier": "10",
+      "price": "100",
+      "rate": "NaN",
+      "rate_unit": "points",
+      "currency": "RUB",
+      "stage": "indicative"
+    },
+    "expected": {
+      "error": "decimal"
+    }
+  }
+]

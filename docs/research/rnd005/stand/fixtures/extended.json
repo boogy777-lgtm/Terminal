@@ -1,0 +1,892 @@
+{
+  "schema": "rnd005-extended-v1",
+  "scope": "Synthetic exact arithmetic normalized inputs only; no source payload, market data, account or trade.",
+  "cases": [
+    {
+      "id": "P-point-long",
+      "kind": "funding",
+      "input": {
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate": "1",
+        "rate_unit": "points",
+        "currency": "RUB",
+        "stage": "final"
+      },
+      "expected": {
+        "ok": "-20"
+      }
+    },
+    {
+      "id": "P-percent-long",
+      "kind": "funding",
+      "input": {
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate": "1",
+        "rate_unit": "percent",
+        "currency": "RUB",
+        "stage": "final"
+      },
+      "expected": {
+        "ok": "-20"
+      }
+    },
+    {
+      "id": "P-fraction-long",
+      "kind": "funding",
+      "input": {
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate": "0.01",
+        "rate_unit": "fraction",
+        "currency": "RUB",
+        "stage": "final"
+      },
+      "expected": {
+        "ok": "-20"
+      }
+    },
+    {
+      "id": "P-short",
+      "kind": "funding",
+      "input": {
+        "side": -1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate": "1",
+        "rate_unit": "points",
+        "currency": "RUB",
+        "stage": "final"
+      },
+      "expected": {
+        "ok": "20"
+      }
+    },
+    {
+      "id": "P-neg-rate",
+      "kind": "funding",
+      "input": {
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate": "-0.5",
+        "rate_unit": "points",
+        "currency": "RUB",
+        "stage": "final"
+      },
+      "expected": {
+        "ok": "10"
+      }
+    },
+    {
+      "id": "P-zero-rate",
+      "kind": "funding",
+      "input": {
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate": "0",
+        "rate_unit": "points",
+        "currency": "RUB",
+        "stage": "final"
+      },
+      "expected": {
+        "ok": "0"
+      }
+    },
+    {
+      "id": "P-indicative",
+      "kind": "funding",
+      "input": {
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate": "1",
+        "rate_unit": "points",
+        "currency": "RUB",
+        "stage": "indicative"
+      },
+      "expected": {
+        "ok": null
+      }
+    },
+    {
+      "id": "P-unknown",
+      "kind": "funding",
+      "input": {
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate": null,
+        "rate_unit": "points",
+        "currency": "RUB",
+        "stage": "final"
+      },
+      "expected": {
+        "error": "unknown_rate"
+      }
+    },
+    {
+      "id": "O01-roots",
+      "kind": "option_roots",
+      "input": {
+        "legs": [
+          [
+            "call",
+            "100",
+            "4",
+            2,
+            "10"
+          ]
+        ]
+      },
+      "expected": {
+        "ok": [
+          "104"
+        ]
+      }
+    },
+    {
+      "id": "O02-roots",
+      "kind": "option_roots",
+      "input": {
+        "legs": [
+          [
+            "call",
+            "100",
+            "4",
+            1,
+            "10"
+          ],
+          [
+            "put",
+            "100",
+            "4",
+            1,
+            "10"
+          ]
+        ]
+      },
+      "expected": {
+        "ok": [
+          "92",
+          "108"
+        ]
+      }
+    },
+    {
+      "id": "O03-roots",
+      "kind": "option_roots",
+      "input": {
+        "legs": [
+          [
+            "call",
+            "100",
+            "4",
+            1,
+            "10"
+          ],
+          [
+            "call",
+            "110",
+            "1",
+            -1,
+            "10"
+          ]
+        ]
+      },
+      "expected": {
+        "ok": [
+          "103"
+        ]
+      }
+    },
+    {
+      "id": "O06-roots",
+      "kind": "option_roots",
+      "input": {
+        "legs": [
+          [
+            "call",
+            "100",
+            "4",
+            2,
+            "10"
+          ],
+          [
+            "fut",
+            "100",
+            "0",
+            -1,
+            "10"
+          ]
+        ]
+      },
+      "expected": {
+        "ok": [
+          "92",
+          "108"
+        ]
+      }
+    },
+    {
+      "id": "O07-roots",
+      "kind": "option_roots",
+      "input": {
+        "legs": [
+          [
+            "call",
+            "90",
+            "11",
+            4,
+            "10"
+          ],
+          [
+            "put",
+            "100",
+            "4",
+            -1,
+            "10"
+          ]
+        ]
+      },
+      "expected": {
+        "ok": [
+          "100"
+        ]
+      }
+    },
+    {
+      "id": "O08-flat",
+      "kind": "option_roots",
+      "input": {
+        "legs": [
+          [
+            "call",
+            "100",
+            "0",
+            1,
+            "10"
+          ]
+        ]
+      },
+      "expected": {
+        "error": "non-isolated"
+      }
+    },
+    {
+      "id": "O-multiple-explicit",
+      "kind": "option_roots",
+      "input": {
+        "legs": [
+          [
+            "call",
+            "100",
+            "0.25",
+            1,
+            "20"
+          ]
+        ]
+      },
+      "expected": {
+        "ok": [
+          "100.25"
+        ]
+      }
+    },
+    {
+      "id": "O-zero-root",
+      "kind": "option_roots",
+      "input": {
+        "legs": [
+          [
+            "put",
+            "100",
+            "100",
+            1,
+            "10"
+          ]
+        ]
+      },
+      "expected": {
+        "ok": [
+          "0"
+        ]
+      }
+    },
+    {
+      "id": "O07-payoff-boundary",
+      "kind": "option",
+      "input": {
+        "legs": [
+          [
+            "call",
+            "90",
+            "11",
+            4,
+            "10"
+          ],
+          [
+            "put",
+            "100",
+            "4",
+            -1,
+            "10"
+          ]
+        ],
+        "spots": [
+          "99",
+          "100",
+          "101"
+        ]
+      },
+      "expected": {
+        "ok": [
+          "-50",
+          "0",
+          "40"
+        ]
+      }
+    },
+    {
+      "id": "B03-exercised-offer",
+      "kind": "bond_schedule",
+      "input": {
+        "issue": "LAB-BOND-01",
+        "currency": "RUB",
+        "nominal": "1000",
+        "events": [
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-04-11",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-04-11",
+            "amount": "200"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-05-31",
+            "amount": "10"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "offer",
+            "date": "2025-05-31",
+            "amount": "800"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-07-20",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-07-20",
+            "amount": "800"
+          }
+        ],
+        "horizon": "2025-07-20",
+        "exercised_offer": "2025-05-31"
+      },
+      "expected": {
+        "ok": {
+          "rows": [
+            {
+              "kind": "coupon",
+              "date": "2025-04-11",
+              "amount": "20",
+              "remaining": "1000"
+            },
+            {
+              "kind": "amortization",
+              "date": "2025-04-11",
+              "amount": "200",
+              "remaining": "800"
+            },
+            {
+              "kind": "coupon",
+              "date": "2025-05-31",
+              "amount": "10",
+              "remaining": "800"
+            },
+            {
+              "kind": "offer",
+              "date": "2025-05-31",
+              "amount": "800",
+              "remaining": "0"
+            }
+          ],
+          "remaining": "0"
+        }
+      }
+    },
+    {
+      "id": "B-truncate-before-offer",
+      "kind": "bond_schedule",
+      "input": {
+        "issue": "LAB-BOND-01",
+        "currency": "RUB",
+        "nominal": "1000",
+        "events": [
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-04-11",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-04-11",
+            "amount": "200"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-05-31",
+            "amount": "10"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "offer",
+            "date": "2025-05-31",
+            "amount": "800"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-07-20",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-07-20",
+            "amount": "800"
+          }
+        ],
+        "horizon": "2025-04-11",
+        "exercised_offer": null
+      },
+      "expected": {
+        "ok": {
+          "rows": [
+            {
+              "kind": "coupon",
+              "date": "2025-04-11",
+              "amount": "20",
+              "remaining": "1000"
+            },
+            {
+              "kind": "amortization",
+              "date": "2025-04-11",
+              "amount": "200",
+              "remaining": "800"
+            }
+          ],
+          "remaining": "800"
+        }
+      }
+    },
+    {
+      "id": "B-wrong-issue",
+      "kind": "bond_schedule",
+      "input": {
+        "issue": "LAB-BOND-01",
+        "currency": "RUB",
+        "nominal": "1000",
+        "events": [
+          {
+            "issue": "OTHER",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-04-11",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-04-11",
+            "amount": "200"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-05-31",
+            "amount": "10"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "offer",
+            "date": "2025-05-31",
+            "amount": "800"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-07-20",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-07-20",
+            "amount": "800"
+          }
+        ],
+        "horizon": "2025-07-20",
+        "exercised_offer": "2025-05-31"
+      },
+      "expected": {
+        "error": "issue_mismatch"
+      }
+    },
+    {
+      "id": "B-wrong-currency",
+      "kind": "bond_schedule",
+      "input": {
+        "issue": "LAB-BOND-01",
+        "currency": "RUB",
+        "nominal": "1000",
+        "events": [
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "USD",
+            "kind": "coupon",
+            "date": "2025-04-11",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-04-11",
+            "amount": "200"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-05-31",
+            "amount": "10"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "offer",
+            "date": "2025-05-31",
+            "amount": "800"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-07-20",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-07-20",
+            "amount": "800"
+          }
+        ],
+        "horizon": "2025-07-20",
+        "exercised_offer": "2025-05-31"
+      },
+      "expected": {
+        "error": "currency_mismatch"
+      }
+    },
+    {
+      "id": "B-unknown-coupon",
+      "kind": "bond_schedule",
+      "input": {
+        "issue": "LAB-BOND-01",
+        "currency": "RUB",
+        "nominal": "1000",
+        "events": [
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-04-11",
+            "amount": null
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-04-11",
+            "amount": "200"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-05-31",
+            "amount": "10"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "offer",
+            "date": "2025-05-31",
+            "amount": "800"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-07-20",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-07-20",
+            "amount": "800"
+          }
+        ],
+        "horizon": "2025-07-20",
+        "exercised_offer": "2025-05-31"
+      },
+      "expected": {
+        "error": "unknown_amount"
+      }
+    },
+    {
+      "id": "B-oversized-amortization",
+      "kind": "bond_schedule",
+      "input": {
+        "issue": "LAB-BOND-01",
+        "currency": "RUB",
+        "nominal": "1000",
+        "events": [
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-04-11",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-04-11",
+            "amount": "1200"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-05-31",
+            "amount": "10"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "offer",
+            "date": "2025-05-31",
+            "amount": "800"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "coupon",
+            "date": "2025-07-20",
+            "amount": "20"
+          },
+          {
+            "issue": "LAB-BOND-01",
+            "currency": "RUB",
+            "kind": "amortization",
+            "date": "2025-07-20",
+            "amount": "800"
+          }
+        ],
+        "horizon": "2025-07-20",
+        "exercised_offer": "2025-05-31"
+      },
+      "expected": {
+        "error": "over_amortization"
+      }
+    }
+  ],
+  "revisions": {
+    "scope": "Separate local stages and revisions. All times are synthetic, local context, not demonstrated MOEX wire fields.",
+    "observations": [
+      {
+        "instrument": "LAB-PERP",
+        "settlement_currency": "RUB",
+        "period": "2027-01-05",
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate_unit": "points",
+        "stage": "indicative",
+        "rate": "1",
+        "event_at": "2027-01-05T16:00:00Z",
+        "published_at": "2027-01-05T16:00:05Z",
+        "received_at": "2027-01-05T16:00:10Z",
+        "revision": 1
+      },
+      {
+        "instrument": "LAB-PERP",
+        "settlement_currency": "RUB",
+        "period": "2027-01-05",
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate_unit": "points",
+        "stage": "final",
+        "rate": "0.5",
+        "event_at": "2027-01-05T16:30:00Z",
+        "published_at": "2027-01-05T16:30:05Z",
+        "received_at": "2027-01-05T16:30:10Z",
+        "revision": 1
+      },
+      {
+        "instrument": "LAB-PERP",
+        "settlement_currency": "RUB",
+        "period": "2027-01-05",
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate_unit": "points",
+        "stage": "final",
+        "rate": "0.5",
+        "event_at": "2027-01-05T16:30:00Z",
+        "published_at": "2027-01-05T16:30:05Z",
+        "received_at": "2027-01-05T16:30:10Z",
+        "revision": 1
+      },
+      {
+        "instrument": "LAB-PERP",
+        "settlement_currency": "RUB",
+        "period": "2027-01-05",
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate_unit": "points",
+        "stage": "final",
+        "rate": "-0.25",
+        "event_at": "2027-01-05T16:30:00Z",
+        "published_at": "2027-01-06T08:00:00Z",
+        "received_at": "2027-01-06T08:00:02Z",
+        "revision": 2
+      },
+      {
+        "instrument": "LAB-PERP",
+        "settlement_currency": "RUB",
+        "period": "2027-01-05",
+        "side": 1,
+        "count": 2,
+        "multiplier": "10",
+        "price": "100",
+        "rate_unit": "points",
+        "stage": "final",
+        "rate": "0.5",
+        "event_at": "2027-01-05T16:30:00Z",
+        "published_at": "2027-01-05T16:30:05Z",
+        "received_at": "2027-01-05T16:30:10Z",
+        "revision": 1
+      }
+    ],
+    "queries": [
+      {
+        "cutoff": "2027-01-05T16:00:07Z",
+        "expected": {
+          "stage": null,
+          "revision": null,
+          "cash": null
+        }
+      },
+      {
+        "cutoff": "2027-01-05T16:00:10Z",
+        "expected": {
+          "stage": "indicative",
+          "revision": 1,
+          "cash": null
+        }
+      },
+      {
+        "cutoff": "2027-01-05T16:30:07Z",
+        "expected": {
+          "stage": "indicative",
+          "revision": 1,
+          "cash": null
+        }
+      },
+      {
+        "cutoff": "2027-01-05T16:30:10Z",
+        "expected": {
+          "stage": "final",
+          "revision": 1,
+          "cash": "-10"
+        }
+      },
+      {
+        "cutoff": "2027-01-06T08:00:01Z",
+        "expected": {
+          "stage": "final",
+          "revision": 1,
+          "cash": "-10"
+        }
+      },
+      {
+        "cutoff": "2027-01-06T08:00:02Z",
+        "expected": {
+          "stage": "final",
+          "revision": 2,
+          "cash": "5"
+        }
+      }
+    ],
+    "expected_unique": 3
+  }
+}
