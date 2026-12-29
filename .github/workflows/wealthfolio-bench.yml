@@ -96,3 +96,37 @@ jobs:
           path: out/
           if-no-files-found: error
           retention-days: 14
+  finam:
+    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-002-003-006' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/research/swarm-002-003-006
+      - name: Read the reviewed fork revision
+        id: source
+        run: |
+          sha=$(cat docs/research/swarm-002-003-006/source.sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: boogy777-lgtm/wealthfolio
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          path: host
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: host
+          key: wf-finam-bench
+          cache-on-failure: true
+      - name: Run the simulator and the real Rust provider registry
+        working-directory: host
+        run: |
+          unset WEALTHFOLIO_E2E
+          cargo test --locked -p wealthfolio-core --lib finam::
