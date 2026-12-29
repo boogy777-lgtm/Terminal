@@ -1,0 +1,32 @@
+{
+  "checked": [
+    "published-per-unit",
+    "published-per-contract",
+    "published-indicative",
+    "published-missing",
+    "F04-tick-derived",
+    "F01-tick-derived",
+    "F-off-tick",
+    "F-zero-tick",
+    "S01-lot-derived",
+    "O-expiry-matched",
+    "O-series-refused",
+    "O-past-expiry",
+    "O-wrong-exercise-date",
+    "B03-accrual-estimated",
+    "B-accrual-no-assumption",
+    "round-positive",
+    "round-negative",
+    "round-no-early",
+    "Q-overflow",
+    "B-offer-percent",
+    "B-offer-cash",
+    "B-offer-unit-unknown",
+    "published-fractional-lot",
+    "published-zero-lot",
+    "published-indicative-malformed",
+    "rate-indicative-malformed"
+  ],
+  "not_independently_recomputed": [],
+  "pass": true
+}

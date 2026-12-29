@@ -41,3 +41,5 @@ E-WF-TOOLSDATA|Матрица 159 полей покрывает 12 BT струк
 E-WF-RND3|Синтетическое восстановление архива, 15 wire, 10 Rust, 15 Wasm, 4 ключа/5 ревизий SQLite, независимая сверка и повтор RND-001/002|docs/research/RND-003.md;docs/research/rnd003/stand/evidence/replay.json|FinamWeb 2c42f08b; Rust/Wasm/Linux seccomp, SQLite и Python oracle; не Android, не реальный API|wealthfolio/analytics
 
 E-WF-RND4|Семейство FUTOI отдельно от серий/OI; 54 Rust/Wasm сценария, 8 Rust, SQLite 6 ключей/7 ревизий плюс 2 OI, 6 дневных результатов независимого оракула, мост BT-10|docs/research/RND-004.md;docs/research/rnd004/stand/evidence/replay.json|MOEX docs 0443bf4, Wealthfolio upstream 8dbc50b; Linux/seccomp, SQLite и Decimal oracle; без данных биржи и Android|wealthfolio/analytics
+
+E-WF-RND5|25 прежних числовых проекций, 23 extended, 26 локальных, 5 journal events/6 as-of, 85 Rust/Wasm; SQLite 3 неизменяемые версии, 6 новых BT envelope|docs/research/RND-005.md;docs/research/rnd005/stand/evidence/replay.json|Finam 2c42f08, MOEX 0443bf4, официальный guide Dec2026; Rust/Wasm/Linux seccomp, SQLite и Decimal/Fraction, только искусственные входы|wealthfolio/analytics

@@ -1,0 +1,488 @@
+{
+  "sources": {
+    "finam_sha": "2c42f08b376964c9ccaa1786ae7b858779caa0d6",
+    "moex_sha": "0443bf45286702ed91d5ee341b422bc28da04bdc",
+    "min_step_and_tier": true,
+    "price_cost_point": true,
+    "offer_unit_ambiguous": true,
+    "option_series_contract_size_multiplier_distinct": true,
+    "swaprate_field": true
+  },
+  "prior": [
+    {
+      "id": "F01",
+      "result": [
+        "10",
+        "50000",
+        "4000",
+        "2000"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "F02",
+      "result": [
+        "20",
+        "100000",
+        "4000",
+        "2000"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "F03",
+      "result": [
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "F04",
+      "result": [
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "S01",
+      "result": [
+        "40",
+        "40000",
+        "4000",
+        "2000"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "S02",
+      "result": [
+        "12",
+        "12000",
+        "120",
+        "12"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "B01",
+      "result": [
+        "10",
+        "8.7",
+        "0.909090909090909090909090909090909090909090909090909090909091"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "B02",
+      "result": [
+        "100"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "B03",
+      "result": [
+        "20",
+        "200",
+        "10",
+        "800"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "B04",
+      "result": [
+        "1053.05",
+        "1093.8965"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "O01",
+      "result": [
+        "120"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "O02",
+      "result": [
+        "20",
+        "0",
+        "0"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "O03",
+      "result": [
+        "70",
+        "0"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "O04",
+      "result": [
+        "70",
+        "0"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "O05",
+      "result": [
+        "-120",
+        "0"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "O06",
+      "result": [
+        "20",
+        "0",
+        "0"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "O07",
+      "result": [
+        "-50",
+        "0",
+        "40"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "O08",
+      "result": [
+        null
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "P01",
+      "result": [
+        "-10",
+        "-0.5",
+        "-63"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "P02",
+      "result": [
+        "10",
+        "0.5",
+        "42"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "P03",
+      "result": [
+        null,
+        null,
+        null
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "A01",
+      "result": [
+        "340000",
+        "340000"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "A02",
+      "result": [
+        "20000"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "A03",
+      "result": [
+        "340000",
+        "366332.5632771364133885221"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    },
+    {
+      "id": "A04",
+      "result": [
+        "0"
+      ],
+      "tolerance": "1e-8 per WF-Tools-Cases"
+    }
+  ],
+  "extended": [
+    {
+      "id": "P-point-long",
+      "result": {
+        "ok": "-20"
+      }
+    },
+    {
+      "id": "P-percent-long",
+      "result": {
+        "ok": "-20"
+      }
+    },
+    {
+      "id": "P-fraction-long",
+      "result": {
+        "ok": "-20"
+      }
+    },
+    {
+      "id": "P-short",
+      "result": {
+        "ok": "20"
+      }
+    },
+    {
+      "id": "P-neg-rate",
+      "result": {
+        "ok": "10"
+      }
+    },
+    {
+      "id": "P-zero-rate",
+      "result": {
+        "ok": "0"
+      }
+    },
+    {
+      "id": "P-indicative",
+      "result": {
+        "ok": null
+      }
+    },
+    {
+      "id": "P-unknown",
+      "result": {
+        "error": "unknown_rate"
+      }
+    },
+    {
+      "id": "O01-roots",
+      "result": {
+        "ok": [
+          "104"
+        ]
+      }
+    },
+    {
+      "id": "O02-roots",
+      "result": {
+        "ok": [
+          "92",
+          "108"
+        ]
+      }
+    },
+    {
+      "id": "O03-roots",
+      "result": {
+        "ok": [
+          "103"
+        ]
+      }
+    },
+    {
+      "id": "O06-roots",
+      "result": {
+        "ok": [
+          "92",
+          "108"
+        ]
+      }
+    },
+    {
+      "id": "O07-roots",
+      "result": {
+        "ok": [
+          "100"
+        ]
+      }
+    },
+    {
+      "id": "O08-flat",
+      "result": {
+        "error": "non-isolated"
+      }
+    },
+    {
+      "id": "O-multiple-explicit",
+      "result": {
+        "ok": [
+          "100.25"
+        ]
+      }
+    },
+    {
+      "id": "O-zero-root",
+      "result": {
+        "ok": [
+          "0"
+        ]
+      }
+    },
+    {
+      "id": "O07-payoff-boundary",
+      "result": {
+        "ok": [
+          "-50",
+          "0",
+          "40"
+        ]
+      }
+    },
+    {
+      "id": "B03-exercised-offer",
+      "result": {
+        "ok": {
+          "rows": [
+            {
+              "date": "2025-04-11",
+              "kind": "coupon",
+              "amount": "20",
+              "remaining": "1000"
+            },
+            {
+              "date": "2025-04-11",
+              "kind": "amortization",
+              "amount": "200",
+              "remaining": "800"
+            },
+            {
+              "date": "2025-05-31",
+              "kind": "coupon",
+              "amount": "10",
+              "remaining": "800"
+            },
+            {
+              "date": "2025-05-31",
+              "kind": "offer",
+              "amount": "800",
+              "remaining": "0"
+            }
+          ],
+          "remaining": "0"
+        }
+      }
+    },
+    {
+      "id": "B-truncate-before-offer",
+      "result": {
+        "ok": {
+          "rows": [
+            {
+              "date": "2025-04-11",
+              "kind": "coupon",
+              "amount": "20",
+              "remaining": "1000"
+            },
+            {
+              "date": "2025-04-11",
+              "kind": "amortization",
+              "amount": "200",
+              "remaining": "800"
+            }
+          ],
+          "remaining": "800"
+        }
+      }
+    },
+    {
+      "id": "B-wrong-issue",
+      "result": {
+        "error": "issue_mismatch"
+      }
+    },
+    {
+      "id": "B-wrong-currency",
+      "result": {
+        "error": "currency_mismatch"
+      }
+    },
+    {
+      "id": "B-unknown-coupon",
+      "result": {
+        "error": "unknown_amount"
+      }
+    },
+    {
+      "id": "B-oversized-amortization",
+      "result": {
+        "error": "over_amortization"
+      }
+    }
+  ],
+  "funding_journal": {
+    "unique_observations": 3,
+    "input_events": 5,
+    "queries": [
+      {
+        "cutoff": "2027-01-05T16:00:07Z",
+        "result": {
+          "stage": null,
+          "revision": null,
+          "cash": null
+        }
+      },
+      {
+        "cutoff": "2027-01-05T16:00:10Z",
+        "result": {
+          "stage": "indicative",
+          "revision": 1,
+          "cash": null
+        }
+      },
+      {
+        "cutoff": "2027-01-05T16:30:07Z",
+        "result": {
+          "stage": "indicative",
+          "revision": 1,
+          "cash": null
+        }
+      },
+      {
+        "cutoff": "2027-01-05T16:30:10Z",
+        "result": {
+          "stage": "final",
+          "revision": 1,
+          "cash": "-10"
+        }
+      },
+      {
+        "cutoff": "2027-01-06T08:00:01Z",
+        "result": {
+          "stage": "final",
+          "revision": 1,
+          "cash": "-10"
+        }
+      },
+      {
+        "cutoff": "2027-01-06T08:00:02Z",
+        "result": {
+          "stage": "final",
+          "revision": 2,
+          "cash": "5"
+        }
+      }
+    ]
+  },
+  "all_passed": true
+}

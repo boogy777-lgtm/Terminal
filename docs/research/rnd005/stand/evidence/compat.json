@@ -1,0 +1,226 @@
+{
+  "hydrated": [
+    {
+      "id": "R5.futures",
+      "tool": "BT-02",
+      "expected": "ok",
+      "row": {
+        "kind": "future_spec",
+        "source": "SYNTHETIC",
+        "board": "DEMO",
+        "instrument": "DEMO-BT-02",
+        "known_at": 1800000300,
+        "as_of": 1800000300,
+        "ttl": 86400,
+        "data": {
+          "tick": "0.5",
+          "tick_value": "5",
+          "margin": "5000",
+          "trade": "1000",
+          "currency": "RUB"
+        }
+      }
+    },
+    {
+      "id": "R5.shares",
+      "tool": "BT-03",
+      "expected": "ok",
+      "row": {
+        "kind": "share_lot",
+        "source": "SYNTHETIC",
+        "board": "DEMO",
+        "instrument": "DEMO-BT-03",
+        "known_at": 1800000300,
+        "as_of": 1800000300,
+        "ttl": 86400,
+        "data": {
+          "lot": 10,
+          "trade": "100",
+          "currency": "RUB",
+          "qty": 40
+        }
+      }
+    },
+    {
+      "id": "R5.bond_estimate",
+      "tool": "BT-04",
+      "expected": "ok",
+      "row": {
+        "kind": "bond_flow",
+        "source": "SYNTHETIC",
+        "board": "DEMO",
+        "instrument": "DEMO-BT-04",
+        "known_at": 1735689600,
+        "as_of": 1735689600,
+        "ttl": 86400,
+        "data": {
+          "face": "1000",
+          "remaining": "800",
+          "coupon": "10",
+          "amort": "0",
+          "ofr_day": "2025-05-31",
+          "pay_day": "2025-05-31",
+          "estimate": true
+        }
+      }
+    },
+    {
+      "id": "R5.option",
+      "tool": "BT-05",
+      "expected": "ok",
+      "row": {
+        "kind": "option_leg",
+        "source": "SYNTHETIC",
+        "board": "DEMO",
+        "instrument": "DEMO-BT-05",
+        "known_at": 1799107200,
+        "as_of": 1799107200,
+        "ttl": 86400,
+        "data": {
+          "strike": "90",
+          "premium": "11",
+          "multiple": "10",
+          "option": "call",
+          "expiry": 1805414400,
+          "series": "LAB-MAR"
+        }
+      }
+    },
+    {
+      "id": "R5.funding_final",
+      "tool": "BT-06",
+      "expected": "ok",
+      "row": {
+        "kind": "funding",
+        "source": "SYNTHETIC",
+        "board": "DEMO",
+        "instrument": "DEMO-BT-06",
+        "known_at": 1799222402,
+        "as_of": 1799222402,
+        "ttl": 86400,
+        "data": {
+          "fund": "-0.25",
+          "price": "100",
+          "unit": "10",
+          "count": 2,
+          "trade_day": "2027-01-05"
+        }
+      }
+    },
+    {
+      "id": "R5.savings",
+      "tool": "BT-07",
+      "expected": "ok",
+      "row": {
+        "kind": "savings",
+        "source": "SYNTHETIC",
+        "board": "DEMO",
+        "instrument": "DEMO-BT-07",
+        "known_at": 1800000300,
+        "as_of": 1800000300,
+        "ttl": 86400,
+        "data": {
+          "capital": "100000",
+          "annual": "12",
+          "monthly": "20000",
+          "term": 12,
+          "currency": "RUB"
+        }
+      }
+    }
+  ],
+  "actual": [
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "R5.futures",
+      "pass": true,
+      "tool": "BT-02"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "R5.shares",
+      "pass": true,
+      "tool": "BT-03"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "R5.bond_estimate",
+      "pass": true,
+      "tool": "BT-04"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "R5.option",
+      "pass": true,
+      "tool": "BT-05"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "R5.funding_final",
+      "pass": true,
+      "tool": "BT-06"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "R5.savings",
+      "pass": true,
+      "tool": "BT-07"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-01.valid",
+      "pass": true,
+      "tool": "BT-01"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-08.valid",
+      "pass": true,
+      "tool": "BT-08"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-09.valid",
+      "pass": true,
+      "tool": "BT-09"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-10.valid",
+      "pass": true,
+      "tool": "BT-10"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-11.valid",
+      "pass": true,
+      "tool": "BT-11"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-12.valid",
+      "pass": true,
+      "tool": "BT-12"
+    }
+  ],
+  "not_hydrated": [
+    "BT-01",
+    "BT-08",
+    "BT-09",
+    "BT-10",
+    "BT-11",
+    "BT-12"
+  ]
+}

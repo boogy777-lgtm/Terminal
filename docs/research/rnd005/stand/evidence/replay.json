@@ -1,0 +1,1328 @@
+{
+  "checks": [
+    {
+      "actual": {
+        "Ok": [
+          "10",
+          "50000",
+          "4000",
+          "2000"
+        ]
+      },
+      "id": "F01",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "20",
+          "100000",
+          "4000",
+          "2000"
+        ]
+      },
+      "id": "F02",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "id": "F03",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "id": "F04",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "40",
+          "40000",
+          "4000",
+          "2000"
+        ]
+      },
+      "id": "S01",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "12",
+          "12000",
+          "120",
+          "12"
+        ]
+      },
+      "id": "S02",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "10",
+          "8.7",
+          "10/11"
+        ]
+      },
+      "id": "B01",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "100"
+        ]
+      },
+      "id": "B02",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "20",
+          "200",
+          "10",
+          "800"
+        ]
+      },
+      "id": "B03",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "1053.05",
+          "1093.8965"
+        ]
+      },
+      "id": "B04",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "120"
+        ]
+      },
+      "id": "O01",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "20",
+          "0",
+          "0"
+        ]
+      },
+      "id": "O02",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "70",
+          "0"
+        ]
+      },
+      "id": "O03",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "70",
+          "0"
+        ]
+      },
+      "id": "O04",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "-120",
+          "0"
+        ]
+      },
+      "id": "O05",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "20",
+          "0",
+          "0"
+        ]
+      },
+      "id": "O06",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "-50",
+          "0",
+          "40"
+        ]
+      },
+      "id": "O07",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          null
+        ]
+      },
+      "id": "O08",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "-10",
+          "-0.5",
+          "-63"
+        ]
+      },
+      "id": "P01",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "10",
+          "0.5",
+          "42"
+        ]
+      },
+      "id": "P02",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          null,
+          null,
+          null
+        ]
+      },
+      "id": "P03",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "340000",
+          "340000"
+        ]
+      },
+      "id": "A01",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "20000"
+        ]
+      },
+      "id": "A02",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "340000",
+          "366332.5632771364133885221"
+        ]
+      },
+      "id": "A03",
+      "pass": true
+    },
+    {
+      "actual": {
+        "Ok": [
+          "0"
+        ]
+      },
+      "id": "A04",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "-20"
+      },
+      "id": "P-point-long",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "-20"
+      },
+      "id": "P-percent-long",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "-20"
+      },
+      "id": "P-fraction-long",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "20"
+      },
+      "id": "P-short",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "10"
+      },
+      "id": "P-neg-rate",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "0"
+      },
+      "id": "P-zero-rate",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": null
+      },
+      "id": "P-indicative",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "unknown_rate"
+      },
+      "id": "P-unknown",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "104"
+        ]
+      },
+      "id": "O01-roots",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "92",
+          "108"
+        ]
+      },
+      "id": "O02-roots",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "103"
+        ]
+      },
+      "id": "O03-roots",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "92",
+          "108"
+        ]
+      },
+      "id": "O06-roots",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "100"
+        ]
+      },
+      "id": "O07-roots",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "non-isolated"
+      },
+      "id": "O08-flat",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "100.25"
+        ]
+      },
+      "id": "O-multiple-explicit",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "0"
+        ]
+      },
+      "id": "O-zero-root",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "-50",
+          "0",
+          "40"
+        ]
+      },
+      "id": "O07-payoff-boundary",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": {
+          "remaining": "0",
+          "rows": [
+            {
+              "amount": "20",
+              "date": "2025-04-11",
+              "kind": "coupon",
+              "remaining": "1000"
+            },
+            {
+              "amount": "200",
+              "date": "2025-04-11",
+              "kind": "amortization",
+              "remaining": "800"
+            },
+            {
+              "amount": "10",
+              "date": "2025-05-31",
+              "kind": "coupon",
+              "remaining": "800"
+            },
+            {
+              "amount": "800",
+              "date": "2025-05-31",
+              "kind": "offer",
+              "remaining": "0"
+            }
+          ]
+        }
+      },
+      "id": "B03-exercised-offer",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": {
+          "remaining": "800",
+          "rows": [
+            {
+              "amount": "20",
+              "date": "2025-04-11",
+              "kind": "coupon",
+              "remaining": "1000"
+            },
+            {
+              "amount": "200",
+              "date": "2025-04-11",
+              "kind": "amortization",
+              "remaining": "800"
+            }
+          ]
+        }
+      },
+      "id": "B-truncate-before-offer",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "issue_mismatch"
+      },
+      "id": "B-wrong-issue",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "currency_mismatch"
+      },
+      "id": "B-wrong-currency",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "unknown_amount"
+      },
+      "id": "B-unknown-coupon",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "over_amortization"
+      },
+      "id": "B-oversized-amortization",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "-10"
+      },
+      "id": "published-per-unit",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "-10"
+      },
+      "id": "published-per-contract",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": null
+      },
+      "id": "published-indicative",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "unknown_amount"
+      },
+      "id": "published-missing",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "id": "F04-tick-derived",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "10",
+          "50000",
+          "4000",
+          "2000"
+        ]
+      },
+      "id": "F01-tick-derived",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "off_tick"
+      },
+      "id": "F-off-tick",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "range"
+      },
+      "id": "F-zero-tick",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "40",
+          "40000",
+          "4000",
+          "2000"
+        ]
+      },
+      "id": "S01-lot-derived",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": [
+          "-50",
+          "0",
+          "40"
+        ]
+      },
+      "id": "O-expiry-matched",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "series_mismatch"
+      },
+      "id": "O-series-refused",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "expiry"
+      },
+      "id": "O-past-expiry",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "expiry"
+      },
+      "id": "O-wrong-exercise-date",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": {
+          "accrued": "10",
+          "elapsed_days": "50",
+          "status": "estimated_previous_coupon",
+          "total_days": "100"
+        }
+      },
+      "id": "B03-accrual-estimated",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "unknown_amount"
+      },
+      "id": "B-accrual-no-assumption",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "0.01"
+      },
+      "id": "round-positive",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "-0.01"
+      },
+      "id": "round-negative",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "1"
+      },
+      "id": "round-no-early",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "overflow"
+      },
+      "id": "Q-overflow",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "808"
+      },
+      "id": "B-offer-percent",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "808"
+      },
+      "id": "B-offer-cash",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "unit"
+      },
+      "id": "B-offer-unit-unknown",
+      "pass": true
+    },
+    {
+      "actual": {
+        "ok": "-2"
+      },
+      "id": "published-fractional-lot",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "range"
+      },
+      "id": "published-zero-lot",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "decimal"
+      },
+      "id": "published-indicative-malformed",
+      "pass": true
+    },
+    {
+      "actual": {
+        "error": "decimal"
+      },
+      "id": "rate-indicative-malformed",
+      "pass": true
+    },
+    {
+      "actual": [
+        {
+          "event_at": 1799164800,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "1",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "indicative"
+          },
+          "known_at": 1799164810,
+          "published_at": 1799164805,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "indicative"
+        }
+      ],
+      "id": "revision-1",
+      "pass": true
+    },
+    {
+      "actual": [
+        {
+          "event_at": 1799166600,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "0.5",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "final"
+          },
+          "known_at": 1799166610,
+          "published_at": 1799166605,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "final"
+        }
+      ],
+      "id": "revision-2",
+      "pass": true
+    },
+    {
+      "actual": [],
+      "id": "revision-3",
+      "pass": true
+    },
+    {
+      "actual": [
+        {
+          "event_at": 1799166600,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "-0.25",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "final"
+          },
+          "known_at": 1799222402,
+          "published_at": 1799222400,
+          "revision": 2,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "final"
+        }
+      ],
+      "id": "revision-4",
+      "pass": true
+    },
+    {
+      "actual": [],
+      "id": "revision-5",
+      "pass": true
+    },
+    {
+      "actual": {
+        "cash": null,
+        "revision": null,
+        "stage": null
+      },
+      "id": "asof-1",
+      "pass": true
+    },
+    {
+      "actual": {
+        "cash": null,
+        "revision": 1,
+        "stage": "indicative"
+      },
+      "id": "asof-2",
+      "pass": true
+    },
+    {
+      "actual": {
+        "cash": null,
+        "revision": 1,
+        "stage": "indicative"
+      },
+      "id": "asof-3",
+      "pass": true
+    },
+    {
+      "actual": {
+        "cash": "-10",
+        "revision": 1,
+        "stage": "final"
+      },
+      "id": "asof-4",
+      "pass": true
+    },
+    {
+      "actual": {
+        "cash": "-10",
+        "revision": 1,
+        "stage": "final"
+      },
+      "id": "asof-5",
+      "pass": true
+    },
+    {
+      "actual": {
+        "cash": "5",
+        "revision": 2,
+        "stage": "final"
+      },
+      "id": "asof-6",
+      "pass": true
+    }
+  ],
+  "duplicate_after_reopen": true,
+  "events": [
+    {
+      "accepted": 1,
+      "index": 0,
+      "rows": [
+        {
+          "event_at": 1799164800,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "1",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "indicative"
+          },
+          "known_at": 1799164810,
+          "published_at": 1799164805,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "indicative"
+        }
+      ]
+    },
+    {
+      "accepted": 1,
+      "index": 1,
+      "rows": [
+        {
+          "event_at": 1799166600,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "0.5",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "final"
+          },
+          "known_at": 1799166610,
+          "published_at": 1799166605,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "final"
+        }
+      ]
+    },
+    {
+      "accepted": 0,
+      "index": 2,
+      "rows": []
+    },
+    {
+      "accepted": 1,
+      "index": 3,
+      "rows": [
+        {
+          "event_at": 1799166600,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "-0.25",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "final"
+          },
+          "known_at": 1799222402,
+          "published_at": 1799222400,
+          "revision": 2,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "final"
+        }
+      ]
+    },
+    {
+      "accepted": 0,
+      "index": 4,
+      "rows": []
+    }
+  ],
+  "fingerprint": "9623192063950159426",
+  "history": [
+    {
+      "event_at": 1799164800,
+      "input": {
+        "count": 2,
+        "currency": "RUB",
+        "multiplier": "10",
+        "price": "100",
+        "rate": "1",
+        "rate_unit": "points",
+        "side": 1,
+        "stage": "indicative"
+      },
+      "known_at": 1799164810,
+      "published_at": 1799164805,
+      "revision": 1,
+      "scope": {
+        "currency": "RUB",
+        "instrument": "LAB-PERP",
+        "period": "2027-01-05",
+        "profile": "LAB",
+        "scenario": "LAB-2-LONG",
+        "source": "SYNTHETIC"
+      },
+      "stage": "indicative"
+    },
+    {
+      "event_at": 1799166600,
+      "input": {
+        "count": 2,
+        "currency": "RUB",
+        "multiplier": "10",
+        "price": "100",
+        "rate": "0.5",
+        "rate_unit": "points",
+        "side": 1,
+        "stage": "final"
+      },
+      "known_at": 1799166610,
+      "published_at": 1799166605,
+      "revision": 1,
+      "scope": {
+        "currency": "RUB",
+        "instrument": "LAB-PERP",
+        "period": "2027-01-05",
+        "profile": "LAB",
+        "scenario": "LAB-2-LONG",
+        "source": "SYNTHETIC"
+      },
+      "stage": "final"
+    },
+    {
+      "event_at": 1799166600,
+      "input": {
+        "count": 2,
+        "currency": "RUB",
+        "multiplier": "10",
+        "price": "100",
+        "rate": "-0.25",
+        "rate_unit": "points",
+        "side": 1,
+        "stage": "final"
+      },
+      "known_at": 1799222402,
+      "published_at": 1799222400,
+      "revision": 2,
+      "scope": {
+        "currency": "RUB",
+        "instrument": "LAB-PERP",
+        "period": "2027-01-05",
+        "profile": "LAB",
+        "scenario": "LAB-2-LONG",
+        "source": "SYNTHETIC"
+      },
+      "stage": "final"
+    }
+  ],
+  "queries": [
+    {
+      "actual": {
+        "cash": null,
+        "revision": null,
+        "stage": null
+      },
+      "cutoff": "2027-01-05T16:00:07Z",
+      "visible": []
+    },
+    {
+      "actual": {
+        "cash": null,
+        "revision": 1,
+        "stage": "indicative"
+      },
+      "cutoff": "2027-01-05T16:00:10Z",
+      "visible": [
+        {
+          "event_at": 1799164800,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "1",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "indicative"
+          },
+          "known_at": 1799164810,
+          "published_at": 1799164805,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "indicative"
+        }
+      ]
+    },
+    {
+      "actual": {
+        "cash": null,
+        "revision": 1,
+        "stage": "indicative"
+      },
+      "cutoff": "2027-01-05T16:30:07Z",
+      "visible": [
+        {
+          "event_at": 1799164800,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "1",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "indicative"
+          },
+          "known_at": 1799164810,
+          "published_at": 1799164805,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "indicative"
+        }
+      ]
+    },
+    {
+      "actual": {
+        "cash": "-10",
+        "revision": 1,
+        "stage": "final"
+      },
+      "cutoff": "2027-01-05T16:30:10Z",
+      "visible": [
+        {
+          "event_at": 1799164800,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "1",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "indicative"
+          },
+          "known_at": 1799164810,
+          "published_at": 1799164805,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "indicative"
+        },
+        {
+          "event_at": 1799166600,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "0.5",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "final"
+          },
+          "known_at": 1799166610,
+          "published_at": 1799166605,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "final"
+        }
+      ]
+    },
+    {
+      "actual": {
+        "cash": "-10",
+        "revision": 1,
+        "stage": "final"
+      },
+      "cutoff": "2027-01-06T08:00:01Z",
+      "visible": [
+        {
+          "event_at": 1799164800,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "1",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "indicative"
+          },
+          "known_at": 1799164810,
+          "published_at": 1799164805,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "indicative"
+        },
+        {
+          "event_at": 1799166600,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "0.5",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "final"
+          },
+          "known_at": 1799166610,
+          "published_at": 1799166605,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "final"
+        }
+      ]
+    },
+    {
+      "actual": {
+        "cash": "5",
+        "revision": 2,
+        "stage": "final"
+      },
+      "cutoff": "2027-01-06T08:00:02Z",
+      "visible": [
+        {
+          "event_at": 1799164800,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "1",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "indicative"
+          },
+          "known_at": 1799164810,
+          "published_at": 1799164805,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "indicative"
+        },
+        {
+          "event_at": 1799166600,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "0.5",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "final"
+          },
+          "known_at": 1799166610,
+          "published_at": 1799166605,
+          "revision": 1,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "final"
+        },
+        {
+          "event_at": 1799166600,
+          "input": {
+            "count": 2,
+            "currency": "RUB",
+            "multiplier": "10",
+            "price": "100",
+            "rate": "-0.25",
+            "rate_unit": "points",
+            "side": 1,
+            "stage": "final"
+          },
+          "known_at": 1799222402,
+          "published_at": 1799222400,
+          "revision": 2,
+          "scope": {
+            "currency": "RUB",
+            "instrument": "LAB-PERP",
+            "period": "2027-01-05",
+            "profile": "LAB",
+            "scenario": "LAB-2-LONG",
+            "source": "SYNTHETIC"
+          },
+          "stage": "final"
+        }
+      ]
+    }
+  ]
+}
