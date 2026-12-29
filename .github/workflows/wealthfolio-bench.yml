@@ -25,10 +25,12 @@ jobs:
         include:
           - variant: SWARM
             suffix: swarm
+            mode: debug
             bench: "1"
             readonly: "0"
           - variant: Finam
             suffix: finam
+            mode: release
             bench: "0"
             readonly: "1"
     env:
@@ -77,30 +79,67 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: host
-          key: wf-arm64-bench
+          key: wf-arm64-${{ matrix.mode }}
           cache-on-failure: true
-      - name: Build the isolated debug APK
+      - name: Use Google's Maven Central mirror on this runner
+        run: |
+          # The plugin portal redirects Kotlin dependencies to Central (HTTP 429).
+          # Cover buildSrc as well as the app without editing either Gradle project.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/wealthfolio.gradle" <<'GRADLE'
+          def central = "https://maven-central.storage-download.googleapis.com/maven2/"
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = central }
+                  gradlePluginPortal()
+              }
+          }
+          beforeProject { project ->
+              project.buildscript.repositories.maven { url = central }
+              project.repositories.maven { url = central }
+          }
+          GRADLE
+      - name: Build the isolated APK
         working-directory: host
         run: |
           pnpm install --frozen-lockfile
           pnpm tauri android init --ci --skip-targets-install
           git restore -- apps/tauri/gen/android
-          pnpm tauri android build --ci --debug --apk --target aarch64 -- --locked
+          flags=()
+          if [[ "${{ matrix.mode }}" == debug ]]; then flags+=(--debug); fi
+          pnpm tauri android build --ci "${flags[@]}" --apk --target aarch64 -- --locked
       - name: Verify the signature, package, alignment and ABI
         working-directory: host
         run: |
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          mapfile -t apks < <(find apps/tauri/gen/android/app/build/outputs/apk -name '*-debug.apk')
-          test "${#apks[@]}" = 1
           mkdir -p ../out
-          cp "${apks[0]}" ../out/Wealthfolio-${{ matrix.variant }}-arm64-debug.apk
+          apk=Wealthfolio-${{ matrix.variant }}-arm64-${{ matrix.mode }}.apk
+          if [[ "${{ matrix.mode }}" == release ]]; then
+            # As in the fork's build-android.yml, use a throwaway test signature.
+            mapfile -t apks < <(find apps/tauri/gen/android/app/build/outputs/apk -name '*-release-unsigned.apk')
+            test "${#apks[@]}" = 1
+            store="$RUNNER_TEMP/finam-test.keystore"
+            trap 'rm -f "$store"' EXIT
+            export TEST_STORE_PASS
+            TEST_STORE_PASS=$(openssl rand -hex 24)
+            keytool -genkeypair -noprompt -keystore "$store" -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -alias androidtestkey -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Wealthfolio Finam CI Test"
+            "$tools/zipalign" -P 16 -f 4 "${apks[0]}" "$RUNNER_TEMP/aligned.apk"
+            "$tools/apksigner" sign --ks "$store" --ks-pass env:TEST_STORE_PASS --key-pass env:TEST_STORE_PASS --out "../out/$apk" "$RUNNER_TEMP/aligned.apk"
+            unset TEST_STORE_PASS
+            rm -f "../out/$apk.idsig"
+          else
+            mapfile -t apks < <(find apps/tauri/gen/android/app/build/outputs/apk -name '*-debug.apk')
+            test "${#apks[@]}" = 1
+            cp "${apks[0]}" "../out/$apk"
+          fi
           git rev-parse HEAD > ../out/source.sha
           cd ../out
-          apk=Wealthfolio-${{ matrix.variant }}-arm64-debug.apk
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/zipalign" -P 16 -c 4 "$apk"
           "$tools/aapt2" dump badging "$apk" > badging.txt
           grep -F "package: name='com.teymz.wealthfolio.${{ matrix.suffix }}'" badging.txt
+          grep -F "versionName='3.14.0-${{ matrix.suffix }}'" badging.txt
+          if [[ "${{ matrix.mode }}" == release ]] && grep -q '^application-debuggable' badging.txt; then exit 1; fi
           test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u)" = arm64-v8a
           sha256sum "$apk" | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
