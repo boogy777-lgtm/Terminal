@@ -1,0 +1,580 @@
+[
+  {
+    "id": "F01",
+    "family": "F",
+    "input": [
+      100000,
+      2,
+      1,
+      1000,
+      1040,
+      980,
+      10,
+      5000
+    ],
+    "expected": [
+      10,
+      50000,
+      4000,
+      2000
+    ],
+    "scope": "size, collateral or lot cost, profit and loss in RUB; no GUI/manual sizing"
+  },
+  {
+    "id": "F02",
+    "family": "F",
+    "input": [
+      100000,
+      2,
+      -1,
+      1000,
+      980,
+      1010,
+      10,
+      5000
+    ],
+    "expected": [
+      20,
+      100000,
+      4000,
+      2000
+    ],
+    "scope": "size, collateral or lot cost, profit and loss in RUB; no GUI/manual sizing"
+  },
+  {
+    "id": "F03",
+    "family": "F",
+    "input": [
+      4000,
+      2,
+      1,
+      1000,
+      1040,
+      980,
+      10,
+      5000
+    ],
+    "expected": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "scope": "size, collateral or lot cost, profit and loss in RUB; no GUI/manual sizing"
+  },
+  {
+    "id": "F04",
+    "family": "F",
+    "input": [
+      4000,
+      2,
+      1,
+      1000,
+      1040,
+      980,
+      10,
+      5000
+    ],
+    "expected": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "scope": "size, collateral or lot cost, profit and loss in RUB; no GUI/manual sizing"
+  },
+  {
+    "id": "S01",
+    "family": "S",
+    "input": [
+      100000,
+      2,
+      1,
+      100,
+      110,
+      95,
+      10,
+      1000
+    ],
+    "expected": [
+      40,
+      40000,
+      4000,
+      2000
+    ],
+    "scope": "size, collateral or lot cost, profit and loss in RUB; no GUI/manual sizing"
+  },
+  {
+    "id": "S02",
+    "family": "S",
+    "input": [
+      12000,
+      5,
+      -1,
+      100,
+      99,
+      "100.10",
+      10,
+      1000
+    ],
+    "expected": [
+      12,
+      12000,
+      120,
+      12
+    ],
+    "scope": "size, collateral or lot cost, profit and loss in RUB; no GUI/manual sizing"
+  },
+  {
+    "id": "B01",
+    "family": "B",
+    "input": {
+      "price": 1000,
+      "coupon": 100,
+      "face": 1000,
+      "taxPct": 13,
+      "years": 1
+    },
+    "expected": [
+      10,
+      "8.7",
+      "0.9090909090909090909"
+    ],
+    "scope": "one-year yield and modified duration; example cash flows, no production solver"
+  },
+  {
+    "id": "B02",
+    "family": "B",
+    "input": {
+      "cash": 1100,
+      "yieldPct": 10,
+      "face": 1000
+    },
+    "expected": [
+      100
+    ],
+    "scope": "one-period inverse clean price percent"
+  },
+  {
+    "id": "B03",
+    "family": "B",
+    "input": [
+      20,
+      20,
+      200,
+      100,
+      50
+    ],
+    "expected": [
+      20,
+      200,
+      10,
+      800
+    ],
+    "scope": "pre-offer coupon/amortization, accrued coupon and redemption on offer"
+  },
+  {
+    "id": "B04",
+    "family": "B",
+    "input": [
+      1000,
+      105,
+      "0.1",
+      2,
+      100,
+      13
+    ],
+    "expected": [
+      "1053.05",
+      "1093.8965"
+    ],
+    "scope": "cost and net payment in the specified tax model, not taxation advice"
+  },
+  {
+    "id": "O01",
+    "family": "O",
+    "input": {
+      "legs": [
+        [
+          "call",
+          100,
+          4,
+          2,
+          10
+        ]
+      ],
+      "spots": [
+        110
+      ]
+    },
+    "expected": [
+      120
+    ],
+    "scope": "payoff at listed scenario and reference roots, not a root-finding algorithm or GUI"
+  },
+  {
+    "id": "O02",
+    "family": "O",
+    "input": {
+      "legs": [
+        [
+          "call",
+          100,
+          4,
+          1,
+          10
+        ],
+        [
+          "put",
+          100,
+          4,
+          1,
+          10
+        ]
+      ],
+      "spots": [
+        90,
+        92,
+        108
+      ]
+    },
+    "expected": [
+      20,
+      0,
+      0
+    ],
+    "scope": "payoff at listed scenario and reference roots, not a root-finding algorithm or GUI"
+  },
+  {
+    "id": "O03",
+    "family": "O",
+    "input": {
+      "legs": [
+        [
+          "call",
+          100,
+          4,
+          1,
+          10
+        ],
+        [
+          "call",
+          110,
+          1,
+          -1,
+          10
+        ]
+      ],
+      "spots": [
+        110,
+        103
+      ]
+    },
+    "expected": [
+      70,
+      0
+    ],
+    "scope": "payoff at listed scenario and reference roots, not a root-finding algorithm or GUI"
+  },
+  {
+    "id": "O04",
+    "family": "O",
+    "input": {
+      "legs": [
+        [
+          "put",
+          100,
+          4,
+          1,
+          10
+        ],
+        [
+          "put",
+          90,
+          1,
+          -1,
+          10
+        ]
+      ],
+      "spots": [
+        90,
+        97
+      ]
+    },
+    "expected": [
+      70,
+      0
+    ],
+    "scope": "payoff at listed scenario and reference roots, not a root-finding algorithm or GUI"
+  },
+  {
+    "id": "O05",
+    "family": "O",
+    "input": {
+      "legs": [
+        [
+          "put",
+          100,
+          4,
+          -2,
+          10
+        ]
+      ],
+      "spots": [
+        90,
+        96
+      ]
+    },
+    "expected": [
+      -120,
+      0
+    ],
+    "scope": "payoff at listed scenario and reference roots, not a root-finding algorithm or GUI"
+  },
+  {
+    "id": "O06",
+    "family": "O",
+    "input": {
+      "legs": [
+        [
+          "call",
+          100,
+          4,
+          2,
+          10
+        ],
+        [
+          "fut",
+          100,
+          0,
+          -1,
+          10
+        ]
+      ],
+      "spots": [
+        110,
+        92,
+        108
+      ]
+    },
+    "expected": [
+      20,
+      0,
+      0
+    ],
+    "scope": "payoff at listed scenario and reference roots, not a root-finding algorithm or GUI"
+  },
+  {
+    "id": "O07",
+    "family": "O",
+    "input": {
+      "legs": [
+        [
+          "call",
+          90,
+          11,
+          4,
+          10
+        ],
+        [
+          "put",
+          100,
+          4,
+          -1,
+          10
+        ]
+      ],
+      "spots": [
+        99,
+        100,
+        101
+      ]
+    },
+    "expected": [
+      -50,
+      0,
+      40
+    ],
+    "scope": "payoff at listed scenario and reference roots, not a root-finding algorithm or GUI"
+  },
+  {
+    "id": "O08",
+    "family": "O",
+    "input": {
+      "legs": [
+        [
+          "call",
+          100,
+          0,
+          1,
+          10
+        ]
+      ],
+      "spots": [
+        110
+      ]
+    },
+    "expected": [
+      null
+    ],
+    "scope": "zero premium: no IV; not a solver/61-point curve test"
+  },
+  {
+    "id": "P01",
+    "family": "P",
+    "input": {
+      "published": [
+        [
+          "2025-01-01",
+          1
+        ],
+        [
+          "2025-01-02",
+          "-0.5"
+        ],
+        [
+          "2025-01-03",
+          0
+        ]
+      ],
+      "from": "2025-01-01",
+      "to": "2025-01-02",
+      "side": 1,
+      "count": 2,
+      "multiple": 10,
+      "price": 100
+    },
+    "expected": [
+      -10,
+      "-0.5",
+      -63
+    ],
+    "scope": "included daily observations, direction, cash and simple annualization; no exchange calendar"
+  },
+  {
+    "id": "P02",
+    "family": "P",
+    "input": {
+      "published": [
+        [
+          "2025-01-01",
+          1
+        ],
+        [
+          "2025-01-02",
+          "-0.5"
+        ],
+        [
+          "2025-01-03",
+          0
+        ]
+      ],
+      "from": "2025-01-01",
+      "to": "2025-01-03",
+      "side": -1,
+      "count": 2,
+      "multiple": 10,
+      "price": 100
+    },
+    "expected": [
+      10,
+      "0.5",
+      42
+    ],
+    "scope": "included daily observations, direction, cash and simple annualization; no exchange calendar"
+  },
+  {
+    "id": "P03",
+    "family": "P",
+    "input": {
+      "published": [
+        [
+          "2025-01-01",
+          1
+        ],
+        [
+          "2025-01-02",
+          "-0.5"
+        ],
+        [
+          "2025-01-03",
+          0
+        ]
+      ],
+      "from": "2025-01-04",
+      "to": "2025-01-05",
+      "side": 1,
+      "count": 2,
+      "multiple": 10,
+      "price": 100
+    },
+    "expected": [
+      null,
+      null,
+      null
+    ],
+    "scope": "included daily observations, direction, cash and simple annualization; no exchange calendar"
+  },
+  {
+    "id": "A01",
+    "family": "A",
+    "input": [
+      100000,
+      0,
+      20000,
+      12,
+      null
+    ],
+    "expected": [
+      340000,
+      340000
+    ],
+    "scope": "deposit after month end; no inflation or real-world rate"
+  },
+  {
+    "id": "A02",
+    "family": "A",
+    "input": [
+      100000,
+      0,
+      0,
+      12,
+      340000
+    ],
+    "expected": [
+      20000
+    ],
+    "scope": "deposit after month end; no inflation or real-world rate"
+  },
+  {
+    "id": "A03",
+    "family": "A",
+    "input": [
+      100000,
+      12,
+      20000,
+      12,
+      null
+    ],
+    "expected": [
+      340000,
+      "366332.5632771365"
+    ],
+    "scope": "deposit after month end; no inflation or real-world rate"
+  },
+  {
+    "id": "A04",
+    "family": "A",
+    "input": [
+      100000,
+      12,
+      0,
+      12,
+      50000
+    ],
+    "expected": [
+      0
+    ],
+    "scope": "deposit after month end; no inflation or real-world rate"
+  }
+]

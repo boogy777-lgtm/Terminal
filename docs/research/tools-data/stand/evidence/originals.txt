@@ -1,0 +1,5 @@
+terminal-analytics-0.1.0.zip OK
+terminal-analytics-0.1.0-source.zip OK
+RND-001.html OK
+RND-002-source.zip OK
+RND-002.html OK

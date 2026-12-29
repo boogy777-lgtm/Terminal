@@ -1,0 +1,4 @@
+test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 1.85s
+Loaded terminal-analytics 0.1.0, 19 routes, permissions after scan: ['quotes.getHistory', 'ui.navigation.navigate', 'ui.onDisable', 'ui.router.add']
+test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 3.49s
+Loaded terminal-analytics 0.1.0, 19 routes, permissions after scan: ['quotes.getHistory', 'ui.navigation.navigate', 'ui.onDisable', 'ui.router.add']

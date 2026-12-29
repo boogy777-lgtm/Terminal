@@ -1,0 +1,29 @@
+PASS seccomp: socket creation blocked (EPERM)
+
+3.14.0 e20d9f790649f0e5068ab71e74aa722a671aa266
+PASS empty: 66 migrations + 0 delta, FINAM x1 off/16 -> on/2, replay writes=0, unrelated rows unchanged
+PASS populated fork: 66 migrations + 0 delta, FINAM x1 off/16 -> on/2, replay writes=0, unrelated rows unchanged
+PASS populated fork + pre-existing FINAM: on/4 retained, manual correction and custom record intact
+PASS Diesel get_latest_quotes: D1 -> FINAM 104, same day MANUAL > provider > BROKER, new day FINAM 104.25, later same-day MOEX 108
+PASS normal + rnd002 --provider: off by default, enabled on refresh + restart, ALFA@MISX / TQBR latest=104.25 RUB, D1=100/101/104 RUB
+PASS negative control: ungated extra registers without an enabled row, static FINAM capabilities + sync ID absent
+PASS explicit history reset: FINAM error, no fallback to another source
+PASS priority: FINAM 2 < MOEX 7, FINAM 9 > MOEX 7, explicit choice overrides, NoDataForRange -> labelled MOEX
+PASS venue: XNYS / missing MIC rejected by coverage, wrong board rejected by adapter, missing mapping yields no simulated calls
+PASS independent FINAM, MOEX, CUSTOM_SCRAPER: quoted source verified, gates closed on rebuild, enabled=false persists on restart
+PASS WEALTHFOLIO_E2E=1: start + refresh omit FINAM and CUSTOM_SCRAPER despite enabled config, only MOEX fixture handles price + D1
+
+3.14.1 e449edbf8b9047f552307171e2871d4bc30c708a
+PASS empty: 67 migrations + 0 delta, FINAM x1 off/16 -> on/2, replay writes=0, unrelated rows unchanged
+PASS populated fork: 66 migrations + 1 delta, FINAM x1 off/16 -> on/2, replay writes=0, unrelated rows unchanged
+PASS populated fork + pre-existing FINAM: on/4 retained, manual correction and custom record intact
+PASS Diesel get_latest_quotes: D1 -> FINAM 104, same day MANUAL > provider > BROKER, new day FINAM 104.25, later same-day MOEX 108
+PASS normal + rnd002 --provider: off by default, enabled on refresh + restart, ALFA@MISX / TQBR latest=104.25 RUB, D1=100/101/104 RUB
+PASS negative control: ungated extra registers without an enabled row, static FINAM capabilities + sync ID absent
+PASS explicit history reset: FINAM error, no fallback to another source
+PASS priority: FINAM 2 < MOEX 7, FINAM 9 > MOEX 7, explicit choice overrides, NoDataForRange -> labelled MOEX
+PASS venue: XNYS / missing MIC rejected by coverage, wrong board rejected by adapter, missing mapping yields no simulated calls
+PASS independent FINAM, MOEX, CUSTOM_SCRAPER: quoted source verified, gates closed on rebuild, enabled=false persists on restart
+PASS WEALTHFOLIO_E2E=1: start + refresh omit FINAM and CUSTOM_SCRAPER despite enabled config, only MOEX fixture handles price + D1
+
+PASS both pinned revisions
