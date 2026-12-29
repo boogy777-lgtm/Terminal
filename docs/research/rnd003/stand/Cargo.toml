@@ -1,0 +1,19 @@
+[package]
+name = "rnd003-replay"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[lib]
+crate-type = ["rlib", "cdylib"]
+[dependencies]
+serde = {version="=1.0.230",features=["derive"]}
+serde_json="=1.0.154"
+chrono={version="=0.4.45",default-features=false,features=["std"]}
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Same SQLite stack as RND-002 registry/host experiment; no new DB engine.
+diesel={version="=2.3.14",default-features=false,features=["sqlite"],optional=true}
+libsqlite3-sys={version="=0.38.2",features=["bundled"],optional=true}
+[workspace]
+[features]
+default=["native"]
+native=["dep:diesel","dep:libsqlite3-sys"]

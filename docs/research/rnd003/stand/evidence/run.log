@@ -1,0 +1,27 @@
+   Compiling rnd003-replay v0.1.0 (<stand>)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.62s
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 10 tests
+test correction_journal_as_of ... ok
+test exact_schedule_and_delay ... ok
+test gap_no_commit_and_retry ... ok
+test late_old_request_and_context ... ok
+test numeric_and_negative_end ... ok
+test ordered_bars_and_provisional_never_signal ... ok
+test previous_rnd002_shapes_exact ... ok
+test rights_and_source_board_isolation ... ok
+test sqlite_rollback_on_second_write_and_retry ... ok
+test wire_oracle ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.30s
+PASS independent SQLite: exact 8-component identity + start; 5 immutable rows, 4 distinct starts; full OHLCV/revision/known_at equality, old vs corrected as-of, integrity_check.
+PASS calendar reference: all four slots resolve to one supplied trading-date label 2027-01-06; 21:00 scheduled break absent. Calendar label is reference data, not inferred from wire.
+    Finished `release` profile [optimized] target(s) in 0.08s
+PASS Wasm normalization: 15/15, no imports

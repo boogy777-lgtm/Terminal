@@ -1,0 +1,720 @@
+{
+  "duplicate_after_reopen": true,
+  "final": [
+    {
+      "bar": {
+        "close": 1020000,
+        "end": 1799182500,
+        "high": 1040000,
+        "low": 990000,
+        "open": 1000000,
+        "start": 1799182200,
+        "volume": 42
+      },
+      "known_at": 1799182860,
+      "revision": 1
+    },
+    {
+      "bar": {
+        "close": 1040000,
+        "end": 1799182800,
+        "high": 1050000,
+        "low": 1010000,
+        "open": 1020000,
+        "start": 1799182500,
+        "volume": 1
+      },
+      "known_at": 1799183702,
+      "revision": 2
+    },
+    {
+      "bar": {
+        "close": 1060000,
+        "end": 1799183400,
+        "high": 1070000,
+        "low": 1020000,
+        "open": 1030000,
+        "start": 1799183100,
+        "volume": 15
+      },
+      "known_at": 1799183702,
+      "revision": 1
+    },
+    {
+      "bar": {
+        "close": 1050000,
+        "end": 1799183700,
+        "high": 1080000,
+        "low": 1040000,
+        "open": 1060000,
+        "start": 1799183400,
+        "volume": 20
+      },
+      "known_at": 1799183702,
+      "revision": 1
+    }
+  ],
+  "reopened": true,
+  "transcript": [
+    {
+      "id": "initial",
+      "result": {
+        "changed": [
+          {
+            "bar": {
+              "close": 1020000,
+              "end": 1799182500,
+              "high": 1040000,
+              "low": 990000,
+              "open": 1000000,
+              "start": 1799182200,
+              "volume": 42
+            },
+            "known_at": 1799182860,
+            "revision": 1
+          },
+          {
+            "bar": {
+              "close": 1030000,
+              "end": 1799182800,
+              "high": 1050000,
+              "low": 1010000,
+              "open": 1020000,
+              "start": 1799182500,
+              "volume": 0
+            },
+            "known_at": 1799182860,
+            "revision": 1
+          }
+        ]
+      },
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1030000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 0
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        }
+      ]
+    },
+    {
+      "id": "drop",
+      "result": {
+        "missing": [
+          1799183100
+        ]
+      },
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1030000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 0
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        }
+      ]
+    },
+    {
+      "id": "reconnect",
+      "result": null,
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1030000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 0
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        }
+      ]
+    },
+    {
+      "id": "late-old",
+      "result": null,
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1030000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 0
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        }
+      ]
+    },
+    {
+      "id": "recover",
+      "result": {
+        "changed": [
+          {
+            "bar": {
+              "close": 1040000,
+              "end": 1799182800,
+              "high": 1050000,
+              "low": 1010000,
+              "open": 1020000,
+              "start": 1799182500,
+              "volume": 1
+            },
+            "known_at": 1799183702,
+            "revision": 2
+          },
+          {
+            "bar": {
+              "close": 1060000,
+              "end": 1799183400,
+              "high": 1070000,
+              "low": 1020000,
+              "open": 1030000,
+              "start": 1799183100,
+              "volume": 15
+            },
+            "known_at": 1799183702,
+            "revision": 1
+          },
+          {
+            "bar": {
+              "close": 1050000,
+              "end": 1799183700,
+              "high": 1080000,
+              "low": 1040000,
+              "open": 1060000,
+              "start": 1799183400,
+              "volume": 20
+            },
+            "known_at": 1799183702,
+            "revision": 1
+          }
+        ]
+      },
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1040000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 1
+          },
+          "known_at": 1799183702,
+          "revision": 2
+        },
+        {
+          "bar": {
+            "close": 1060000,
+            "end": 1799183400,
+            "high": 1070000,
+            "low": 1020000,
+            "open": 1030000,
+            "start": 1799183100,
+            "volume": 15
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1050000,
+            "end": 1799183700,
+            "high": 1080000,
+            "low": 1040000,
+            "open": 1060000,
+            "start": 1799183400,
+            "volume": 20
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        }
+      ]
+    },
+    {
+      "id": "duplicate",
+      "result": {
+        "changed": []
+      },
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1040000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 1
+          },
+          "known_at": 1799183702,
+          "revision": 2
+        },
+        {
+          "bar": {
+            "close": 1060000,
+            "end": 1799183400,
+            "high": 1070000,
+            "low": 1020000,
+            "open": 1030000,
+            "start": 1799183100,
+            "volume": 15
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1050000,
+            "end": 1799183700,
+            "high": 1080000,
+            "low": 1040000,
+            "open": 1060000,
+            "start": 1799183400,
+            "volume": 20
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        }
+      ]
+    },
+    {
+      "id": "uncorroborated-stream",
+      "result": null,
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1040000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 1
+          },
+          "known_at": 1799183702,
+          "revision": 2
+        },
+        {
+          "bar": {
+            "close": 1060000,
+            "end": 1799183400,
+            "high": 1070000,
+            "low": 1020000,
+            "open": 1030000,
+            "start": 1799183100,
+            "volume": 15
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1050000,
+            "end": 1799183700,
+            "high": 1080000,
+            "low": 1040000,
+            "open": 1060000,
+            "start": 1799183400,
+            "volume": 20
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        }
+      ]
+    },
+    {
+      "id": "disable",
+      "result": null,
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1040000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 1
+          },
+          "known_at": 1799183702,
+          "revision": 2
+        },
+        {
+          "bar": {
+            "close": 1060000,
+            "end": 1799183400,
+            "high": 1070000,
+            "low": 1020000,
+            "open": 1030000,
+            "start": 1799183100,
+            "volume": 15
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1050000,
+            "end": 1799183700,
+            "high": 1080000,
+            "low": 1040000,
+            "open": 1060000,
+            "start": 1799183400,
+            "volume": 20
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        }
+      ]
+    },
+    {
+      "id": "late-disabled",
+      "result": null,
+      "rows": [
+        {
+          "bar": {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          },
+          "known_at": 1799182860,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1040000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 1
+          },
+          "known_at": 1799183702,
+          "revision": 2
+        },
+        {
+          "bar": {
+            "close": 1060000,
+            "end": 1799183400,
+            "high": 1070000,
+            "low": 1020000,
+            "open": 1030000,
+            "start": 1799183100,
+            "volume": 15
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        },
+        {
+          "bar": {
+            "close": 1050000,
+            "end": 1799183700,
+            "high": 1080000,
+            "low": 1040000,
+            "open": 1060000,
+            "start": 1799183400,
+            "volume": 20
+          },
+          "known_at": 1799183702,
+          "revision": 1
+        }
+      ]
+    }
+  ],
+  "wire": [
+    {
+      "id": "wire-ws-bar",
+      "observed": {
+        "Ok": [
+          {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-rest-bar",
+      "observed": {
+        "Ok": [
+          {
+            "close": 1020000,
+            "end": 1799182500,
+            "high": 1040000,
+            "low": 990000,
+            "open": 1000000,
+            "start": 1799182200,
+            "volume": 42
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-rest-wrong-decimal",
+      "observed": {
+        "Err": "shape"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-wrong-decimal",
+      "observed": {
+        "Err": "shape"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-missing-volume",
+      "observed": {
+        "Err": "shape"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-inexact-number",
+      "observed": {
+        "Err": "shape"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-nonfinite",
+      "observed": {
+        "Err": "decimal"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-bad-ohlc",
+      "observed": {
+        "Err": "range"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-negative-volume",
+      "observed": {
+        "Err": "range"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-boundary-break",
+      "observed": {
+        "Err": "calendar"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-snap-false",
+      "observed": {
+        "Ok": [
+          {
+            "close": 1060000,
+            "end": 1799183400,
+            "high": 1070000,
+            "low": 1020000,
+            "open": 1030000,
+            "start": 1799183100,
+            "volume": 15
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-confirm-zero-vol",
+      "observed": {
+        "Ok": [
+          {
+            "close": 1030000,
+            "end": 1799182800,
+            "high": 1050000,
+            "low": 1010000,
+            "open": 1020000,
+            "start": 1799182500,
+            "volume": 0
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-other-symbol",
+      "observed": {
+        "Err": "symbol"
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-ws-quote",
+      "observed": {
+        "Ok": {
+          "ask": 1022500,
+          "ask_time": 1799182200,
+          "bid": null,
+          "bid_time": null,
+          "last": 1020000,
+          "time": 1799182500,
+          "turnover": 0,
+          "volume": 0
+        }
+      },
+      "pass": true
+    },
+    {
+      "id": "wire-rest-quote",
+      "observed": {
+        "Ok": {
+          "ask": 1022500,
+          "ask_time": 1799182200,
+          "bid": null,
+          "bid_time": null,
+          "last": 1020000,
+          "time": 1799182500,
+          "turnover": 0,
+          "volume": 0
+        }
+      },
+      "pass": true
+    }
+  ]
+}

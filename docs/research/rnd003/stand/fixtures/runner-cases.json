@@ -1,0 +1,514 @@
+{
+  "schema": "rnd003-runner-v1",
+  "sessions": [
+    {
+      "start": 1799182200,
+      "end": 1799182800,
+      "trade_date": "2027-01-06"
+    },
+    {
+      "start": 1799183100,
+      "end": 1799183700,
+      "trade_date": "2027-01-06"
+    }
+  ],
+  "cases": [
+    {
+      "id": "wire-ws-bar",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "bars": [
+          {
+            "start": 1799182200,
+            "end": 1799182500,
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wire-rest-bar",
+      "channel": "rest",
+      "transport": "REST.BarsResponse",
+      "encoding": "rest",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": {
+              "value": "100.0000"
+            },
+            "high": {
+              "value": "104"
+            },
+            "low": {
+              "value": "99"
+            },
+            "close": {
+              "value": "102"
+            },
+            "volume": {
+              "value": "42"
+            },
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "bars": [
+          {
+            "start": 1799182200,
+            "end": 1799182500,
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wire-rest-wrong-decimal",
+      "channel": "rest",
+      "transport": "REST.BarsResponse",
+      "encoding": "rest",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "unexpected_decimal_shape"
+      }
+    },
+    {
+      "id": "wire-ws-wrong-decimal",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": {
+              "value": "100.0000"
+            },
+            "high": {
+              "value": "104"
+            },
+            "low": {
+              "value": "99"
+            },
+            "close": {
+              "value": "102"
+            },
+            "volume": {
+              "value": "42"
+            },
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "unexpected_decimal_shape"
+      }
+    },
+    {
+      "id": "wire-ws-missing-volume",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "missing_required_input"
+      }
+    },
+    {
+      "id": "wire-ws-inexact-number",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": 102,
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "unexpected_decimal_shape"
+      }
+    },
+    {
+      "id": "wire-ws-nonfinite",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "NaN",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "invalid_decimal"
+      }
+    },
+    {
+      "id": "wire-ws-bad-ohlc",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "105",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "invalid_ohlc"
+      }
+    },
+    {
+      "id": "wire-ws-negative-volume",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "-1",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "negative_volume"
+      }
+    },
+    {
+      "id": "wire-ws-boundary-break",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T21:00:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "outside_session"
+      }
+    },
+    {
+      "id": "wire-ws-snap-false",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T21:05:00Z",
+            "open": "103",
+            "high": "107",
+            "low": "102",
+            "close": "106",
+            "volume": "15",
+            "is_data_snapshot": false
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "bars": [
+          {
+            "start": 1799183100,
+            "end": 1799183400,
+            "open": "103",
+            "high": "107",
+            "low": "102",
+            "close": "106",
+            "volume": "15"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wire-ws-confirm-zero-vol",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:55:00Z",
+            "open": "102",
+            "high": "105",
+            "low": "101",
+            "close": "103",
+            "volume": "0",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "bars": [
+          {
+            "start": 1799182500,
+            "end": 1799182800,
+            "open": "102",
+            "high": "105",
+            "low": "101",
+            "close": "103",
+            "volume": "0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wire-ws-other-symbol",
+      "channel": "ws",
+      "transport": "WS.SubscribeBarsResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "WRONG@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "reject",
+        "reason": "wrong_symbol"
+      }
+    },
+    {
+      "id": "wire-ws-quote",
+      "channel": "quote",
+      "transport": "WS.SubscribeQuoteResponse",
+      "encoding": "ws",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "quote": [
+          {
+            "symbol": "LAB@MISX",
+            "timestamp": "2027-01-05T20:55:00Z",
+            "last": "102",
+            "bid": "0",
+            "ask": "102.25",
+            "ask_size": "1",
+            "ask_time": "2027-01-05T20:50:00Z",
+            "volume": "0",
+            "turnover": "0",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "quote": {
+          "last": "102",
+          "bid": null,
+          "ask": "102.25",
+          "ask_time": "2027-01-05T20:50:00Z",
+          "volume": "0",
+          "turnover": "0",
+          "bid_state": "absent",
+          "bid_time": null
+        }
+      }
+    },
+    {
+      "id": "wire-rest-quote",
+      "channel": "quote",
+      "transport": "REST.QuoteResponse",
+      "encoding": "rest",
+      "symbol": "LAB@MISX",
+      "interval": 300,
+      "received_at": "2027-01-05T21:15:00Z",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "quote": {
+          "symbol": "LAB@MISX",
+          "timestamp": "2027-01-05T20:55:00Z",
+          "last": {
+            "value": "102"
+          },
+          "bid": {
+            "value": "0"
+          },
+          "ask": {
+            "value": "102.25"
+          },
+          "ask_size": {
+            "value": "1"
+          },
+          "ask_time": "2027-01-05T20:50:00Z",
+          "volume": {
+            "value": "0"
+          },
+          "turnover": {
+            "value": "0"
+          },
+          "is_data_snapshot": true
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "quote": {
+          "last": "102",
+          "bid": null,
+          "ask": "102.25",
+          "ask_time": "2027-01-05T20:50:00Z",
+          "volume": "0",
+          "turnover": "0",
+          "bid_state": "absent",
+          "bid_time": null
+        }
+      }
+    }
+  ]
+}

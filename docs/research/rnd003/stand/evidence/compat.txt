@@ -1,0 +1,2 @@
+PASS original RND-001 Wasm: no imports; D1 EMA=305/3, recovered closed sequence EMA=104.5, SMA=105. No production signal or ordering claim.
+PASS 5 original SHA; RND-002 8 masks and synthetic D1; 12 previous projections under one envelope accepted, only BT-01/12 hydrated with RND-003. Product routes/GUI not executed.

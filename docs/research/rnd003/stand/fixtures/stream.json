@@ -1,0 +1,41 @@
+[
+  {
+    "type": "EVENT",
+    "timestamp": 1798538400,
+    "event_info": {
+      "event": "HANDSHAKE_SUCCESS"
+    }
+  },
+  {
+    "type": "DATA",
+    "subscription_type": "QUOTES",
+    "timestamp": 1798538401,
+    "payload": {
+      "quote": [
+        {
+          "symbol": "ALFA@MISX",
+          "timestamp": "2026-12-29T09:45:00Z",
+          "last": "104.25"
+        }
+      ]
+    }
+  },
+  {
+    "type": "DATA",
+    "subscription_type": "BARS",
+    "timestamp": 1798538402,
+    "payload": {
+      "symbol": "ALFA@MISX",
+      "bars": [
+        {
+          "timestamp": "2026-12-29T09:40:00Z",
+          "open": "101",
+          "high": "105",
+          "low": "100",
+          "close": "104.25",
+          "volume": "780"
+        }
+      ]
+    }
+  }
+]

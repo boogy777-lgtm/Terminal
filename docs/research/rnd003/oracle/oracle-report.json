@@ -1,0 +1,268 @@
+{
+  "pinned_schema": {
+    "source_sha": "2c42f08b376964c9ccaa1786ae7b858779caa0d6",
+    "rest_decimal_object": true,
+    "ws_decimal_string": true,
+    "bar_no_wire_revision_cursor_closed": true,
+    "quote_zero_bid_is_absent": true
+  },
+  "wire_cases": [
+    {
+      "id": "wire-ws-bar",
+      "status": "ok",
+      "matched": true
+    },
+    {
+      "id": "wire-rest-bar",
+      "status": "ok",
+      "matched": true
+    },
+    {
+      "id": "wire-rest-wrong-decimal",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-wrong-decimal",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-missing-volume",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-inexact-number",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-nonfinite",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-bad-ohlc",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-negative-volume",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-boundary-break",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-snap-false",
+      "status": "ok",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-confirm-zero-vol",
+      "status": "ok",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-other-symbol",
+      "status": "reject",
+      "matched": true
+    },
+    {
+      "id": "wire-ws-quote",
+      "status": "ok",
+      "matched": true
+    },
+    {
+      "id": "wire-rest-quote",
+      "status": "ok",
+      "matched": true
+    }
+  ],
+  "rights": {
+    "eight_local_right_combinations": [
+      {
+        "configured": [
+          false,
+          false,
+          false
+        ],
+        "expected": {
+          "archive": false,
+          "stream_bars": false,
+          "stream_bbo": false,
+          "account_snapshot": false,
+          "trade": false
+        },
+        "observed": {
+          "archive": false,
+          "stream_bars": false,
+          "stream_bbo": false,
+          "account_snapshot": false,
+          "trade": false
+        }
+      },
+      {
+        "configured": [
+          false,
+          false,
+          true
+        ],
+        "expected": {
+          "archive": false,
+          "stream_bars": false,
+          "stream_bbo": false,
+          "account_snapshot": false,
+          "trade": false
+        },
+        "observed": {
+          "archive": false,
+          "stream_bars": false,
+          "stream_bbo": false,
+          "account_snapshot": false,
+          "trade": false
+        }
+      },
+      {
+        "configured": [
+          false,
+          true,
+          false
+        ],
+        "expected": {
+          "archive": false,
+          "stream_bars": true,
+          "stream_bbo": true,
+          "account_snapshot": false,
+          "trade": false
+        },
+        "observed": {
+          "archive": false,
+          "stream_bars": true,
+          "stream_bbo": true,
+          "account_snapshot": false,
+          "trade": false
+        }
+      },
+      {
+        "configured": [
+          false,
+          true,
+          true
+        ],
+        "expected": {
+          "archive": false,
+          "stream_bars": true,
+          "stream_bbo": true,
+          "account_snapshot": false,
+          "trade": false
+        },
+        "observed": {
+          "archive": false,
+          "stream_bars": true,
+          "stream_bbo": true,
+          "account_snapshot": false,
+          "trade": false
+        }
+      },
+      {
+        "configured": [
+          true,
+          false,
+          false
+        ],
+        "expected": {
+          "archive": true,
+          "stream_bars": false,
+          "stream_bbo": false,
+          "account_snapshot": false,
+          "trade": false
+        },
+        "observed": {
+          "archive": true,
+          "stream_bars": false,
+          "stream_bbo": false,
+          "account_snapshot": false,
+          "trade": false
+        }
+      },
+      {
+        "configured": [
+          true,
+          false,
+          true
+        ],
+        "expected": {
+          "archive": true,
+          "stream_bars": false,
+          "stream_bbo": false,
+          "account_snapshot": false,
+          "trade": false
+        },
+        "observed": {
+          "archive": true,
+          "stream_bars": false,
+          "stream_bbo": false,
+          "account_snapshot": false,
+          "trade": false
+        }
+      },
+      {
+        "configured": [
+          true,
+          true,
+          false
+        ],
+        "expected": {
+          "archive": true,
+          "stream_bars": true,
+          "stream_bbo": true,
+          "account_snapshot": false,
+          "trade": false
+        },
+        "observed": {
+          "archive": true,
+          "stream_bars": true,
+          "stream_bbo": true,
+          "account_snapshot": false,
+          "trade": false
+        }
+      },
+      {
+        "configured": [
+          true,
+          true,
+          true
+        ],
+        "expected": {
+          "archive": true,
+          "stream_bars": true,
+          "stream_bbo": true,
+          "account_snapshot": false,
+          "trade": false
+        },
+        "observed": {
+          "archive": true,
+          "stream_bars": true,
+          "stream_bbo": true,
+          "account_snapshot": false,
+          "trade": false
+        }
+      }
+    ],
+    "disabled_nonreadonly_missing_entitlement_and_quote_level_controls": true,
+    "note": "account permission input deliberately unused: RND-003 issues no snapshot in any case. Local policy gate and schema only."
+  },
+  "transcript": {
+    "final_rows": 4,
+    "close_at_20_55": "104",
+    "revision_at_20_55": 2,
+    "scheduled_break_not_a_gap": true,
+    "scope": "pure reference oracle; no actual SQLite, network, Finam or Android"
+  },
+  "all_passed": true
+}

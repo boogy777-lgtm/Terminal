@@ -1,0 +1,868 @@
+{
+  "schema": "rnd003-wire-v1",
+  "scope": "Decoded REST and WS payloads, not an actual wire capture or service invocation. All values, permissions, identities, sessions and timestamps are artificial.",
+  "pinned_finam": "2c42f08b376964c9ccaa1786ae7b858779caa0d6",
+  "context": {
+    "symbol": "LAB@MISX",
+    "provider": "FINAM",
+    "board": "LABB",
+    "currency": "RUB",
+    "quote_basis": "money_per_share",
+    "volume_unit": "share",
+    "interval": "TIME_FRAME_M5",
+    "timestamp_role": "bar_start_assumption_for_fixture_only",
+    "source_clock": "utc",
+    "calendar_version": "lab-v1",
+    "data_class": "synthetic"
+  },
+  "calendar": {
+    "timezone": "Europe/Moscow",
+    "interval_seconds": 300,
+    "windows": [
+      {
+        "start": "2027-01-05T20:50:00Z",
+        "end_exclusive": "2027-01-05T21:00:00Z",
+        "trade_date": "2027-01-06",
+        "session": "lab_evening"
+      },
+      {
+        "start": "2027-01-05T21:05:00Z",
+        "end_exclusive": "2027-01-05T21:15:00Z",
+        "trade_date": "2027-01-06",
+        "session": "lab_after_break"
+      }
+    ],
+    "scheduled_break": {
+      "start": "2027-01-05T21:00:00Z",
+      "end_exclusive": "2027-01-05T21:05:00Z"
+    }
+  },
+  "cases": [
+    {
+      "id": "wire-ws-bar",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "accepted_synthetic",
+        "bar": {
+          "start": "2027-01-05T20:50:00Z",
+          "end_exclusive": "2027-01-05T20:55:00Z",
+          "trade_date": "2027-01-06",
+          "open": "100.0000",
+          "high": "104",
+          "low": "99",
+          "close": "102",
+          "volume": "42",
+          "closure": "unknown_from_wire"
+        }
+      }
+    },
+    {
+      "id": "wire-rest-bar",
+      "transport": "REST.BarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": {
+              "value": "100.0000"
+            },
+            "high": {
+              "value": "104"
+            },
+            "low": {
+              "value": "99"
+            },
+            "close": {
+              "value": "102"
+            },
+            "volume": {
+              "value": "42"
+            },
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "accepted_synthetic",
+        "bar": {
+          "start": "2027-01-05T20:50:00Z",
+          "end_exclusive": "2027-01-05T20:55:00Z",
+          "trade_date": "2027-01-06",
+          "open": "100.0000",
+          "high": "104",
+          "low": "99",
+          "close": "102",
+          "volume": "42",
+          "closure": "unknown_from_wire"
+        }
+      }
+    },
+    {
+      "id": "wire-rest-wrong-decimal",
+      "transport": "REST.BarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "unexpected_decimal_shape"
+      }
+    },
+    {
+      "id": "wire-ws-wrong-decimal",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": {
+              "value": "100.0000"
+            },
+            "high": {
+              "value": "104"
+            },
+            "low": {
+              "value": "99"
+            },
+            "close": {
+              "value": "102"
+            },
+            "volume": {
+              "value": "42"
+            },
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "unexpected_decimal_shape"
+      }
+    },
+    {
+      "id": "wire-ws-missing-volume",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "missing_required_input"
+      }
+    },
+    {
+      "id": "wire-ws-inexact-number",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": 102,
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "unexpected_decimal_shape"
+      }
+    },
+    {
+      "id": "wire-ws-nonfinite",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "NaN",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "invalid_decimal"
+      }
+    },
+    {
+      "id": "wire-ws-bad-ohlc",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "105",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "invalid_ohlc"
+      }
+    },
+    {
+      "id": "wire-ws-negative-volume",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "-1",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "negative_volume"
+      }
+    },
+    {
+      "id": "wire-ws-boundary-break",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T21:00:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "outside_session"
+      }
+    },
+    {
+      "id": "wire-ws-snap-false",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T21:05:00Z",
+            "open": "103",
+            "high": "107",
+            "low": "102",
+            "close": "106",
+            "volume": "15",
+            "is_data_snapshot": false
+          }
+        ]
+      },
+      "expected": {
+        "status": "accepted_synthetic",
+        "bar": {
+          "start": "2027-01-05T21:05:00Z",
+          "end_exclusive": "2027-01-05T21:10:00Z",
+          "trade_date": "2027-01-06",
+          "open": "103",
+          "high": "107",
+          "low": "102",
+          "close": "106",
+          "volume": "15",
+          "closure": "unknown_from_wire"
+        }
+      }
+    },
+    {
+      "id": "wire-ws-confirm-zero-vol",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:55:00Z",
+            "open": "102",
+            "high": "105",
+            "low": "101",
+            "close": "103",
+            "volume": "0",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "accepted_synthetic",
+        "bar": {
+          "start": "2027-01-05T20:55:00Z",
+          "end_exclusive": "2027-01-05T21:00:00Z",
+          "trade_date": "2027-01-06",
+          "open": "102",
+          "high": "105",
+          "low": "101",
+          "close": "103",
+          "volume": "0",
+          "closure": "unknown_from_wire"
+        }
+      }
+    },
+    {
+      "id": "wire-ws-other-symbol",
+      "transport": "WS.SubscribeBarsResponse",
+      "payload": {
+        "symbol": "WRONG@MISX",
+        "bars": [
+          {
+            "timestamp": "2027-01-05T20:50:00Z",
+            "open": "100.0000",
+            "high": "104",
+            "low": "99",
+            "close": "102",
+            "volume": "42",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "wrong_symbol"
+      }
+    },
+    {
+      "id": "wire-ws-quote",
+      "transport": "WS.SubscribeQuoteResponse",
+      "payload": {
+        "quote": [
+          {
+            "symbol": "LAB@MISX",
+            "timestamp": "2027-01-05T20:55:00Z",
+            "last": "102",
+            "bid": "0",
+            "ask": "102.25",
+            "ask_size": "1",
+            "ask_time": "2027-01-05T20:50:00Z",
+            "volume": "0",
+            "turnover": "0",
+            "is_data_snapshot": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "accepted_synthetic",
+        "last": "102",
+        "bid": null,
+        "ask": "102.25",
+        "ask_time": "2027-01-05T20:50:00Z",
+        "volume": "0",
+        "turnover": "0",
+        "bid_state": "absent",
+        "bid_time": null
+      }
+    },
+    {
+      "id": "wire-rest-quote",
+      "transport": "REST.QuoteResponse",
+      "payload": {
+        "symbol": "LAB@MISX",
+        "quote": {
+          "symbol": "LAB@MISX",
+          "timestamp": "2027-01-05T20:55:00Z",
+          "last": {
+            "value": "102"
+          },
+          "bid": {
+            "value": "0"
+          },
+          "ask": {
+            "value": "102.25"
+          },
+          "ask_size": {
+            "value": "1"
+          },
+          "ask_time": "2027-01-05T20:50:00Z",
+          "volume": {
+            "value": "0"
+          },
+          "turnover": {
+            "value": "0"
+          },
+          "is_data_snapshot": true
+        }
+      },
+      "expected": {
+        "status": "accepted_synthetic",
+        "last": "102",
+        "bid": null,
+        "ask": "102.25",
+        "ask_time": "2027-01-05T20:50:00Z",
+        "volume": "0",
+        "turnover": "0",
+        "bid_state": "absent",
+        "bid_time": null
+      }
+    }
+  ],
+  "transcript": {
+    "expected_slots": [
+      "2027-01-05T20:50:00Z",
+      "2027-01-05T20:55:00Z",
+      "2027-01-05T21:05:00Z",
+      "2027-01-05T21:10:00Z"
+    ],
+    "expected_schedule_gap": [
+      "2027-01-05T21:00:00Z"
+    ],
+    "context_columns": "generation, operation, range, received_at and host_state are LOCAL in the wrapper; never send as provider fields",
+    "operations": [
+      {
+        "id": "initial",
+        "op": "archive",
+        "generation": 1,
+        "received_at": "2027-01-05T21:01:00Z",
+        "range": {
+          "start": "2027-01-05T20:50:00Z",
+          "end_exclusive": "2027-01-05T21:00:00Z"
+        },
+        "payload": {
+          "symbol": "LAB@MISX",
+          "bars": [
+            {
+              "timestamp": "2027-01-05T20:50:00Z",
+              "open": {
+                "value": "100.0000"
+              },
+              "high": {
+                "value": "104"
+              },
+              "low": {
+                "value": "99"
+              },
+              "close": {
+                "value": "102"
+              },
+              "volume": {
+                "value": "42"
+              },
+              "is_data_snapshot": true
+            },
+            {
+              "timestamp": "2027-01-05T20:55:00Z",
+              "open": {
+                "value": "102"
+              },
+              "high": {
+                "value": "105"
+              },
+              "low": {
+                "value": "101"
+              },
+              "close": {
+                "value": "103"
+              },
+              "volume": {
+                "value": "0"
+              },
+              "is_data_snapshot": true
+            }
+          ]
+        },
+        "expected": {
+          "accepted": 2,
+          "rows": 2,
+          "missing_slots": [],
+          "state": "archive_observed_not_exchange_final"
+        }
+      },
+      {
+        "id": "drop",
+        "op": "disconnect",
+        "generation": 1,
+        "received_at": "2027-01-05T21:12:00Z",
+        "expected": {
+          "rows": 2,
+          "gap_candidates": [
+            "2027-01-05T21:05:00Z"
+          ],
+          "scheduled_break_not_gap": "2027-01-05T21:00:00Z"
+        }
+      },
+      {
+        "id": "reconnect",
+        "op": "new_generation",
+        "generation": 2,
+        "received_at": "2027-01-05T21:15:00Z",
+        "expected": {
+          "rows": 2,
+          "recovery_window": {
+            "start": "2027-01-05T20:55:00Z",
+            "end_exclusive": "2027-01-05T21:15:00Z"
+          }
+        }
+      },
+      {
+        "id": "late-old",
+        "op": "stream",
+        "generation": 1,
+        "received_at": "2027-01-05T21:15:01Z",
+        "payload": {
+          "symbol": "LAB@MISX",
+          "bars": [
+            {
+              "timestamp": "2027-01-05T20:55:00Z",
+              "open": "102",
+              "high": "105",
+              "low": "101",
+              "close": "101",
+              "volume": "0",
+              "is_data_snapshot": true
+            }
+          ]
+        },
+        "expected": {
+          "accepted": 0,
+          "rows": 2,
+          "reason": "old_generation",
+          "close_at_20_55": "103"
+        }
+      },
+      {
+        "id": "recover",
+        "op": "archive",
+        "generation": 2,
+        "received_at": "2027-01-05T21:15:02Z",
+        "range": {
+          "start": "2027-01-05T20:55:00Z",
+          "end_exclusive": "2027-01-05T21:15:00Z"
+        },
+        "payload": {
+          "symbol": "LAB@MISX",
+          "bars": [
+            {
+              "timestamp": "2027-01-05T20:55:00Z",
+              "open": {
+                "value": "102"
+              },
+              "high": {
+                "value": "105"
+              },
+              "low": {
+                "value": "101"
+              },
+              "close": {
+                "value": "104"
+              },
+              "volume": {
+                "value": "1"
+              },
+              "is_data_snapshot": true
+            },
+            {
+              "timestamp": "2027-01-05T21:05:00Z",
+              "open": {
+                "value": "103"
+              },
+              "high": {
+                "value": "107"
+              },
+              "low": {
+                "value": "102"
+              },
+              "close": {
+                "value": "106"
+              },
+              "volume": {
+                "value": "15"
+              },
+              "is_data_snapshot": true
+            },
+            {
+              "timestamp": "2027-01-05T21:10:00Z",
+              "open": {
+                "value": "106"
+              },
+              "high": {
+                "value": "108"
+              },
+              "low": {
+                "value": "104"
+              },
+              "close": {
+                "value": "105"
+              },
+              "volume": {
+                "value": "20"
+              },
+              "is_data_snapshot": true
+            }
+          ]
+        },
+        "expected": {
+          "accepted": 3,
+          "rows": 4,
+          "corrections": 1,
+          "missing_slots": [],
+          "close_at_20_55": "104",
+          "local_revision_20_55": 2
+        }
+      },
+      {
+        "id": "duplicate",
+        "op": "archive",
+        "generation": 2,
+        "received_at": "2027-01-05T21:15:03Z",
+        "range": {
+          "start": "2027-01-05T20:55:00Z",
+          "end_exclusive": "2027-01-05T21:15:00Z"
+        },
+        "payload": {
+          "symbol": "LAB@MISX",
+          "bars": [
+            {
+              "timestamp": "2027-01-05T20:55:00Z",
+              "open": {
+                "value": "102"
+              },
+              "high": {
+                "value": "105"
+              },
+              "low": {
+                "value": "101"
+              },
+              "close": {
+                "value": "104"
+              },
+              "volume": {
+                "value": "1"
+              },
+              "is_data_snapshot": true
+            },
+            {
+              "timestamp": "2027-01-05T21:05:00Z",
+              "open": {
+                "value": "103"
+              },
+              "high": {
+                "value": "107"
+              },
+              "low": {
+                "value": "102"
+              },
+              "close": {
+                "value": "106"
+              },
+              "volume": {
+                "value": "15"
+              },
+              "is_data_snapshot": true
+            },
+            {
+              "timestamp": "2027-01-05T21:10:00Z",
+              "open": {
+                "value": "106"
+              },
+              "high": {
+                "value": "108"
+              },
+              "low": {
+                "value": "104"
+              },
+              "close": {
+                "value": "105"
+              },
+              "volume": {
+                "value": "20"
+              },
+              "is_data_snapshot": true
+            }
+          ]
+        },
+        "expected": {
+          "accepted": 0,
+          "rows": 4,
+          "local_revision_20_55": 2
+        }
+      },
+      {
+        "id": "uncorroborated-stream",
+        "op": "stream",
+        "generation": 2,
+        "received_at": "2027-01-05T21:15:04Z",
+        "payload": {
+          "symbol": "LAB@MISX",
+          "bars": [
+            {
+              "timestamp": "2027-01-05T20:55:00Z",
+              "open": "102",
+              "high": "105",
+              "low": "101",
+              "close": "103",
+              "volume": "0",
+              "is_data_snapshot": true
+            }
+          ]
+        },
+        "expected": {
+          "accepted": 0,
+          "rows": 4,
+          "reason": "conflict_requires_archive_reconciliation",
+          "close_at_20_55": "104"
+        }
+      },
+      {
+        "id": "disable",
+        "op": "disable",
+        "generation": 3,
+        "received_at": "2027-01-05T21:15:05Z",
+        "expected": {
+          "rows": 4,
+          "mode": "offline_fixture_only"
+        }
+      },
+      {
+        "id": "late-disabled",
+        "op": "archive",
+        "generation": 2,
+        "received_at": "2027-01-05T21:15:06Z",
+        "range": {
+          "start": "2027-01-05T20:55:00Z",
+          "end_exclusive": "2027-01-05T21:15:00Z"
+        },
+        "payload": {
+          "symbol": "LAB@MISX",
+          "bars": [
+            {
+              "timestamp": "2027-01-05T20:55:00Z",
+              "open": {
+                "value": "102"
+              },
+              "high": {
+                "value": "105"
+              },
+              "low": {
+                "value": "101"
+              },
+              "close": {
+                "value": "103"
+              },
+              "volume": {
+                "value": "0"
+              },
+              "is_data_snapshot": true
+            }
+          ]
+        },
+        "expected": {
+          "accepted": 0,
+          "rows": 4,
+          "reason": "disabled_or_old_generation",
+          "close_at_20_55": "104"
+        }
+      }
+    ],
+    "final_rows": [
+      {
+        "start": "2027-01-05T20:50:00Z",
+        "end_exclusive": "2027-01-05T20:55:00Z",
+        "trade_date": "2027-01-06",
+        "open": "100.0000",
+        "high": "104",
+        "low": "99",
+        "close": "102",
+        "volume": "42",
+        "closure": "archive_observed_not_exchange_final",
+        "local_revision": 1
+      },
+      {
+        "start": "2027-01-05T20:55:00Z",
+        "end_exclusive": "2027-01-05T21:00:00Z",
+        "trade_date": "2027-01-06",
+        "open": "102",
+        "high": "105",
+        "low": "101",
+        "close": "104",
+        "volume": "1",
+        "closure": "archive_observed_not_exchange_final",
+        "local_revision": 2
+      },
+      {
+        "start": "2027-01-05T21:05:00Z",
+        "end_exclusive": "2027-01-05T21:10:00Z",
+        "trade_date": "2027-01-06",
+        "open": "103",
+        "high": "107",
+        "low": "102",
+        "close": "106",
+        "volume": "15",
+        "closure": "archive_observed_not_exchange_final",
+        "local_revision": 1
+      },
+      {
+        "start": "2027-01-05T21:10:00Z",
+        "end_exclusive": "2027-01-05T21:15:00Z",
+        "trade_date": "2027-01-06",
+        "open": "106",
+        "high": "108",
+        "low": "104",
+        "close": "105",
+        "volume": "20",
+        "closure": "archive_observed_not_exchange_final",
+        "local_revision": 1
+      }
+    ]
+  }
+}
