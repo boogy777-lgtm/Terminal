@@ -1,13 +1,13 @@
-rev:172
-round:25
+rev:176
+round:26
 phase:PLAN
-status:awaiting_user
+status:blocked
 root:.
 source:https://github.com/boogy777-lgtm/workflow-playbook/tree/main@187af7951f51703126b1baa0a6f3b430162070f1
 storage:git:https://github.com/boogy777-lgtm/Terminal
-base:sha256:43805f3a6d738f2f9d6397b46576296b8332b80a6cbad042a0146872430c0624
-cursor:RND-001/package
+base:sha256:44892c13b16c3e2872fe2801e7512054b57e31c1da34e79d9b112881fc21133a
+cursor:SWARM-001/WF-01
 inflight:-
-last:GUI-REVIEW согласован. Аналитика в одном Add-on, подключение Finam в приложении. Проба в Chromium описана в E-WF-IFRAME. Зависимости 112 задач сохранены.
-next:По отдельному поручению выполнить RND-001 из docs/Wealthfolio_Android.md#research. Собрать устанавливаемый ZIP без изменений Wealthfolio и проверить оба маршрута. RND-002 отдельно на имитаторе.
-block:SWARM-001 остаётся B до повторного запуска без сети, пяти замеров на ARM64 и приёмки WF-01. Открыты данные BT-01…12 и закрытые правила BT-12. Реальный доступ к брокеру, торговля и слияние PR приложения не разрешены.
+last:RND-001, ZIP 0.1.0 и две цепочки проверены на Linux. RND-002 технически проверен на имитаторе. Протоколы E-WF-RND1 и E-WF-RND2 учтены в плане SWARM. Зависимости 112 задач сохранены.
+next:Выполнить оставшиеся проверки исходного APK по docs/research/WF-01.md на отдельном физическом Android ARM64 без расширения и без сети.
+block:WF-01 открыт. SWARM-001 остаётся B до автономного перезапуска, пяти запусков с 300 отсчётами PSS и приёмки пользователя. В RND-001 открыты Android и MOEX D1. Остаются вопросы о доступности данных BT-01…12 и алгоритме BT-12. Реальный счёт, торговля и слияние PR приложения не разрешены.
