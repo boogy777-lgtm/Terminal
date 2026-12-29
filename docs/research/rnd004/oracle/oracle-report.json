@@ -1,0 +1,333 @@
+{
+  "pinned_schema": {
+    "sha": "0443bf45286702ed91d5ee341b422bc28da04bdc",
+    "futoi_endpoint_family": true,
+    "unauth_15_days": true,
+    "subscription_5min": true,
+    "row_counts_int64": true,
+    "person_overlap": true,
+    "page_limit_documented": 1000
+  },
+  "events": [
+    {
+      "id": "fiz-first",
+      "accepted": 1,
+      "rejected": 0
+    },
+    {
+      "id": "yur-late",
+      "accepted": 1,
+      "rejected": 0
+    },
+    {
+      "id": "duplicate",
+      "accepted": 0,
+      "rejected": 0,
+      "duplicates": 1
+    },
+    {
+      "id": "zero-not-missing",
+      "accepted": 1,
+      "rejected": 0
+    },
+    {
+      "id": "next-slot",
+      "accepted": 2,
+      "rejected": 0
+    },
+    {
+      "id": "correction",
+      "accepted": 1,
+      "rejected": 0
+    },
+    {
+      "id": "late-old",
+      "accepted": 0,
+      "rejected": 0,
+      "duplicates": 1
+    },
+    {
+      "id": "unauthorized",
+      "accepted": 0,
+      "rejected": 1,
+      "reason": "denied"
+    },
+    {
+      "id": "wrong-series",
+      "accepted": 0,
+      "rejected": 1,
+      "reason": "wrong_scope"
+    },
+    {
+      "id": "wrong-short-sign",
+      "accepted": 0,
+      "rejected": 1,
+      "reason": "invalid_short_sign"
+    },
+    {
+      "id": "bad-pos",
+      "accepted": 0,
+      "rejected": 1,
+      "reason": "net_mismatch"
+    },
+    {
+      "id": "free-early",
+      "accepted": 0,
+      "rejected": 1,
+      "reason": "before_documented_delay_floor"
+    },
+    {
+      "id": "free-late",
+      "accepted": 1,
+      "rejected": 0
+    },
+    {
+      "id": "free-late-duplicate",
+      "accepted": 0,
+      "rejected": 0,
+      "duplicates": 1
+    }
+  ],
+  "queries": [
+    {
+      "id": "before-first-receive",
+      "result": null
+    },
+    {
+      "id": "fiz-visible",
+      "result": {
+        "long": 80,
+        "short": -20,
+        "net": 60,
+        "gross": 100,
+        "long_count": 4,
+        "short_count": 3,
+        "share": "80/100",
+        "imbalance": "60/100",
+        "revision": 1,
+        "known_at": "2027-01-05T20:50:12Z"
+      }
+    },
+    {
+      "id": "yur-not-yet",
+      "result": null
+    },
+    {
+      "id": "yur-visible",
+      "result": {
+        "long": 20,
+        "short": -80,
+        "net": -60,
+        "gross": 100,
+        "long_count": 2,
+        "short_count": 4,
+        "share": "20/100",
+        "imbalance": "-60/100",
+        "revision": 1,
+        "known_at": "2027-01-05T20:50:20Z"
+      }
+    },
+    {
+      "id": "explicit-zero",
+      "result": {
+        "long": 0,
+        "short": 0,
+        "net": 0,
+        "gross": 0,
+        "long_count": 0,
+        "short_count": 0,
+        "share": null,
+        "imbalance": null,
+        "revision": 1,
+        "known_at": "2027-01-05T20:55:11Z"
+      }
+    },
+    {
+      "id": "missing-other-group",
+      "result": null
+    },
+    {
+      "id": "before-correction",
+      "result": {
+        "long": 80,
+        "short": -20,
+        "net": 60,
+        "gross": 100,
+        "long_count": 4,
+        "short_count": 3,
+        "share": "80/100",
+        "imbalance": "60/100",
+        "revision": 1,
+        "known_at": "2027-01-05T20:50:12Z"
+      }
+    },
+    {
+      "id": "after-correction",
+      "result": {
+        "long": 85,
+        "short": -15,
+        "net": 70,
+        "gross": 100,
+        "long_count": 4,
+        "short_count": 2,
+        "share": "85/100",
+        "imbalance": "70/100",
+        "revision": 2,
+        "known_at": "2027-01-05T21:08:03Z"
+      }
+    },
+    {
+      "id": "scheduled-break",
+      "result": null
+    },
+    {
+      "id": "separate-series-no-group",
+      "result": null
+    },
+    {
+      "id": "second-series-no-group",
+      "result": null
+    },
+    {
+      "id": "free-before-floor",
+      "result": null
+    },
+    {
+      "id": "free-after-floor-before-local-receive",
+      "result": null
+    },
+    {
+      "id": "free-after-receive",
+      "result": {
+        "long": 75,
+        "short": -25,
+        "net": 50,
+        "gross": 100,
+        "long_count": 4,
+        "short_count": 3,
+        "share": "75/100",
+        "imbalance": "50/100",
+        "revision": 1,
+        "known_at": "2027-01-20T21:06:00Z"
+      }
+    }
+  ],
+  "deltas": [
+    {
+      "id": "fiz-zero-vs-previous",
+      "result": {
+        "long": -80,
+        "short": 20,
+        "net": -60
+      },
+      "explicit_gap": false
+    },
+    {
+      "id": "fiz-current-vs-zero",
+      "result": {
+        "long": 75,
+        "short": -25,
+        "net": 50
+      },
+      "explicit_gap": false
+    },
+    {
+      "id": "yur-current-vs-missing",
+      "result": null,
+      "explicit_gap": false
+    },
+    {
+      "id": "yur-current-vs-last-available",
+      "result": {
+        "long": 5,
+        "short": 5,
+        "net": 10
+      },
+      "explicit_gap": true
+    }
+  ],
+  "daily_controls": [
+    {
+      "id": "day1-before-close",
+      "result": {
+        "state": "provisional_session_open",
+        "selected_slot": "2027-01-05T20:55:00Z",
+        "net": 80,
+        "revision": 1,
+        "daily_delta": null
+      }
+    },
+    {
+      "id": "day1-final-slot",
+      "result": {
+        "state": "complete_synthetic",
+        "selected_slot": "2027-01-05T20:55:00Z",
+        "net": 80,
+        "revision": 1,
+        "daily_delta": null
+      }
+    },
+    {
+      "id": "day2-final-not-known",
+      "result": {
+        "state": "provisional_session_open",
+        "selected_slot": "2027-01-06T20:50:00Z",
+        "net": 84,
+        "revision": 1,
+        "daily_delta": null
+      }
+    },
+    {
+      "id": "day2-final-before-correction",
+      "result": {
+        "state": "complete_synthetic",
+        "selected_slot": "2027-01-06T20:55:00Z",
+        "net": 90,
+        "revision": 1,
+        "daily_delta": 10
+      }
+    },
+    {
+      "id": "day2-yur-incomplete",
+      "result": {
+        "state": "incomplete_last_slot_missing",
+        "selected_slot": "2027-01-06T20:50:00Z",
+        "net": -84,
+        "revision": 1,
+        "daily_delta": null
+      }
+    },
+    {
+      "id": "day2-final-after-prior-day-correction",
+      "result": {
+        "state": "complete_synthetic",
+        "selected_slot": "2027-01-06T20:55:00Z",
+        "net": 90,
+        "revision": 1,
+        "daily_delta": 14
+      }
+    }
+  ],
+  "negative_controls": {
+    "null-not-zero": "invalid_integer",
+    "fractional-number": "invalid_integer",
+    "i64-overflow": "invalid_integer",
+    "i32-overflow": "invalid_integer",
+    "unknown-group": "invalid_group",
+    "wrong-trading-date": "wrong_session",
+    "received-before-pub": "before_publication",
+    "missing-field": "bad_columns",
+    "negative-person-count": "negative_count",
+    "reordered-columns": "accepted_same_values",
+    "same-publication-conflict": "preserved_not_overwritten"
+  },
+  "missing": [
+    "YUR@2027-01-05T20:55:00Z"
+  ],
+  "scheduled_break_not_missing": [
+    "2027-01-05T21:00:00Z"
+  ],
+  "unique_keys": 6,
+  "immutable_revisions": 7,
+  "all_passed": true
+}

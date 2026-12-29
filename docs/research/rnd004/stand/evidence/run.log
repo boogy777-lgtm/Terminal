@@ -1,0 +1,25 @@
+   Compiling rnd004-futoi v0.1.0 (<stand>)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.08s
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+test ambiguity_and_older_changed_refused ... ok
+test independent_lanes_and_scopes ... ok
+test late_generation_and_request_context ... ok
+test normalized_precision_boundaries ... ok
+test pure_oracle ... ok
+test pure_scope_and_time ... ok
+test rollback_retry ... ok
+test shape_column_order_and_missing ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.09s
+PASS independent SQLite: 6 complete identities, 7 immutable FUTOI revisions, all source fields and known_at; OI 40 and 60 separate fixture series; as-of (14), intraday delta (4), day controls (6), per-event reason and counts match independent oracle; scheduled break not missing.
+   Compiling rnd004-futoi v0.1.0 (<stand>)
+    Finished `release` profile [optimized] target(s) in 1.94s
+PASS Wasm normalization: 54/54, no imports

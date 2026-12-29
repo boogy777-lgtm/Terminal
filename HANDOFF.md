@@ -1,3 +1,3 @@
-state_rev:180
+state_rev:182
 reason:user
-refs:RND-003,TOOLS-DATA,SWARM-001,RND-001,RND-002,E-WF-RND3,docs/research/RND-003.md,docs/research/rnd003/NEXT-RND-004.md
+refs:RND-004,RND-003,TOOLS-DATA,SWARM-001,RND-001,RND-002,E-WF-RND4,docs/research/RND-004.md,docs/research/rnd004/NEXT-RND-005.md

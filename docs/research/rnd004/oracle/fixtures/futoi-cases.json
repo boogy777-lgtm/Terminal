@@ -1,0 +1,1783 @@
+{
+  "schema": "rnd004-futoi-v1",
+  "source_sha": "0443bf45286702ed91d5ee341b422bc28da04bdc",
+  "scope": "All artificial including family, series, rights, trade dates, timezone assumption, synthetic known_at floor. No MOEX response captured.",
+  "context": {
+    "provider": "MOEX/FUTOI",
+    "family": "XZ",
+    "scope": "family",
+    "calendar_version": "lab-futoi-v1",
+    "timezone": "Europe/Moscow",
+    "assumed_offset": "+03:00",
+    "history_min_delay_days": 15,
+    "delay_semantics": "For fixture only, floor publication + 15 calendar days; published vendor text does not define precise cutoff. No fetching until individually authorized.",
+    "series": [
+      {
+        "secid": "XZH7",
+        "expiry": "2027-03-19",
+        "oi": 40
+      },
+      {
+        "secid": "XZM7",
+        "expiry": "2027-06-18",
+        "oi": 60
+      }
+    ],
+    "scope_limitation": "OI of 40 +60 on separate series is not group report, and does not justify splitting FUTOI values."
+  },
+  "wire_columns": [
+    "sess_id",
+    "seqnum",
+    "tradedate",
+    "tradetime",
+    "ticker",
+    "clgroup",
+    "pos",
+    "pos_long",
+    "pos_short",
+    "pos_long_num",
+    "pos_short_num",
+    "systime",
+    "trade_session_date"
+  ],
+  "expected_schedule": {
+    "expected_effective_at": [
+      "2027-01-05T20:50:00Z",
+      "2027-01-05T20:55:00Z",
+      "2027-01-05T21:05:00Z"
+    ],
+    "scheduled_break": [
+      "2027-01-05T21:00:00Z"
+    ],
+    "trade_session_date": "2027-01-06",
+    "missing": [
+      "YUR@2027-01-05T20:55:00Z"
+    ]
+  },
+  "events": [
+    {
+      "id": "fiz-first",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T20:50:12Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              7,
+              "2027-01-05",
+              "23:50:00",
+              "XZ",
+              "FIZ",
+              60,
+              80,
+              -20,
+              4,
+              3,
+              "2027-01-05 23:50:08",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 1,
+        "rejected": 0
+      }
+    },
+    {
+      "id": "yur-late",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T20:50:20Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              7,
+              "2027-01-05",
+              "23:50:00",
+              "XZ",
+              "YUR",
+              -60,
+              20,
+              -80,
+              2,
+              4,
+              "2027-01-05 23:50:16",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 1,
+        "rejected": 0
+      }
+    },
+    {
+      "id": "duplicate",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T20:50:22Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              7,
+              "2027-01-05",
+              "23:50:00",
+              "XZ",
+              "FIZ",
+              60,
+              80,
+              -20,
+              4,
+              3,
+              "2027-01-05 23:50:08",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 0,
+        "rejected": 0,
+        "duplicates": 1
+      }
+    },
+    {
+      "id": "zero-not-missing",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T20:55:11Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              8,
+              "2027-01-05",
+              "23:55:00",
+              "XZ",
+              "FIZ",
+              0,
+              0,
+              0,
+              0,
+              0,
+              "2027-01-05 23:55:08",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 1,
+        "rejected": 0
+      }
+    },
+    {
+      "id": "next-slot",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T21:05:10Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZ",
+              "FIZ",
+              50,
+              75,
+              -25,
+              4,
+              3,
+              "2027-01-06 00:05:06",
+              "2027-01-06"
+            ],
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZ",
+              "YUR",
+              -50,
+              25,
+              -75,
+              2,
+              4,
+              "2027-01-06 00:05:07",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 2,
+        "rejected": 0
+      }
+    },
+    {
+      "id": "correction",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T21:08:03Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              7,
+              "2027-01-05",
+              "23:50:00",
+              "XZ",
+              "FIZ",
+              70,
+              85,
+              -15,
+              4,
+              2,
+              "2027-01-06 00:08:00",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 1,
+        "rejected": 0
+      }
+    },
+    {
+      "id": "late-old",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T21:08:07Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              7,
+              "2027-01-05",
+              "23:50:00",
+              "XZ",
+              "FIZ",
+              60,
+              80,
+              -20,
+              4,
+              3,
+              "2027-01-05 23:50:08",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 0,
+        "rejected": 0,
+        "duplicates": 1
+      }
+    },
+    {
+      "id": "unauthorized",
+      "channel": "apim",
+      "entitled": false,
+      "received_at": "2027-01-05T21:08:10Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZ",
+              "FIZ",
+              50,
+              75,
+              -25,
+              4,
+              3,
+              "2027-01-06 00:05:06",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 0,
+        "rejected": 1,
+        "reason": "denied"
+      }
+    },
+    {
+      "id": "wrong-series",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T21:08:15Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZH7",
+              "FIZ",
+              50,
+              75,
+              -25,
+              4,
+              3,
+              "2027-01-06 00:05:06",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 0,
+        "rejected": 1,
+        "reason": "wrong_scope"
+      }
+    },
+    {
+      "id": "wrong-short-sign",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T21:08:20Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZ",
+              "FIZ",
+              100,
+              75,
+              25,
+              4,
+              3,
+              "2027-01-06 00:05:06",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 0,
+        "rejected": 1,
+        "reason": "invalid_short_sign"
+      }
+    },
+    {
+      "id": "bad-pos",
+      "channel": "apim",
+      "entitled": true,
+      "received_at": "2027-01-05T21:08:25Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZ",
+              "FIZ",
+              99,
+              75,
+              -25,
+              4,
+              3,
+              "2027-01-06 00:05:06",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 0,
+        "rejected": 1,
+        "reason": "net_mismatch"
+      }
+    },
+    {
+      "id": "free-early",
+      "channel": "iss",
+      "entitled": false,
+      "received_at": "2027-01-05T21:08:30Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZ",
+              "FIZ",
+              50,
+              75,
+              -25,
+              4,
+              3,
+              "2027-01-06 00:05:06",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 0,
+        "rejected": 1,
+        "reason": "before_documented_delay_floor"
+      }
+    },
+    {
+      "id": "free-late",
+      "channel": "iss",
+      "entitled": false,
+      "received_at": "2027-01-20T21:06:00Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZ",
+              "FIZ",
+              50,
+              75,
+              -25,
+              4,
+              3,
+              "2027-01-06 00:05:06",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 1,
+        "rejected": 0
+      }
+    },
+    {
+      "id": "free-late-duplicate",
+      "channel": "iss",
+      "entitled": false,
+      "received_at": "2027-01-20T21:07:00Z",
+      "payload": {
+        "futoi": {
+          "metadata": {
+            "sess_id": {
+              "type": "int32"
+            },
+            "seqnum": {
+              "type": "int32"
+            },
+            "tradedate": {
+              "type": "date"
+            },
+            "tradetime": {
+              "type": "time"
+            },
+            "ticker": {
+              "type": "string"
+            },
+            "clgroup": {
+              "type": "string"
+            },
+            "pos": {
+              "type": "int64"
+            },
+            "pos_long": {
+              "type": "int64"
+            },
+            "pos_short": {
+              "type": "int64"
+            },
+            "pos_long_num": {
+              "type": "int64"
+            },
+            "pos_short_num": {
+              "type": "int64"
+            },
+            "systime": {
+              "type": "datetime"
+            },
+            "trade_session_date": {
+              "type": "date"
+            }
+          },
+          "columns": [
+            "sess_id",
+            "seqnum",
+            "tradedate",
+            "tradetime",
+            "ticker",
+            "clgroup",
+            "pos",
+            "pos_long",
+            "pos_short",
+            "pos_long_num",
+            "pos_short_num",
+            "systime",
+            "trade_session_date"
+          ],
+          "data": [
+            [
+              40,
+              9,
+              "2027-01-06",
+              "00:05:00",
+              "XZ",
+              "FIZ",
+              50,
+              75,
+              -25,
+              4,
+              3,
+              "2027-01-06 00:05:06",
+              "2027-01-06"
+            ]
+          ]
+        },
+        "futoi.dates": {
+          "columns": [
+            "from",
+            "till",
+            "prev",
+            "next"
+          ],
+          "data": [
+            [
+              "2027-01-05",
+              "2027-01-06",
+              null,
+              null
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "accepted": 0,
+        "rejected": 0,
+        "duplicates": 1
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "before-first-receive",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T20:50:10Z",
+      "expected": null
+    },
+    {
+      "id": "fiz-visible",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T20:50:12Z",
+      "expected": {
+        "long": 80,
+        "short": -20,
+        "net": 60,
+        "gross": 100,
+        "long_count": 4,
+        "short_count": 3,
+        "share": "80/100",
+        "imbalance": "60/100",
+        "revision": 1,
+        "known_at": "2027-01-05T20:50:12Z"
+      }
+    },
+    {
+      "id": "yur-not-yet",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "YUR",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T20:50:18Z",
+      "expected": null
+    },
+    {
+      "id": "yur-visible",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "YUR",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T20:50:20Z",
+      "expected": {
+        "long": 20,
+        "short": -80,
+        "net": -60,
+        "gross": 100,
+        "long_count": 2,
+        "short_count": 4,
+        "share": "20/100",
+        "imbalance": "-60/100",
+        "revision": 1,
+        "known_at": "2027-01-05T20:50:20Z"
+      }
+    },
+    {
+      "id": "explicit-zero",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T20:55:00Z",
+      "cutoff": "2027-01-05T20:56:00Z",
+      "expected": {
+        "long": 0,
+        "short": 0,
+        "net": 0,
+        "gross": 0,
+        "long_count": 0,
+        "short_count": 0,
+        "share": null,
+        "imbalance": null,
+        "revision": 1,
+        "known_at": "2027-01-05T20:55:11Z"
+      }
+    },
+    {
+      "id": "missing-other-group",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "YUR",
+      "effective_at": "2027-01-05T20:55:00Z",
+      "cutoff": "2027-01-05T21:06:00Z",
+      "expected": null
+    },
+    {
+      "id": "before-correction",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T21:08:02Z",
+      "expected": {
+        "long": 80,
+        "short": -20,
+        "net": 60,
+        "gross": 100,
+        "long_count": 4,
+        "short_count": 3,
+        "share": "80/100",
+        "imbalance": "60/100",
+        "revision": 1,
+        "known_at": "2027-01-05T20:50:12Z"
+      }
+    },
+    {
+      "id": "after-correction",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T21:08:08Z",
+      "expected": {
+        "long": 85,
+        "short": -15,
+        "net": 70,
+        "gross": 100,
+        "long_count": 4,
+        "short_count": 2,
+        "share": "85/100",
+        "imbalance": "70/100",
+        "revision": 2,
+        "known_at": "2027-01-05T21:08:03Z"
+      }
+    },
+    {
+      "id": "scheduled-break",
+      "channel": "apim",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T21:00:00Z",
+      "cutoff": "2027-01-05T21:09:00Z",
+      "expected": null
+    },
+    {
+      "id": "separate-series-no-group",
+      "channel": "apim",
+      "scope": "series",
+      "target": "XZH7",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T21:09:00Z",
+      "expected": null
+    },
+    {
+      "id": "second-series-no-group",
+      "channel": "apim",
+      "scope": "series",
+      "target": "XZM7",
+      "group": "YUR",
+      "effective_at": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T21:09:00Z",
+      "expected": null
+    },
+    {
+      "id": "free-before-floor",
+      "channel": "iss",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T21:05:00Z",
+      "cutoff": "2027-01-20T21:05:05Z",
+      "expected": null
+    },
+    {
+      "id": "free-after-floor-before-local-receive",
+      "channel": "iss",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T21:05:00Z",
+      "cutoff": "2027-01-20T21:05:30Z",
+      "expected": null
+    },
+    {
+      "id": "free-after-receive",
+      "channel": "iss",
+      "scope": "family",
+      "target": "XZ",
+      "group": "FIZ",
+      "effective_at": "2027-01-05T21:05:00Z",
+      "cutoff": "2027-01-20T21:06:00Z",
+      "expected": {
+        "long": 75,
+        "short": -25,
+        "net": 50,
+        "gross": 100,
+        "long_count": 4,
+        "short_count": 3,
+        "share": "75/100",
+        "imbalance": "50/100",
+        "revision": 1,
+        "known_at": "2027-01-20T21:06:00Z"
+      }
+    }
+  ],
+  "deltas": [
+    {
+      "id": "fiz-zero-vs-previous",
+      "channel": "apim",
+      "group": "FIZ",
+      "current": "2027-01-05T20:55:00Z",
+      "previous": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T21:07:00Z",
+      "expected": {
+        "long": -80,
+        "short": 20,
+        "net": -60
+      }
+    },
+    {
+      "id": "fiz-current-vs-zero",
+      "channel": "apim",
+      "group": "FIZ",
+      "current": "2027-01-05T21:05:00Z",
+      "previous": "2027-01-05T20:55:00Z",
+      "cutoff": "2027-01-05T21:09:00Z",
+      "expected": {
+        "long": 75,
+        "short": -25,
+        "net": 50
+      }
+    },
+    {
+      "id": "yur-current-vs-missing",
+      "channel": "apim",
+      "group": "YUR",
+      "current": "2027-01-05T21:05:00Z",
+      "previous": "2027-01-05T20:55:00Z",
+      "cutoff": "2027-01-05T21:09:00Z",
+      "expected": null
+    },
+    {
+      "id": "yur-current-vs-last-available",
+      "channel": "apim",
+      "group": "YUR",
+      "current": "2027-01-05T21:05:00Z",
+      "previous": "2027-01-05T20:50:00Z",
+      "cutoff": "2027-01-05T21:09:00Z",
+      "expected": {
+        "long": 5,
+        "short": 5,
+        "net": 10
+      },
+      "explicit_gap": true
+    }
+  ]
+}

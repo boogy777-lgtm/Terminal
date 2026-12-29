@@ -1,0 +1,1268 @@
+{
+  "daily": [
+    {
+      "id": "daily-before-final-session-end",
+      "pass": true,
+      "result": null
+    },
+    {
+      "id": "daily-before-correction",
+      "pass": true,
+      "result": {
+        "long": 15,
+        "net": 30,
+        "short": 15
+      }
+    },
+    {
+      "id": "daily-after-correction",
+      "pass": true,
+      "result": {
+        "long": 20,
+        "net": 40,
+        "short": 20
+      }
+    },
+    {
+      "id": "daily-yur-absent",
+      "pass": true,
+      "result": null
+    }
+  ],
+  "daily_oracle": [
+    {
+      "id": "day1-before-close",
+      "pass": true,
+      "result": {
+        "daily_delta": null,
+        "net": 80,
+        "revision": 1,
+        "selected_slot": "2027-01-05T20:55:00Z",
+        "state": "provisional_session_open"
+      }
+    },
+    {
+      "id": "day1-final-slot",
+      "pass": true,
+      "result": {
+        "daily_delta": null,
+        "net": 80,
+        "revision": 1,
+        "selected_slot": "2027-01-05T20:55:00Z",
+        "state": "complete_synthetic"
+      }
+    },
+    {
+      "id": "day2-final-not-known",
+      "pass": true,
+      "result": {
+        "daily_delta": null,
+        "net": 84,
+        "revision": 1,
+        "selected_slot": "2027-01-06T20:50:00Z",
+        "state": "provisional_session_open"
+      }
+    },
+    {
+      "id": "day2-final-before-correction",
+      "pass": true,
+      "result": {
+        "daily_delta": 10,
+        "net": 90,
+        "revision": 1,
+        "selected_slot": "2027-01-06T20:55:00Z",
+        "state": "complete_synthetic"
+      }
+    },
+    {
+      "id": "day2-yur-incomplete",
+      "pass": true,
+      "result": {
+        "daily_delta": null,
+        "net": -84,
+        "revision": 1,
+        "selected_slot": "2027-01-06T20:50:00Z",
+        "state": "incomplete_last_slot_missing"
+      }
+    },
+    {
+      "id": "day2-final-after-prior-day-correction",
+      "pass": true,
+      "result": {
+        "daily_delta": 14,
+        "net": 90,
+        "revision": 1,
+        "selected_slot": "2027-01-06T20:55:00Z",
+        "state": "complete_synthetic"
+      }
+    }
+  ],
+  "duplicate_after_reopen": true,
+  "history": {
+    "apim": [
+      {
+        "revision": 1,
+        "row": {
+          "exchange_time": 1799182200,
+          "family": "XZ",
+          "group": "FIZ",
+          "known_at": 1799182212,
+          "long": 80,
+          "long_count": 4,
+          "net": 60,
+          "publication": 1799182208,
+          "seqnum": 7,
+          "sess_id": 40,
+          "short_count": 3,
+          "short_signed": -20,
+          "trade_session_date": "2027-01-06"
+        }
+      },
+      {
+        "revision": 2,
+        "row": {
+          "exchange_time": 1799182200,
+          "family": "XZ",
+          "group": "FIZ",
+          "known_at": 1799183283,
+          "long": 85,
+          "long_count": 4,
+          "net": 70,
+          "publication": 1799183280,
+          "seqnum": 7,
+          "sess_id": 40,
+          "short_count": 2,
+          "short_signed": -15,
+          "trade_session_date": "2027-01-06"
+        }
+      },
+      {
+        "revision": 1,
+        "row": {
+          "exchange_time": 1799182500,
+          "family": "XZ",
+          "group": "FIZ",
+          "known_at": 1799182511,
+          "long": 0,
+          "long_count": 0,
+          "net": 0,
+          "publication": 1799182508,
+          "seqnum": 8,
+          "sess_id": 40,
+          "short_count": 0,
+          "short_signed": 0,
+          "trade_session_date": "2027-01-06"
+        }
+      },
+      {
+        "revision": 1,
+        "row": {
+          "exchange_time": 1799183100,
+          "family": "XZ",
+          "group": "FIZ",
+          "known_at": 1799183110,
+          "long": 75,
+          "long_count": 4,
+          "net": 50,
+          "publication": 1799183106,
+          "seqnum": 9,
+          "sess_id": 40,
+          "short_count": 3,
+          "short_signed": -25,
+          "trade_session_date": "2027-01-06"
+        }
+      },
+      {
+        "revision": 1,
+        "row": {
+          "exchange_time": 1799182200,
+          "family": "XZ",
+          "group": "YUR",
+          "known_at": 1799182220,
+          "long": 20,
+          "long_count": 2,
+          "net": -60,
+          "publication": 1799182216,
+          "seqnum": 7,
+          "sess_id": 40,
+          "short_count": 4,
+          "short_signed": -80,
+          "trade_session_date": "2027-01-06"
+        }
+      },
+      {
+        "revision": 1,
+        "row": {
+          "exchange_time": 1799183100,
+          "family": "XZ",
+          "group": "YUR",
+          "known_at": 1799183110,
+          "long": 25,
+          "long_count": 2,
+          "net": -50,
+          "publication": 1799183107,
+          "seqnum": 9,
+          "sess_id": 40,
+          "short_count": 4,
+          "short_signed": -75,
+          "trade_session_date": "2027-01-06"
+        }
+      }
+    ],
+    "iss": [
+      {
+        "revision": 1,
+        "row": {
+          "exchange_time": 1799183100,
+          "family": "XZ",
+          "group": "FIZ",
+          "known_at": 1800479160,
+          "long": 75,
+          "long_count": 4,
+          "net": 50,
+          "publication": 1799183106,
+          "seqnum": 9,
+          "sess_id": 40,
+          "short_count": 3,
+          "short_signed": -25,
+          "trade_session_date": "2027-01-06"
+        }
+      }
+    ]
+  },
+  "oi": [
+    {
+      "contract": "XZH7",
+      "expiry": "2027-03-19",
+      "family": "XZ",
+      "oi": 40,
+      "received_at": 1799183340
+    },
+    {
+      "contract": "XZM7",
+      "expiry": "2027-06-18",
+      "family": "XZ",
+      "oi": 60,
+      "received_at": 1799183340
+    }
+  ],
+  "pure": [
+    {
+      "id": "fiz-first",
+      "pass": true,
+      "write": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799182200,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1799182212,
+              "long": 80,
+              "long_count": 4,
+              "net": 60,
+              "publication": 1799182208,
+              "seqnum": 7,
+              "sess_id": 40,
+              "short_count": 3,
+              "short_signed": -20,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "yur-late",
+      "pass": true,
+      "write": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799182200,
+              "family": "XZ",
+              "group": "YUR",
+              "known_at": 1799182220,
+              "long": 20,
+              "long_count": 2,
+              "net": -60,
+              "publication": 1799182216,
+              "seqnum": 7,
+              "sess_id": 40,
+              "short_count": 4,
+              "short_signed": -80,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate",
+      "pass": true,
+      "write": {
+        "Ok": []
+      }
+    },
+    {
+      "id": "zero-not-missing",
+      "pass": true,
+      "write": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799182500,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1799182511,
+              "long": 0,
+              "long_count": 0,
+              "net": 0,
+              "publication": 1799182508,
+              "seqnum": 8,
+              "sess_id": 40,
+              "short_count": 0,
+              "short_signed": 0,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "next-slot",
+      "pass": true,
+      "write": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799183100,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1799183110,
+              "long": 75,
+              "long_count": 4,
+              "net": 50,
+              "publication": 1799183106,
+              "seqnum": 9,
+              "sess_id": 40,
+              "short_count": 3,
+              "short_signed": -25,
+              "trade_session_date": "2027-01-06"
+            }
+          },
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799183100,
+              "family": "XZ",
+              "group": "YUR",
+              "known_at": 1799183110,
+              "long": 25,
+              "long_count": 2,
+              "net": -50,
+              "publication": 1799183107,
+              "seqnum": 9,
+              "sess_id": 40,
+              "short_count": 4,
+              "short_signed": -75,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "correction",
+      "pass": true,
+      "write": {
+        "Ok": [
+          {
+            "revision": 2,
+            "row": {
+              "exchange_time": 1799182200,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1799183283,
+              "long": 85,
+              "long_count": 4,
+              "net": 70,
+              "publication": 1799183280,
+              "seqnum": 7,
+              "sess_id": 40,
+              "short_count": 2,
+              "short_signed": -15,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "late-old",
+      "pass": true,
+      "write": {
+        "Ok": []
+      }
+    },
+    {
+      "id": "unauthorized",
+      "pass": true,
+      "write": {
+        "Err": "denied"
+      }
+    },
+    {
+      "id": "wrong-series",
+      "pass": true,
+      "write": {
+        "Err": "wrong_scope"
+      }
+    },
+    {
+      "id": "wrong-short-sign",
+      "pass": true,
+      "write": {
+        "Err": "invalid_short_sign"
+      }
+    },
+    {
+      "id": "bad-pos",
+      "pass": true,
+      "write": {
+        "Err": "net_mismatch"
+      }
+    },
+    {
+      "id": "free-early",
+      "pass": true,
+      "write": {
+        "Err": "before_documented_delay_floor"
+      }
+    },
+    {
+      "id": "free-late",
+      "pass": true,
+      "write": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799183100,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1800479160,
+              "long": 75,
+              "long_count": 4,
+              "net": 50,
+              "publication": 1799183106,
+              "seqnum": 9,
+              "sess_id": 40,
+              "short_count": 3,
+              "short_signed": -25,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "free-late-duplicate",
+      "pass": true,
+      "write": {
+        "Ok": []
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "before-first-receive",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "fiz-visible",
+      "pass": true,
+      "result": {
+        "gross": 100,
+        "imbalance": "60/100",
+        "known_at": "2027-01-05T20:50:12Z",
+        "long": 80,
+        "long_count": 4,
+        "net": 60,
+        "revision": 1,
+        "share": "80/100",
+        "short": -20,
+        "short_count": 3
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "yur-not-yet",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "yur-visible",
+      "pass": true,
+      "result": {
+        "gross": 100,
+        "imbalance": "-60/100",
+        "known_at": "2027-01-05T20:50:20Z",
+        "long": 20,
+        "long_count": 2,
+        "net": -60,
+        "revision": 1,
+        "share": "20/100",
+        "short": -80,
+        "short_count": 4
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "explicit-zero",
+      "pass": true,
+      "result": {
+        "gross": 0,
+        "imbalance": null,
+        "known_at": "2027-01-05T20:55:11Z",
+        "long": 0,
+        "long_count": 0,
+        "net": 0,
+        "revision": 1,
+        "share": null,
+        "short": 0,
+        "short_count": 0
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "missing-other-group",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "before-correction",
+      "pass": true,
+      "result": {
+        "gross": 100,
+        "imbalance": "60/100",
+        "known_at": "2027-01-05T20:50:12Z",
+        "long": 80,
+        "long_count": 4,
+        "net": 60,
+        "revision": 1,
+        "share": "80/100",
+        "short": -20,
+        "short_count": 3
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "after-correction",
+      "pass": true,
+      "result": {
+        "gross": 100,
+        "imbalance": "70/100",
+        "known_at": "2027-01-05T21:08:03Z",
+        "long": 85,
+        "long_count": 4,
+        "net": 70,
+        "revision": 2,
+        "share": "85/100",
+        "short": -15,
+        "short_count": 2
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "scheduled-break",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "separate-series-no-group",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "second-series-no-group",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "free-before-floor",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "free-after-floor-before-local-receive",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "free-after-receive",
+      "pass": true,
+      "result": {
+        "gross": 100,
+        "imbalance": "50/100",
+        "known_at": "2027-01-20T21:06:00Z",
+        "long": 75,
+        "long_count": 4,
+        "net": 50,
+        "revision": 1,
+        "share": "75/100",
+        "short": -25,
+        "short_count": 3
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "fiz-zero-vs-previous",
+      "pass": true,
+      "result": {
+        "long": -80,
+        "net": -60,
+        "short": 20
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "fiz-current-vs-zero",
+      "pass": true,
+      "result": {
+        "long": 75,
+        "net": 50,
+        "short": -25
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "yur-current-vs-missing",
+      "pass": true,
+      "result": null
+    },
+    {
+      "explicit_gap": true,
+      "id": "yur-current-vs-last-available",
+      "pass": true,
+      "result": {
+        "long": 5,
+        "net": 10,
+        "short": 5
+      }
+    },
+    {
+      "id": "daily-before-final-session-end",
+      "pass": true,
+      "result": null
+    },
+    {
+      "id": "daily-before-correction",
+      "pass": true,
+      "result": {
+        "long": 15,
+        "net": 30,
+        "short": 15
+      }
+    },
+    {
+      "id": "daily-after-correction",
+      "pass": true,
+      "result": {
+        "long": 20,
+        "net": 40,
+        "short": 20
+      }
+    },
+    {
+      "id": "daily-yur-absent",
+      "pass": true,
+      "result": null
+    },
+    {
+      "id": "day1-before-close",
+      "pass": true,
+      "result": {
+        "daily_delta": null,
+        "net": 80,
+        "revision": 1,
+        "selected_slot": "2027-01-05T20:55:00Z",
+        "state": "provisional_session_open"
+      }
+    },
+    {
+      "id": "day1-final-slot",
+      "pass": true,
+      "result": {
+        "daily_delta": null,
+        "net": 80,
+        "revision": 1,
+        "selected_slot": "2027-01-05T20:55:00Z",
+        "state": "complete_synthetic"
+      }
+    },
+    {
+      "id": "day2-final-not-known",
+      "pass": true,
+      "result": {
+        "daily_delta": null,
+        "net": 84,
+        "revision": 1,
+        "selected_slot": "2027-01-06T20:50:00Z",
+        "state": "provisional_session_open"
+      }
+    },
+    {
+      "id": "day2-final-before-correction",
+      "pass": true,
+      "result": {
+        "daily_delta": 10,
+        "net": 90,
+        "revision": 1,
+        "selected_slot": "2027-01-06T20:55:00Z",
+        "state": "complete_synthetic"
+      }
+    },
+    {
+      "id": "day2-yur-incomplete",
+      "pass": true,
+      "result": {
+        "daily_delta": null,
+        "net": -84,
+        "revision": 1,
+        "selected_slot": "2027-01-06T20:50:00Z",
+        "state": "incomplete_last_slot_missing"
+      }
+    },
+    {
+      "id": "day2-final-after-prior-day-correction",
+      "pass": true,
+      "result": {
+        "daily_delta": 14,
+        "net": 90,
+        "revision": 1,
+        "selected_slot": "2027-01-06T20:55:00Z",
+        "state": "complete_synthetic"
+      }
+    },
+    {
+      "id": "null-not-zero",
+      "oracle_reason": "invalid_integer",
+      "pass": true,
+      "rust_reason": "shape"
+    },
+    {
+      "id": "fractional-number",
+      "oracle_reason": "invalid_integer",
+      "pass": true,
+      "rust_reason": "shape"
+    },
+    {
+      "id": "i64-overflow",
+      "oracle_reason": "invalid_integer",
+      "pass": true,
+      "rust_reason": "shape"
+    },
+    {
+      "id": "i32-overflow",
+      "oracle_reason": "invalid_integer",
+      "pass": true,
+      "rust_reason": "position"
+    },
+    {
+      "id": "unknown-group",
+      "oracle_reason": "invalid_group",
+      "pass": true,
+      "rust_reason": "group"
+    },
+    {
+      "id": "wrong-trading-date",
+      "oracle_reason": "wrong_session",
+      "pass": true,
+      "rust_reason": "calendar"
+    },
+    {
+      "id": "received-before-pub",
+      "oracle_reason": "before_publication",
+      "pass": true,
+      "rust_reason": "before_documented_delay_floor"
+    },
+    {
+      "id": "missing-field",
+      "oracle_reason": "bad_columns",
+      "pass": true,
+      "rust_reason": "shape"
+    },
+    {
+      "id": "negative-person-count",
+      "oracle_reason": "negative_count",
+      "pass": true,
+      "rust_reason": "position"
+    },
+    {
+      "id": "reordered-columns",
+      "oracle_reason": "accepted_same_values",
+      "pass": true
+    },
+    {
+      "id": "same-publication-conflict",
+      "oracle_reason": "preserved_not_overwritten",
+      "pass": true,
+      "rust_reason": "ambiguous"
+    },
+    {
+      "expected_slots": [
+        1799182200,
+        1799182500,
+        1799183100
+      ],
+      "id": "schedule-missing",
+      "missing": [
+        "YUR@2027-01-05T20:55:00Z"
+      ],
+      "pass": true
+    }
+  ],
+  "queries": [
+    {
+      "explicit_gap": false,
+      "id": "before-first-receive",
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "fiz-visible",
+      "result": {
+        "gross": 100,
+        "imbalance": "60/100",
+        "known_at": "2027-01-05T20:50:12Z",
+        "long": 80,
+        "long_count": 4,
+        "net": 60,
+        "revision": 1,
+        "share": "80/100",
+        "short": -20,
+        "short_count": 3
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "yur-not-yet",
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "yur-visible",
+      "result": {
+        "gross": 100,
+        "imbalance": "-60/100",
+        "known_at": "2027-01-05T20:50:20Z",
+        "long": 20,
+        "long_count": 2,
+        "net": -60,
+        "revision": 1,
+        "share": "20/100",
+        "short": -80,
+        "short_count": 4
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "explicit-zero",
+      "result": {
+        "gross": 0,
+        "imbalance": null,
+        "known_at": "2027-01-05T20:55:11Z",
+        "long": 0,
+        "long_count": 0,
+        "net": 0,
+        "revision": 1,
+        "share": null,
+        "short": 0,
+        "short_count": 0
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "missing-other-group",
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "before-correction",
+      "result": {
+        "gross": 100,
+        "imbalance": "60/100",
+        "known_at": "2027-01-05T20:50:12Z",
+        "long": 80,
+        "long_count": 4,
+        "net": 60,
+        "revision": 1,
+        "share": "80/100",
+        "short": -20,
+        "short_count": 3
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "after-correction",
+      "result": {
+        "gross": 100,
+        "imbalance": "70/100",
+        "known_at": "2027-01-05T21:08:03Z",
+        "long": 85,
+        "long_count": 4,
+        "net": 70,
+        "revision": 2,
+        "share": "85/100",
+        "short": -15,
+        "short_count": 2
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "scheduled-break",
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "separate-series-no-group",
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "second-series-no-group",
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "free-before-floor",
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "free-after-floor-before-local-receive",
+      "result": null
+    },
+    {
+      "explicit_gap": false,
+      "id": "free-after-receive",
+      "result": {
+        "gross": 100,
+        "imbalance": "50/100",
+        "known_at": "2027-01-20T21:06:00Z",
+        "long": 75,
+        "long_count": 4,
+        "net": 50,
+        "revision": 1,
+        "share": "75/100",
+        "short": -25,
+        "short_count": 3
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "fiz-zero-vs-previous",
+      "result": {
+        "long": -80,
+        "net": -60,
+        "short": 20
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "fiz-current-vs-zero",
+      "result": {
+        "long": 75,
+        "net": 50,
+        "short": -25
+      }
+    },
+    {
+      "explicit_gap": false,
+      "id": "yur-current-vs-missing",
+      "result": null
+    },
+    {
+      "explicit_gap": true,
+      "id": "yur-current-vs-last-available",
+      "result": {
+        "long": 5,
+        "net": 10,
+        "short": 5
+      }
+    }
+  ],
+  "replay": [
+    {
+      "accepted": 1,
+      "duplicates": 0,
+      "id": "fiz-first",
+      "rejected": 0,
+      "result": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799182200,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1799182212,
+              "long": 80,
+              "long_count": 4,
+              "net": 60,
+              "publication": 1799182208,
+              "seqnum": 7,
+              "sess_id": 40,
+              "short_count": 3,
+              "short_signed": -20,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "accepted": 1,
+      "duplicates": 0,
+      "id": "yur-late",
+      "rejected": 0,
+      "result": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799182200,
+              "family": "XZ",
+              "group": "YUR",
+              "known_at": 1799182220,
+              "long": 20,
+              "long_count": 2,
+              "net": -60,
+              "publication": 1799182216,
+              "seqnum": 7,
+              "sess_id": 40,
+              "short_count": 4,
+              "short_signed": -80,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "accepted": 0,
+      "duplicates": 1,
+      "id": "duplicate",
+      "rejected": 0,
+      "result": {
+        "Ok": []
+      }
+    },
+    {
+      "accepted": 1,
+      "duplicates": 0,
+      "id": "zero-not-missing",
+      "rejected": 0,
+      "result": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799182500,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1799182511,
+              "long": 0,
+              "long_count": 0,
+              "net": 0,
+              "publication": 1799182508,
+              "seqnum": 8,
+              "sess_id": 40,
+              "short_count": 0,
+              "short_signed": 0,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "accepted": 2,
+      "duplicates": 0,
+      "id": "next-slot",
+      "rejected": 0,
+      "result": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799183100,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1799183110,
+              "long": 75,
+              "long_count": 4,
+              "net": 50,
+              "publication": 1799183106,
+              "seqnum": 9,
+              "sess_id": 40,
+              "short_count": 3,
+              "short_signed": -25,
+              "trade_session_date": "2027-01-06"
+            }
+          },
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799183100,
+              "family": "XZ",
+              "group": "YUR",
+              "known_at": 1799183110,
+              "long": 25,
+              "long_count": 2,
+              "net": -50,
+              "publication": 1799183107,
+              "seqnum": 9,
+              "sess_id": 40,
+              "short_count": 4,
+              "short_signed": -75,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "accepted": 1,
+      "duplicates": 0,
+      "id": "correction",
+      "rejected": 0,
+      "result": {
+        "Ok": [
+          {
+            "revision": 2,
+            "row": {
+              "exchange_time": 1799182200,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1799183283,
+              "long": 85,
+              "long_count": 4,
+              "net": 70,
+              "publication": 1799183280,
+              "seqnum": 7,
+              "sess_id": 40,
+              "short_count": 2,
+              "short_signed": -15,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "accepted": 0,
+      "duplicates": 1,
+      "id": "late-old",
+      "rejected": 0,
+      "result": {
+        "Ok": []
+      }
+    },
+    {
+      "accepted": 0,
+      "duplicates": 0,
+      "id": "unauthorized",
+      "rejected": 1,
+      "result": {
+        "Err": "denied"
+      }
+    },
+    {
+      "accepted": 0,
+      "duplicates": 0,
+      "id": "wrong-series",
+      "rejected": 1,
+      "result": {
+        "Err": "wrong_scope"
+      }
+    },
+    {
+      "accepted": 0,
+      "duplicates": 0,
+      "id": "wrong-short-sign",
+      "rejected": 1,
+      "result": {
+        "Err": "invalid_short_sign"
+      }
+    },
+    {
+      "accepted": 0,
+      "duplicates": 0,
+      "id": "bad-pos",
+      "rejected": 1,
+      "result": {
+        "Err": "net_mismatch"
+      }
+    },
+    {
+      "accepted": 0,
+      "duplicates": 0,
+      "id": "free-early",
+      "rejected": 1,
+      "result": {
+        "Err": "before_documented_delay_floor"
+      }
+    },
+    {
+      "accepted": 1,
+      "duplicates": 0,
+      "id": "free-late",
+      "rejected": 0,
+      "result": {
+        "Ok": [
+          {
+            "revision": 1,
+            "row": {
+              "exchange_time": 1799183100,
+              "family": "XZ",
+              "group": "FIZ",
+              "known_at": 1800479160,
+              "long": 75,
+              "long_count": 4,
+              "net": 50,
+              "publication": 1799183106,
+              "seqnum": 9,
+              "sess_id": 40,
+              "short_count": 3,
+              "short_signed": -25,
+              "trade_session_date": "2027-01-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "accepted": 0,
+      "duplicates": 1,
+      "id": "free-late-duplicate",
+      "rejected": 0,
+      "result": {
+        "Ok": []
+      }
+    }
+  ]
+}

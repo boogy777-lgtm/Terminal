@@ -1,0 +1,131 @@
+{
+  "scope": "Additional synthetic two trade-session dates. Only final slot of each date accepted; no interpolation.",
+  "sessions": [
+    {
+      "start": 1799182200,
+      "end": 1799182800,
+      "trade_session_date": "2027-01-06",
+      "sess_id": 40
+    },
+    {
+      "start": 1799183100,
+      "end": 1799183400,
+      "trade_session_date": "2027-01-06",
+      "sess_id": 40
+    },
+    {
+      "start": 1799316000,
+      "end": 1799316600,
+      "trade_session_date": "2027-01-07",
+      "sess_id": 41
+    }
+  ],
+  "history": [
+    {
+      "row": {
+        "family": "XZ",
+        "group": "FIZ",
+        "trade_session_date": "2027-01-06",
+        "exchange_time": 1799183100,
+        "publication": 1799183106,
+        "known_at": 1799183110,
+        "net": 50,
+        "long": 75,
+        "short_signed": -25,
+        "long_count": 4,
+        "short_count": 3,
+        "seqnum": 9,
+        "sess_id": 40
+      },
+      "revision": 1
+    },
+    {
+      "row": {
+        "family": "XZ",
+        "group": "YUR",
+        "trade_session_date": "2027-01-06",
+        "exchange_time": 1799183100,
+        "publication": 1799183107,
+        "known_at": 1799183110,
+        "net": -50,
+        "long": 25,
+        "short_signed": -75,
+        "long_count": 2,
+        "short_count": 4,
+        "seqnum": 9,
+        "sess_id": 40
+      },
+      "revision": 1
+    },
+    {
+      "row": {
+        "family": "XZ",
+        "group": "FIZ",
+        "trade_session_date": "2027-01-07",
+        "exchange_time": 1799316300,
+        "publication": 1799316307,
+        "known_at": 1799316310,
+        "net": 80,
+        "long": 90,
+        "short_signed": -10,
+        "long_count": 4,
+        "short_count": 3,
+        "seqnum": 2,
+        "sess_id": 41
+      },
+      "revision": 1
+    },
+    {
+      "row": {
+        "family": "XZ",
+        "group": "FIZ",
+        "trade_session_date": "2027-01-06",
+        "exchange_time": 1799183100,
+        "publication": 1799316601,
+        "known_at": 1799316602,
+        "net": 40,
+        "long": 70,
+        "short_signed": -30,
+        "long_count": 4,
+        "short_count": 3,
+        "seqnum": 9,
+        "sess_id": 40
+      },
+      "revision": 2
+    }
+  ],
+  "cases": [
+    {
+      "id": "daily-before-final-session-end",
+      "group": "FIZ",
+      "cutoff": "2027-01-07T10:09:59Z",
+      "expected": null
+    },
+    {
+      "id": "daily-before-correction",
+      "group": "FIZ",
+      "cutoff": "2027-01-07T10:10:01Z",
+      "expected": {
+        "long": 15,
+        "short": 15,
+        "net": 30
+      }
+    },
+    {
+      "id": "daily-after-correction",
+      "group": "FIZ",
+      "cutoff": "2027-01-07T10:10:02Z",
+      "expected": {
+        "long": 20,
+        "short": 20,
+        "net": 40
+      }
+    },
+    {
+      "id": "daily-yur-absent",
+      "group": "YUR",
+      "cutoff": "2027-01-07T10:10:02Z",
+      "expected": null
+    }
+  ]
+}

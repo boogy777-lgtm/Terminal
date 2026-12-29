@@ -1,0 +1,308 @@
+{
+  "pass": true,
+  "bt10_hydrated": [
+    {
+      "id": "apim.0",
+      "tool": "BT-10",
+      "expected": "ok",
+      "row": {
+        "kind": "participant_report",
+        "source": "SYNTHETIC",
+        "board": "LAB",
+        "instrument": "DEMO-XZ",
+        "known_at": 1799182212,
+        "as_of": 1799182212,
+        "ttl": 86400,
+        "data": {
+          "family": "XZ",
+          "category": "individual",
+          "long": 80,
+          "short": 20,
+          "trade_day": "2027-01-06"
+        }
+      }
+    },
+    {
+      "id": "apim.1",
+      "tool": "BT-10",
+      "expected": "ok",
+      "row": {
+        "kind": "participant_report",
+        "source": "SYNTHETIC",
+        "board": "LAB",
+        "instrument": "DEMO-XZ",
+        "known_at": 1799183283,
+        "as_of": 1799183283,
+        "ttl": 86400,
+        "data": {
+          "family": "XZ",
+          "category": "individual",
+          "long": 85,
+          "short": 15,
+          "trade_day": "2027-01-06"
+        }
+      }
+    },
+    {
+      "id": "apim.2",
+      "tool": "BT-10",
+      "expected": "ok",
+      "row": {
+        "kind": "participant_report",
+        "source": "SYNTHETIC",
+        "board": "LAB",
+        "instrument": "DEMO-XZ",
+        "known_at": 1799182511,
+        "as_of": 1799182511,
+        "ttl": 86400,
+        "data": {
+          "family": "XZ",
+          "category": "individual",
+          "long": 0,
+          "short": 0,
+          "trade_day": "2027-01-06"
+        }
+      }
+    },
+    {
+      "id": "apim.3",
+      "tool": "BT-10",
+      "expected": "ok",
+      "row": {
+        "kind": "participant_report",
+        "source": "SYNTHETIC",
+        "board": "LAB",
+        "instrument": "DEMO-XZ",
+        "known_at": 1799183110,
+        "as_of": 1799183110,
+        "ttl": 86400,
+        "data": {
+          "family": "XZ",
+          "category": "individual",
+          "long": 75,
+          "short": 25,
+          "trade_day": "2027-01-06"
+        }
+      }
+    },
+    {
+      "id": "apim.4",
+      "tool": "BT-10",
+      "expected": "ok",
+      "row": {
+        "kind": "participant_report",
+        "source": "SYNTHETIC",
+        "board": "LAB",
+        "instrument": "DEMO-XZ",
+        "known_at": 1799182220,
+        "as_of": 1799182220,
+        "ttl": 86400,
+        "data": {
+          "family": "XZ",
+          "category": "legal",
+          "long": 20,
+          "short": 80,
+          "trade_day": "2027-01-06"
+        }
+      }
+    },
+    {
+      "id": "apim.5",
+      "tool": "BT-10",
+      "expected": "ok",
+      "row": {
+        "kind": "participant_report",
+        "source": "SYNTHETIC",
+        "board": "LAB",
+        "instrument": "DEMO-XZ",
+        "known_at": 1799183110,
+        "as_of": 1799183110,
+        "ttl": 86400,
+        "data": {
+          "family": "XZ",
+          "category": "legal",
+          "long": 25,
+          "short": 75,
+          "trade_day": "2027-01-06"
+        }
+      }
+    },
+    {
+      "id": "iss.0",
+      "tool": "BT-10",
+      "expected": "ok",
+      "row": {
+        "kind": "participant_report",
+        "source": "SYNTHETIC",
+        "board": "LAB",
+        "instrument": "DEMO-XZ",
+        "known_at": 1800479160,
+        "as_of": 1800479160,
+        "ttl": 86400,
+        "data": {
+          "family": "XZ",
+          "category": "individual",
+          "long": 75,
+          "short": 25,
+          "trade_day": "2027-01-06"
+        }
+      }
+    }
+  ],
+  "negative": {
+    "id": "signed-short-invalid",
+    "tool": "BT-10",
+    "expected": "range",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "LAB",
+      "instrument": "DEMO-XZ",
+      "known_at": 1799182212,
+      "as_of": 1799182212,
+      "ttl": 86400,
+      "data": {
+        "family": "XZ",
+        "category": "individual",
+        "long": 80,
+        "short": -1,
+        "trade_day": "2027-01-06"
+      }
+    }
+  },
+  "actual": [
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-01.valid",
+      "pass": true,
+      "tool": "BT-01"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-02.valid",
+      "pass": true,
+      "tool": "BT-02"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-03.valid",
+      "pass": true,
+      "tool": "BT-03"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-04.valid",
+      "pass": true,
+      "tool": "BT-04"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-05.valid",
+      "pass": true,
+      "tool": "BT-05"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-06.valid",
+      "pass": true,
+      "tool": "BT-06"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-07.valid",
+      "pass": true,
+      "tool": "BT-07"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-08.valid",
+      "pass": true,
+      "tool": "BT-08"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-09.valid",
+      "pass": true,
+      "tool": "BT-09"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-11.valid",
+      "pass": true,
+      "tool": "BT-11"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "BT-12.valid",
+      "pass": true,
+      "tool": "BT-12"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "apim.0",
+      "pass": true,
+      "tool": "BT-10"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "apim.1",
+      "pass": true,
+      "tool": "BT-10"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "apim.2",
+      "pass": true,
+      "tool": "BT-10"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "apim.3",
+      "pass": true,
+      "tool": "BT-10"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "apim.4",
+      "pass": true,
+      "tool": "BT-10"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "apim.5",
+      "pass": true,
+      "tool": "BT-10"
+    },
+    {
+      "actual": "ok",
+      "expected": "ok",
+      "id": "iss.0",
+      "pass": true,
+      "tool": "BT-10"
+    },
+    {
+      "actual": "range",
+      "expected": "range",
+      "id": "signed-short-invalid",
+      "pass": true,
+      "tool": "BT-10"
+    }
+  ]
+}
