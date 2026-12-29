@@ -1,13 +1,13 @@
-rev:184
-round:30
+rev:186
+round:31
 phase:PLAN
 status:awaiting_user
 root:.
 source:https://github.com/boogy777-lgtm/workflow-playbook/tree/main@187af7951f51703126b1baa0a6f3b430162070f1
 storage:git:https://github.com/boogy777-lgtm/Terminal
-base:sha256:bfde592edd8b8e47c59d1dab7ead39a23dcf82f7087fb1f11ba10fb95ca166c3
-cursor:RND-005/review
+base:sha256:93ed74bc69316363ad5bda79175f910572e4453fabc1a72908af23680e28e607
+cursor:RND-006/review
 inflight:-
-last:RND-004 PR #7 открыт. RND-005 V: 85 Rust/Wasm, 3 Rust, SQLite 3 ревизии, независимый оракул и 36 контрактов Terminal. 115 задач, старые зависимости сохранены.
-next:Рассмотреть RND-004 и RND-005. Слияние отдельно; RND-006 только по поручению.
+last:RND-004 и RND-005 слиты. RND-006 V на Linux. Проверены 4 ревизии, две установки, сохранение настроек и отказы. Исправление CI Legacy вынесено в PR #9.
+next:Рассмотреть RND-006 и PR #9. До решения об изменении плана сохранить зависимости SWARM-002, SWARM-003 и SWARM-006 от SWARM-001.
 block:WF-01 открыт; SWARM-001 B и RND-001 B. Реальные API, MOEX D1 и права хранения не проверены. Не запрашивать устройство и не начинать заблокированные SWARM.
