@@ -1,0 +1,132 @@
+name: Wealthfolio ARM64 bench
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/wealthfolio-bench.yml
+      - docs/research/swarm-002-003-006/source.sha
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wealthfolio-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-002-003-006' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      WF_SWARM_BENCH: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/research/swarm-002-003-006
+      - name: Read the reviewed fork revision
+        id: source
+        run: |
+          sha=$(cat docs/research/swarm-002-003-006/source.sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: boogy777-lgtm/wealthfolio
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          path: host
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: host/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: host/.node-version
+          cache: pnpm
+          cache-dependency-path: host/pnpm-lock.yaml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Configure Rust and Android
+        working-directory: host
+        run: |
+          rustup show active-toolchain
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-34" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "RANLIB_aarch64_linux_android=$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: host
+          key: wf-arm64-bench
+          cache-on-failure: true
+      - name: Build the isolated debug APK
+        working-directory: host
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri android init --ci --skip-targets-install
+          git restore -- apps/tauri/gen/android
+          pnpm tauri android build --ci --debug --apk --target aarch64 -- --locked
+      - name: Verify the signature, package, alignment and ABI
+        working-directory: host
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mapfile -t apks < <(find apps/tauri/gen/android/app/build/outputs/apk -name '*-debug.apk')
+          test "${#apks[@]}" = 1
+          mkdir -p ../out
+          cp "${apks[0]}" ../out/Wealthfolio-SWARM-arm64-debug.apk
+          git rev-parse HEAD > ../out/source.sha
+          cd ../out
+          apk=Wealthfolio-SWARM-arm64-debug.apk
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/zipalign" -P 16 -c 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > badging.txt
+          grep -F "package: name='com.teymz.wealthfolio.swarm'" badging.txt
+          test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u)" = arm64-v8a
+          sha256sum "$apk" | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wealthfolio-SWARM-arm64-${{ steps.source.outputs.sha }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+  finam:
+    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-002-003-006' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/research/swarm-002-003-006
+      - name: Read the reviewed fork revision
+        id: source
+        run: |
+          sha=$(cat docs/research/swarm-002-003-006/source.sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: boogy777-lgtm/wealthfolio
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          path: host
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: host
+          key: wf-finam-bench
+          cache-on-failure: true
+      - name: Run the simulator and the real Rust provider registry
+        working-directory: host
+        run: |
+          unset WEALTHFOLIO_E2E
+          cargo test --locked -p wealthfolio-core --lib -- finam:: secrets::tests::validate_unscoped_secret_service_id_rejects_addon_namespace
