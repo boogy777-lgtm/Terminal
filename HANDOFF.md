@@ -1,3 +1,3 @@
-state_rev:188
+state_rev:190
 reason:user
-refs:SWARM-002-DEV,SWARM-003-DEV,SWARM-006-DEV,E-WF-BENCH32,SWARM-001,RND-001,docs/research/swarm-002-003-006/README.md,docs/research/swarm-002-003-006/source.sha,docs/research/WF-01.md
+refs:SWARM-003-DEV,E-WF-FINAM33,SWARM-003,SWARM-001,SWARM-002,SWARM-006,docs/research/finam-readonly/README.md,docs/research/finam-readonly/source.sha,docs/research/WF-01.md
