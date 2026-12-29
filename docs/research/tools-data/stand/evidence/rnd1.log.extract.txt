@@ -1,0 +1,10 @@
+analytics_kernel.wasm: 21884 bytes, 0 imports, SHA-256 b2fdac18cdcfb2147a499ecf741e6885547d2c19e2cf7cf37faae6316147cd6f
+0d384d44b15126ff7c56042d004c3ffa80dae9646d379eb413db3abceb8b86e5  terminal-analytics-0.1.0.zip 29706 bytes
+analytics_kernel.wasm: 21884 bytes, 0 imports, SHA-256 b2fdac18cdcfb2147a499ecf741e6885547d2c19e2cf7cf37faae6316147cd6f
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Native Rust ↔ embedded Wasm: 5120 indicator rows and 70 position results matched exactly.
+Independent SMA/EMA reference: 10 periods, tolerance 1e-9.
+WF-06/07 demo, revision, invalid input, O01, O07 payout only, F01/F04: passed.
+ℹ tests 7
+ℹ pass 7
+terminal-analytics-0.1.0.zip: OK

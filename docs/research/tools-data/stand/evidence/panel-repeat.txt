@@ -1,0 +1,6 @@
+PASS all 56 panel states. No WASM imports.
+rebuilt-rnd002.html 480649
+7200741369930fcfc7e580b8d5ca283a51d5eba9e020b1b339154ae36070a790  rebuilt-rnd002.html
+1280px: PASS 56 states, 6 local PNGs, no document overflow, external requests or JS errors.
+390px: PASS 56 states, 6 local PNGs, no document overflow, external requests or JS errors.
+320px: PASS 56 states, 6 local PNGs, no document overflow, external requests or JS errors.

@@ -1,0 +1,961 @@
+[
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-01.valid",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-01.missing",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-01.null",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-01.stale",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-01.inclusive-age",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-01.future",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-01.wrong-source",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-01.unexpected",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-01.ohlc",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "provisional",
+    "expected": "provisional",
+    "id": "BT-01.open-bar",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-01.future-end",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "interval",
+    "expected": "interval",
+    "id": "BT-01.bad-span",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-02.valid",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-02.missing",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-02.null",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-02.stale",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-02.inclusive-age",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-02.future",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-02.wrong-source",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-02.unexpected",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "off-tick",
+    "expected": "off-tick",
+    "id": "BT-02.off-tick",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-02.zero-margin",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-03.valid",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-03.missing",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-03.null",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-03.stale",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-03.inclusive-age",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-03.future",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-03.wrong-source",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-03.unexpected",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-03.zero-lot",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-03.zero-lots",
+    "pass": true,
+    "tool": "BT-03"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-04.valid",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-04.missing",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-04.null",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-04.stale",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-04.inclusive-age",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-04.future",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-04.wrong-source",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-04.unexpected",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "horizon",
+    "expected": "horizon",
+    "id": "BT-04.after-offer",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-04.coupon-unknown",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-04.negative-balance",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-05.valid",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-05.missing",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-05.null",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-05.stale",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-05.inclusive-age",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-05.future",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-05.wrong-source",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-05.unexpected",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "expired",
+    "expected": "expired",
+    "id": "BT-05.expired",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-05.zero-premium",
+    "pass": true,
+    "tool": "BT-05"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-06.valid",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-06.missing",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-06.null",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-06.stale",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-06.inclusive-age",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-06.future",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-06.wrong-source",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-06.unexpected",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-06.zero-denominator",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-06.negative-fund",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-07.valid",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-07.missing",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-07.null",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-07.stale",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-07.inclusive-age",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-07.future",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-07.wrong-source",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-07.unexpected",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "precision",
+    "expected": "precision",
+    "id": "BT-07.excess-precision",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-07.bad-term",
+    "pass": true,
+    "tool": "BT-07"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-08.valid",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-08.missing",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-08.null",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-08.stale",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-08.inclusive-age",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-08.future",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-08.wrong-source",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-08.unexpected",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-08.crossed-quote",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-08.null-IV",
+    "pass": true,
+    "tool": "BT-08"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-09.valid",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-09.missing",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-09.null",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-09.stale",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-09.inclusive-age",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-09.future",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-09.wrong-source",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-09.unexpected",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-09.empty-base",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-09.zero-cap-shares",
+    "pass": true,
+    "tool": "BT-09"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-10.valid",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-10.missing",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-10.null",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-10.stale",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-10.inclusive-age",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-10.future",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-10.wrong-source",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-10.unexpected",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "category",
+    "expected": "category",
+    "id": "BT-10.total-not-split",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-10.legal",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-10.absent-report",
+    "pass": true,
+    "tool": "BT-10"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-11.valid",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-11.missing",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-11.null",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-11.stale",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-11.inclusive-age",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-11.future",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-11.wrong-source",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-11.unexpected",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "date",
+    "expected": "date",
+    "id": "BT-11.invalid-date",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-11.leap-day",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-12.valid",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-12.missing",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "missing",
+    "expected": "missing",
+    "id": "BT-12.null",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "stale",
+    "expected": "stale",
+    "id": "BT-12.stale",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-12.inclusive-age",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "future",
+    "expected": "future",
+    "id": "BT-12.future",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "source",
+    "expected": "source",
+    "id": "BT-12.wrong-source",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "unknown",
+    "expected": "unknown",
+    "id": "BT-12.unexpected",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "gap",
+    "expected": "gap",
+    "id": "BT-12.gap",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "duplicate",
+    "expected": "duplicate",
+    "id": "BT-12.duplicate",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "provisional",
+    "expected": "provisional",
+    "id": "BT-12.provisional",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-01.inverted-ohlc",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "interval",
+    "expected": "interval",
+    "id": "BT-01.inverted-time",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "interval",
+    "expected": "interval",
+    "id": "BT-01.empty-time",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-01.invalid-span-negative",
+    "pass": true,
+    "tool": "BT-01"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-02.zero-tick",
+    "pass": true,
+    "tool": "BT-02"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-04.sum-overflows-i64",
+    "pass": true,
+    "tool": "BT-04"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-06.min-decimal",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-06.underflow",
+    "pass": true,
+    "tool": "BT-06"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-11.max-age",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "range",
+    "expected": "range",
+    "id": "BT-11.min-time",
+    "pass": true,
+    "tool": "BT-11"
+  },
+  {
+    "actual": "ok",
+    "expected": "ok",
+    "id": "BT-12.max-sequence",
+    "pass": true,
+    "tool": "BT-12"
+  },
+  {
+    "actual": "gap",
+    "expected": "gap",
+    "id": "BT-12.max-gap",
+    "pass": true,
+    "tool": "BT-12"
+  }
+]

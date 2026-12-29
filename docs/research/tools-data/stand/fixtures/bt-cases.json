@@ -1,0 +1,3058 @@
+[
+  {
+    "id": "BT-01.valid",
+    "tool": "BT-01",
+    "expected": "ok",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.missing",
+    "tool": "BT-01",
+    "expected": "missing",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.null",
+    "tool": "BT-01",
+    "expected": "missing",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": null,
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.stale",
+    "tool": "BT-01",
+    "expected": "stale",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.inclusive-age",
+    "tool": "BT-01",
+    "expected": "ok",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.future",
+    "tool": "BT-01",
+    "expected": "future",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.wrong-source",
+    "tool": "BT-01",
+    "expected": "source",
+    "row": {
+      "kind": "bars",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.unexpected",
+    "tool": "BT-01",
+    "expected": "unknown",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300,
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-01.ohlc",
+    "tool": "BT-01",
+    "expected": "range",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "102",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.open-bar",
+    "tool": "BT-01",
+    "expected": "provisional",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": false,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.future-end",
+    "tool": "BT-01",
+    "expected": "future",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000300,
+        "end": 1800000600,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.bad-span",
+    "tool": "BT-01",
+    "expected": "interval",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 600
+      }
+    }
+  },
+  {
+    "id": "BT-02.valid",
+    "tool": "BT-02",
+    "expected": "ok",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick": "0.5",
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-02.missing",
+    "tool": "BT-02",
+    "expected": "missing",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-02.null",
+    "tool": "BT-02",
+    "expected": "missing",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick": null,
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-02.stale",
+    "tool": "BT-02",
+    "expected": "stale",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "tick": "0.5",
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-02.inclusive-age",
+    "tool": "BT-02",
+    "expected": "ok",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "tick": "0.5",
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-02.future",
+    "tool": "BT-02",
+    "expected": "future",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick": "0.5",
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-02.wrong-source",
+    "tool": "BT-02",
+    "expected": "source",
+    "row": {
+      "kind": "future_spec",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick": "0.5",
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-02.unexpected",
+    "tool": "BT-02",
+    "expected": "unknown",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick": "0.5",
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB",
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-02.off-tick",
+    "tool": "BT-02",
+    "expected": "off-tick",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick": "0.5",
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000.20",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-02.zero-margin",
+    "tool": "BT-02",
+    "expected": "range",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick": "0.5",
+        "tick_value": "5",
+        "margin": "0",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-03.valid",
+    "tool": "BT-03",
+    "expected": "ok",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "lot": 10,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12
+      }
+    }
+  },
+  {
+    "id": "BT-03.missing",
+    "tool": "BT-03",
+    "expected": "missing",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12
+      }
+    }
+  },
+  {
+    "id": "BT-03.null",
+    "tool": "BT-03",
+    "expected": "missing",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "lot": null,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12
+      }
+    }
+  },
+  {
+    "id": "BT-03.stale",
+    "tool": "BT-03",
+    "expected": "stale",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "lot": 10,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12
+      }
+    }
+  },
+  {
+    "id": "BT-03.inclusive-age",
+    "tool": "BT-03",
+    "expected": "ok",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "lot": 10,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12
+      }
+    }
+  },
+  {
+    "id": "BT-03.future",
+    "tool": "BT-03",
+    "expected": "future",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "lot": 10,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12
+      }
+    }
+  },
+  {
+    "id": "BT-03.wrong-source",
+    "tool": "BT-03",
+    "expected": "source",
+    "row": {
+      "kind": "share_lot",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "lot": 10,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12
+      }
+    }
+  },
+  {
+    "id": "BT-03.unexpected",
+    "tool": "BT-03",
+    "expected": "unknown",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "lot": 10,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12,
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-03.zero-lot",
+    "tool": "BT-03",
+    "expected": "range",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "lot": 0,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 12
+      }
+    }
+  },
+  {
+    "id": "BT-03.zero-lots",
+    "tool": "BT-03",
+    "expected": "ok",
+    "row": {
+      "kind": "share_lot",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-03",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "lot": 10,
+        "trade": "100.10",
+        "currency": "RUB",
+        "qty": 0
+      }
+    }
+  },
+  {
+    "id": "BT-04.valid",
+    "tool": "BT-04",
+    "expected": "ok",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.missing",
+    "tool": "BT-04",
+    "expected": "missing",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.null",
+    "tool": "BT-04",
+    "expected": "missing",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": null,
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.stale",
+    "tool": "BT-04",
+    "expected": "stale",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.inclusive-age",
+    "tool": "BT-04",
+    "expected": "ok",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.future",
+    "tool": "BT-04",
+    "expected": "future",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.wrong-source",
+    "tool": "BT-04",
+    "expected": "source",
+    "row": {
+      "kind": "bond_flow",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.unexpected",
+    "tool": "BT-04",
+    "expected": "unknown",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false,
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-04.after-offer",
+    "tool": "BT-04",
+    "expected": "horizon",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "800",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-06-01",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.coupon-unknown",
+    "tool": "BT-04",
+    "expected": "missing",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "800",
+        "coupon": null,
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-04.negative-balance",
+    "tool": "BT-04",
+    "expected": "range",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "-1",
+        "coupon": "20",
+        "amort": "200",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-05.valid",
+    "tool": "BT-05",
+    "expected": "ok",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "strike": "100",
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-05.missing",
+    "tool": "BT-05",
+    "expected": "missing",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-05.null",
+    "tool": "BT-05",
+    "expected": "missing",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "strike": null,
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-05.stale",
+    "tool": "BT-05",
+    "expected": "stale",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "strike": "100",
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-05.inclusive-age",
+    "tool": "BT-05",
+    "expected": "ok",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "strike": "100",
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-05.future",
+    "tool": "BT-05",
+    "expected": "future",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "strike": "100",
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-05.wrong-source",
+    "tool": "BT-05",
+    "expected": "source",
+    "row": {
+      "kind": "option_leg",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "strike": "100",
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-05.unexpected",
+    "tool": "BT-05",
+    "expected": "unknown",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "strike": "100",
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1",
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-05.expired",
+    "tool": "BT-05",
+    "expected": "expired",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "strike": "100",
+        "premium": "4",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1800000300,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-05.zero-premium",
+    "tool": "BT-05",
+    "expected": "ok",
+    "row": {
+      "kind": "option_leg",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-05",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "strike": "100",
+        "premium": "0",
+        "multiple": "10",
+        "option": "call",
+        "expiry": 1801000000,
+        "series": "DEMO-S1"
+      }
+    }
+  },
+  {
+    "id": "BT-06.valid",
+    "tool": "BT-06",
+    "expected": "ok",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": "0",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.missing",
+    "tool": "BT-06",
+    "expected": "missing",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.null",
+    "tool": "BT-06",
+    "expected": "missing",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": null,
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.stale",
+    "tool": "BT-06",
+    "expected": "stale",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "fund": "0",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.inclusive-age",
+    "tool": "BT-06",
+    "expected": "ok",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "fund": "0",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.future",
+    "tool": "BT-06",
+    "expected": "future",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": "0",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.wrong-source",
+    "tool": "BT-06",
+    "expected": "source",
+    "row": {
+      "kind": "funding",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": "0",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.unexpected",
+    "tool": "BT-06",
+    "expected": "unknown",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": "0",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03",
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-06.zero-denominator",
+    "tool": "BT-06",
+    "expected": "range",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": "0",
+        "price": "0",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.negative-fund",
+    "tool": "BT-06",
+    "expected": "ok",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": "-0.5",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-07.valid",
+    "tool": "BT-07",
+    "expected": "ok",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "capital": "100000",
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-07.missing",
+    "tool": "BT-07",
+    "expected": "missing",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-07.null",
+    "tool": "BT-07",
+    "expected": "missing",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "capital": null,
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-07.stale",
+    "tool": "BT-07",
+    "expected": "stale",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "capital": "100000",
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-07.inclusive-age",
+    "tool": "BT-07",
+    "expected": "ok",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "capital": "100000",
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-07.future",
+    "tool": "BT-07",
+    "expected": "future",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "capital": "100000",
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-07.wrong-source",
+    "tool": "BT-07",
+    "expected": "source",
+    "row": {
+      "kind": "savings",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "capital": "100000",
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-07.unexpected",
+    "tool": "BT-07",
+    "expected": "unknown",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "capital": "100000",
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB",
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-07.excess-precision",
+    "tool": "BT-07",
+    "expected": "precision",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "capital": "0.001",
+        "monthly": "20000",
+        "annual": "0",
+        "term": 12,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-07.bad-term",
+    "tool": "BT-07",
+    "expected": "range",
+    "row": {
+      "kind": "savings",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-07",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "capital": "100000",
+        "monthly": "20000",
+        "annual": "0",
+        "term": 0,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-08.valid",
+    "tool": "BT-08",
+    "expected": "ok",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-S1",
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-08.missing",
+    "tool": "BT-08",
+    "expected": "missing",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-08.null",
+    "tool": "BT-08",
+    "expected": "missing",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": null,
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-08.stale",
+    "tool": "BT-08",
+    "expected": "stale",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-S1",
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-08.inclusive-age",
+    "tool": "BT-08",
+    "expected": "ok",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-S1",
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-08.future",
+    "tool": "BT-08",
+    "expected": "future",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-S1",
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-08.wrong-source",
+    "tool": "BT-08",
+    "expected": "source",
+    "row": {
+      "kind": "chain",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-S1",
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-08.unexpected",
+    "tool": "BT-08",
+    "expected": "unknown",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-S1",
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0,
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-08.crossed-quote",
+    "tool": "BT-08",
+    "expected": "range",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-S1",
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "5",
+        "ask": "4",
+        "iv": "15",
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-08.null-IV",
+    "tool": "BT-08",
+    "expected": "missing",
+    "row": {
+      "kind": "chain",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-08",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-S1",
+        "contract": "DEMO-C100",
+        "expiry": 1801000000,
+        "strike": "100",
+        "option": "call",
+        "bid": "3.8",
+        "ask": "4",
+        "iv": null,
+        "oi": 0
+      }
+    }
+  },
+  {
+    "id": "BT-09.valid",
+    "tool": "BT-09",
+    "expected": "ok",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "asset": "DEMO-A",
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-09.missing",
+    "tool": "BT-09",
+    "expected": "missing",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-09.null",
+    "tool": "BT-09",
+    "expected": "missing",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "asset": null,
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-09.stale",
+    "tool": "BT-09",
+    "expected": "stale",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "asset": "DEMO-A",
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-09.inclusive-age",
+    "tool": "BT-09",
+    "expected": "ok",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "asset": "DEMO-A",
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-09.future",
+    "tool": "BT-09",
+    "expected": "future",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "asset": "DEMO-A",
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-09.wrong-source",
+    "tool": "BT-09",
+    "expected": "source",
+    "row": {
+      "kind": "market_map",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "asset": "DEMO-A",
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-09.unexpected",
+    "tool": "BT-09",
+    "expected": "unknown",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "asset": "DEMO-A",
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB",
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-09.empty-base",
+    "tool": "BT-09",
+    "expected": "range",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "asset": "DEMO-A",
+        "sector": "BANK",
+        "base": "0",
+        "price": "104.25",
+        "shares": 1000000,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-09.zero-cap-shares",
+    "tool": "BT-09",
+    "expected": "range",
+    "row": {
+      "kind": "market_map",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-09",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "asset": "DEMO-A",
+        "sector": "BANK",
+        "base": "100",
+        "price": "104.25",
+        "shares": 0,
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-10.valid",
+    "tool": "BT-10",
+    "expected": "ok",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "individual",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.missing",
+    "tool": "BT-10",
+    "expected": "missing",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "category": "individual",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.null",
+    "tool": "BT-10",
+    "expected": "missing",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "family": null,
+        "category": "individual",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.stale",
+    "tool": "BT-10",
+    "expected": "stale",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "individual",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.inclusive-age",
+    "tool": "BT-10",
+    "expected": "ok",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "individual",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.future",
+    "tool": "BT-10",
+    "expected": "future",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "individual",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.wrong-source",
+    "tool": "BT-10",
+    "expected": "source",
+    "row": {
+      "kind": "participant_report",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "individual",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.unexpected",
+    "tool": "BT-10",
+    "expected": "unknown",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "individual",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03",
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-10.total-not-split",
+    "tool": "BT-10",
+    "expected": "category",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "all",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.legal",
+    "tool": "BT-10",
+    "expected": "ok",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "legal",
+        "long": 10,
+        "short": 4,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-10.absent-report",
+    "tool": "BT-10",
+    "expected": "missing",
+    "row": {
+      "kind": "participant_report",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-10",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "family": "DEMO-F",
+        "category": "individual",
+        "long": 10,
+        "short": null,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-11.valid",
+    "tool": "BT-11",
+    "expected": "ok",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.missing",
+    "tool": "BT-11",
+    "expected": "missing",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.null",
+    "tool": "BT-11",
+    "expected": "missing",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "event": null,
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.stale",
+    "tool": "BT-11",
+    "expected": "stale",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.inclusive-age",
+    "tool": "BT-11",
+    "expected": "ok",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.future",
+    "tool": "BT-11",
+    "expected": "future",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.wrong-source",
+    "tool": "BT-11",
+    "expected": "source",
+    "row": {
+      "kind": "event",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.unexpected",
+    "tool": "BT-11",
+    "expected": "unknown",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB",
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-11.invalid-date",
+    "tool": "BT-11",
+    "expected": "date",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-02-29",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.leap-day",
+    "tool": "BT-11",
+    "expected": "ok",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2024-02-29",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-12.valid",
+    "tool": "BT-12",
+    "expected": "ok",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.missing",
+    "tool": "BT-12",
+    "expected": "missing",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.null",
+    "tool": "BT-12",
+    "expected": "missing",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": null,
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.stale",
+    "tool": "BT-12",
+    "expected": "stale",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800086701,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.inclusive-age",
+    "tool": "BT-12",
+    "expected": "ok",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800086700,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.future",
+    "tool": "BT-12",
+    "expected": "future",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000301,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.wrong-source",
+    "tool": "BT-12",
+    "expected": "source",
+    "row": {
+      "kind": "closed_event",
+      "source": "UNDECLARED",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.unexpected",
+    "tool": "BT-12",
+    "expected": "unknown",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300,
+        "extra": true
+      }
+    }
+  },
+  {
+    "id": "BT-12.gap",
+    "tool": "BT-12",
+    "expected": "gap",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 23,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.duplicate",
+    "tool": "BT-12",
+    "expected": "duplicate",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 21,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.provisional",
+    "tool": "BT-12",
+    "expected": "provisional",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 22,
+        "previous": 21,
+        "bar_revision": 1,
+        "closed": false,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-01.inverted-ohlc",
+    "tool": "BT-01",
+    "expected": "range",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "100",
+        "low": "101",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000000,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.inverted-time",
+    "tool": "BT-01",
+    "expected": "interval",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 9223372036854775807,
+        "end": 0,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.empty-time",
+    "tool": "BT-01",
+    "expected": "interval",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": 1800000300,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-01.invalid-span-negative",
+    "tool": "BT-01",
+    "expected": "range",
+    "row": {
+      "kind": "bars",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-01",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "open": "100",
+        "high": "105",
+        "low": "98",
+        "close": "104",
+        "vol": 200,
+        "start": -9223372036854775808,
+        "end": 1800000300,
+        "closed": true,
+        "revision": 1,
+        "interval": 300
+      }
+    }
+  },
+  {
+    "id": "BT-02.zero-tick",
+    "tool": "BT-02",
+    "expected": "range",
+    "row": {
+      "kind": "future_spec",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-02",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "tick": "0",
+        "tick_value": "5",
+        "margin": "5000",
+        "trade": "1000",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-04.sum-overflows-i64",
+    "tool": "BT-04",
+    "expected": "range",
+    "row": {
+      "kind": "bond_flow",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-04",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "face": "1000",
+        "remaining": "92233720368547758.07",
+        "coupon": "20",
+        "amort": "92233720368547758.07",
+        "ofr_day": "2025-05-31",
+        "pay_day": "2025-04-11",
+        "estimate": false
+      }
+    }
+  },
+  {
+    "id": "BT-06.min-decimal",
+    "tool": "BT-06",
+    "expected": "ok",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": "-922337203685477.5808",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-06.underflow",
+    "tool": "BT-06",
+    "expected": "range",
+    "row": {
+      "kind": "funding",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-06",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "fund": "-922337203685477.5809",
+        "price": "100",
+        "unit": "10",
+        "count": 2,
+        "trade_day": "2025-01-03"
+      }
+    }
+  },
+  {
+    "id": "BT-11.max-age",
+    "tool": "BT-11",
+    "expected": "ok",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": 0,
+      "as_of": 9223372036854775807,
+      "ttl": 9223372036854775807,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-11.min-time",
+    "tool": "BT-11",
+    "expected": "range",
+    "row": {
+      "kind": "event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-11",
+      "known_at": -9223372036854775808,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "event": "DEMO-E1",
+        "revision": 2,
+        "kind": "dividend",
+        "trade_day": "2025-04-11",
+        "amount": "4.50",
+        "currency": "RUB"
+      }
+    }
+  },
+  {
+    "id": "BT-12.max-sequence",
+    "tool": "BT-12",
+    "expected": "ok",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 9223372036854775807,
+        "previous": 9223372036854775806,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  },
+  {
+    "id": "BT-12.max-gap",
+    "tool": "BT-12",
+    "expected": "gap",
+    "row": {
+      "kind": "closed_event",
+      "source": "SYNTHETIC",
+      "board": "DEMO",
+      "instrument": "DEMO-BT-12",
+      "known_at": 1800000300,
+      "as_of": 1800000300,
+      "ttl": 86400,
+      "data": {
+        "series": "DEMO-M5",
+        "sequence": 9223372036854775807,
+        "previous": 0,
+        "bar_revision": 1,
+        "closed": true,
+        "end": 1800000300
+      }
+    }
+  }
+]

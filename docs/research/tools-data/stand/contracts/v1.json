@@ -1,0 +1,314 @@
+{
+  "version": 1,
+  "scope": "synthetic acceptance projections only",
+  "scalars": {
+    "price": {
+      "encoding": "decimal",
+      "unit": "RUB/share",
+      "scale": 4,
+      "bound": "signed"
+    },
+    "shares_vol": {
+      "encoding": "int",
+      "unit": "shares",
+      "scale": 0,
+      "bound": "nonnegative"
+    },
+    "utc": {
+      "encoding": "int",
+      "unit": "UTC Unix second",
+      "scale": 0,
+      "bound": "nonnegative"
+    },
+    "flag": {
+      "encoding": "bool",
+      "unit": "boolean",
+      "scale": 0,
+      "bound": ""
+    },
+    "positive": {
+      "encoding": "int",
+      "unit": "count",
+      "scale": 0,
+      "bound": "positive"
+    },
+    "tick": {
+      "encoding": "decimal",
+      "unit": "points/tick",
+      "scale": 4,
+      "bound": "positive"
+    },
+    "tick_cash": {
+      "encoding": "decimal",
+      "unit": "RUB/tick",
+      "scale": 2,
+      "bound": "positive"
+    },
+    "margin": {
+      "encoding": "decimal",
+      "unit": "RUB/contract",
+      "scale": 2,
+      "bound": "positive"
+    },
+    "points": {
+      "encoding": "decimal",
+      "unit": "points",
+      "scale": 4,
+      "bound": "signed"
+    },
+    "currency": {
+      "encoding": "currency",
+      "unit": "ISO 4217",
+      "scale": 0,
+      "bound": ""
+    },
+    "lot": {
+      "encoding": "int",
+      "unit": "shares/lot",
+      "scale": 0,
+      "bound": "positive"
+    },
+    "qty": {
+      "encoding": "int",
+      "unit": "count",
+      "scale": 0,
+      "bound": "nonnegative"
+    },
+    "principal": {
+      "encoding": "decimal",
+      "unit": "RUB/bond",
+      "scale": 2,
+      "bound": "positive"
+    },
+    "rub": {
+      "encoding": "decimal",
+      "unit": "RUB",
+      "scale": 2,
+      "bound": "signed"
+    },
+    "mos_date": {
+      "encoding": "date",
+      "unit": "exchange local calendar date",
+      "scale": 0,
+      "bound": ""
+    },
+    "strike": {
+      "encoding": "decimal",
+      "unit": "points",
+      "scale": 4,
+      "bound": "positive"
+    },
+    "premium": {
+      "encoding": "decimal",
+      "unit": "points",
+      "scale": 4,
+      "bound": "nonnegative"
+    },
+    "multiple": {
+      "encoding": "decimal",
+      "unit": "RUB/point",
+      "scale": 4,
+      "bound": "positive"
+    },
+    "side": {
+      "encoding": "side",
+      "unit": "instrument type",
+      "scale": 0,
+      "bound": ""
+    },
+    "tag": {
+      "encoding": "tag",
+      "unit": "identifier",
+      "scale": 0,
+      "bound": ""
+    },
+    "fund": {
+      "encoding": "decimal",
+      "unit": "points/contract",
+      "scale": 4,
+      "bound": "signed"
+    },
+    "rate": {
+      "encoding": "decimal",
+      "unit": "percentage points",
+      "scale": 4,
+      "bound": "signed"
+    },
+    "month": {
+      "encoding": "int",
+      "unit": "months",
+      "scale": 0,
+      "bound": "positive"
+    },
+    "iv": {
+      "encoding": "decimal",
+      "unit": "annualized percentage points",
+      "scale": 4,
+      "bound": "nonnegative"
+    },
+    "contracts": {
+      "encoding": "int",
+      "unit": "contracts",
+      "scale": 0,
+      "bound": "nonnegative"
+    },
+    "sector": {
+      "encoding": "tag",
+      "unit": "classification",
+      "scale": 0,
+      "bound": ""
+    },
+    "shares": {
+      "encoding": "int",
+      "unit": "shares",
+      "scale": 0,
+      "bound": "positive"
+    },
+    "cat": {
+      "encoding": "cat",
+      "unit": "report category",
+      "scale": 0,
+      "bound": ""
+    }
+  },
+  "tools": {
+    "BT-01": {
+      "kind": "bars",
+      "fields": {
+        "open": "price",
+        "high": "price",
+        "low": "price",
+        "close": "price",
+        "vol": "shares_vol",
+        "start": "utc",
+        "end": "utc",
+        "closed": "flag",
+        "revision": "positive",
+        "interval": "positive"
+      }
+    },
+    "BT-02": {
+      "kind": "future_spec",
+      "fields": {
+        "tick": "tick",
+        "tick_value": "tick_cash",
+        "margin": "margin",
+        "trade": "points",
+        "currency": "currency"
+      }
+    },
+    "BT-03": {
+      "kind": "share_lot",
+      "fields": {
+        "lot": "lot",
+        "trade": "price",
+        "currency": "currency",
+        "qty": "qty"
+      }
+    },
+    "BT-04": {
+      "kind": "bond_flow",
+      "fields": {
+        "face": "principal",
+        "remaining": "rub",
+        "coupon": "rub",
+        "amort": "rub",
+        "ofr_day": "mos_date",
+        "pay_day": "mos_date",
+        "estimate": "flag"
+      }
+    },
+    "BT-05": {
+      "kind": "option_leg",
+      "fields": {
+        "strike": "strike",
+        "premium": "premium",
+        "multiple": "multiple",
+        "option": "side",
+        "expiry": "utc",
+        "series": "tag"
+      }
+    },
+    "BT-06": {
+      "kind": "funding",
+      "fields": {
+        "fund": "fund",
+        "price": "points",
+        "unit": "multiple",
+        "count": "positive",
+        "trade_day": "mos_date"
+      }
+    },
+    "BT-07": {
+      "kind": "savings",
+      "fields": {
+        "capital": "rub",
+        "monthly": "rub",
+        "annual": "rate",
+        "term": "month",
+        "currency": "currency"
+      }
+    },
+    "BT-08": {
+      "kind": "chain",
+      "fields": {
+        "series": "tag",
+        "contract": "tag",
+        "expiry": "utc",
+        "strike": "strike",
+        "option": "side",
+        "bid": "premium",
+        "ask": "premium",
+        "iv": "iv",
+        "oi": "contracts"
+      }
+    },
+    "BT-09": {
+      "kind": "market_map",
+      "fields": {
+        "asset": "tag",
+        "sector": "sector",
+        "base": "price",
+        "price": "price",
+        "shares": "shares",
+        "currency": "currency"
+      }
+    },
+    "BT-10": {
+      "kind": "participant_report",
+      "fields": {
+        "family": "tag",
+        "category": "cat",
+        "long": "contracts",
+        "short": "contracts",
+        "trade_day": "mos_date"
+      }
+    },
+    "BT-11": {
+      "kind": "event",
+      "fields": {
+        "event": "tag",
+        "revision": "positive",
+        "kind": "tag",
+        "trade_day": "mos_date",
+        "amount": "rub",
+        "currency": "currency"
+      }
+    },
+    "BT-12": {
+      "kind": "closed_event",
+      "fields": {
+        "series": "tag",
+        "sequence": "positive",
+        "previous": "qty",
+        "bar_revision": "positive",
+        "closed": "flag",
+        "end": "utc"
+      }
+    }
+  },
+  "temporal": "UTC seconds; known_at <= as_of; TTL equality accepted; no wall clock. Historical dates are civil exchange dates. A fixture TTL is not provider SLA.",
+  "null_policy": "absent or null => field unavailable, zero is data; dependent calculation blocked, other views may remain available.",
+  "rounding": "Decimal strings converted exactly to integer quanta; reject nonzero or extra digits past declared scale rather than implicitly rounding. Product display rounding not tested.",
+  "identity": "(source, board, instrument, kind), embedded synthetic-only; projections do not authorize a live provider."
+}

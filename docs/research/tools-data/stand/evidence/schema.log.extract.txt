@@ -1,0 +1,1 @@
+PASS public schema commit 2c42f08b376964c9ccaa1786ae7b858779caa0d6 verified both hashes, 5 REST operations, 11 field sets, 2 subscription types.

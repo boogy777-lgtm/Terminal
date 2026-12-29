@@ -1,0 +1,3 @@
+PASS SHA-256 on all five original files
+PASS actual ZIP Wasm (zero imports), RND-002 synthetic provider → RND-001 EMA/SMA 305/3, F01/F04 and O01/O07 payout. No claim about O07 root-finding.
+PASS 3 simulator D1 rows + stale negative → tools-data Rust validator; 8/8 access masks. No real D1 or broker session.

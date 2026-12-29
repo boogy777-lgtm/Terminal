@@ -1,0 +1,32 @@
+   Compiling tools-data-check v0.1.0 (<bench>)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.48s
+     Running unittests src/lib.rs (<target>/debug/build/tools-data-check/4e512191f3b09dc3/out/tools_data_check-4e512191f3b09dc3)
+
+running 4 tests
+test tests::scale_is_exact ... ok
+test tests::calendar ... ok
+test tests::all_external_vectors ... ok
+test tests::every_tool_exercises_failures ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/main.rs (<target>/debug/build/tools-data-check/8f7dfd1b3e11d37a/out/tools_data_check-8f7dfd1b3e11d37a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tools_data_check
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling tools-data-check v0.1.0 (<bench>)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.55s
+PASS CLI contract: malformed, empty, oversized and duplicate-ID batches rejected without panic/output.
+Выполнено 137 сценариев. Приняты: 32. Ожидаемые отказы: 105. Отклонения от эталона: 0.
+PASS 25 independent numeric/missing-data projections: 4 futures, 2 equities, 4 bond, 8 option, 3 funding, 4 saving. Not full WF-TOOLS acceptance.
+   Compiling tools-data-check v0.1.0 (<bench>)
+    Finished `release` profile [optimized] target(s) in 1.92s
+PASS 137 built-in Wasm rows; zero status mismatches; zero imports.

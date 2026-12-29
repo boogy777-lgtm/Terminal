@@ -1,0 +1,84 @@
+{
+  "BT-01": {
+    "open": "bar.open",
+    "high": "bar.high",
+    "low": "bar.low",
+    "close": "bar.close",
+    "vol": "bar.volume",
+    "start": "bar.start",
+    "end": "bar.end_exclusive",
+    "closed": "bar.state",
+    "revision": "bar.revision"
+  },
+  "BT-02": {
+    "tick": "instrument.tick_size",
+    "tick_value": "instrument.tick_value",
+    "margin": "margin.exchange",
+    "trade": "market.last",
+    "currency": "instrument.settlement_ccy"
+  },
+  "BT-03": {
+    "lot": "instrument.lot_size",
+    "trade": "market.last",
+    "currency": "instrument.quote_ccy",
+    "qty": "case.quantity"
+  },
+  "BT-04": {
+    "face": "bond.face",
+    "remaining": "bond.remaining_face",
+    "coupon": "bond.coupon",
+    "amort": "bond.amort_cash",
+    "pay_day": "bond.payment_date",
+    "estimate": "bond.estimated"
+  },
+  "BT-05": {
+    "strike": "option.strike",
+    "multiple": "option.multiplier",
+    "option": "option.right",
+    "premium": "option.premium"
+  },
+  "BT-06": {
+    "fund": "funding.points",
+    "price": "funding.settlement",
+    "count": "case.quantity",
+    "trade_day": "funding.day",
+    "unit": "instrument.point_value"
+  },
+  "BT-07": {
+    "capital": "case.savings_start",
+    "monthly": "case.savings_monthly",
+    "annual": "case.savings_rate"
+  },
+  "BT-08": {
+    "strike": "option.strike",
+    "option": "option.right",
+    "bid": "market.bid",
+    "ask": "market.ask",
+    "iv": "option.iv",
+    "oi": "option.oi"
+  },
+  "BT-09": {
+    "sector": "map.sector",
+    "base": "market.reference_close",
+    "price": "market.last",
+    "currency": "instrument.quote_ccy",
+    "shares": "market.shares_outstanding"
+  },
+  "BT-10": {
+    "family": "futoi.family",
+    "category": "futoi.group",
+    "long": "futoi.long",
+    "short": "futoi.short",
+    "trade_day": "futoi.trade_session_date"
+  },
+  "BT-11": {
+    "amount": "div.cash",
+    "currency": "div.ccy",
+    "revision": "calendar.revision"
+  },
+  "BT-12": {
+    "bar_revision": "bar.revision",
+    "closed": "bar.state",
+    "end": "bar.end_exclusive"
+  }
+}
