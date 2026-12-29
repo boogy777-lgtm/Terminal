@@ -1,0 +1,59 @@
+{
+  "symbol": "ALFA@MISX",
+  "bars": [
+    {
+      "timestamp": "2026-12-24T00:00:00Z",
+      "open": {
+        "value": "99"
+      },
+      "low": {
+        "value": "98"
+      },
+      "high": {
+        "value": "101"
+      },
+      "close": {
+        "value": "100"
+      },
+      "volume": {
+        "value": "1000"
+      }
+    },
+    {
+      "timestamp": "2026-12-25T00:00:00Z",
+      "open": {
+        "value": "100"
+      },
+      "low": {
+        "value": "99"
+      },
+      "high": {
+        "value": "102"
+      },
+      "close": {
+        "value": "101"
+      },
+      "volume": {
+        "value": "1001"
+      }
+    },
+    {
+      "timestamp": "2026-12-28T00:00:00Z",
+      "open": {
+        "value": "101"
+      },
+      "low": {
+        "value": "100"
+      },
+      "high": {
+        "value": "105"
+      },
+      "close": {
+        "value": "104"
+      },
+      "volume": {
+        "value": "1002"
+      }
+    }
+  ]
+}
