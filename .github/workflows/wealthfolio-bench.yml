@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/wealthfolio-bench.yml
       - docs/research/swarm-004-dev/source.sha
+      - docs/research/swarm-005-integration/source.sha
   workflow_dispatch:
 
 permissions:
@@ -15,28 +16,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  source:
+    if: >-
+      github.repository == 'boogy777-lgtm/Terminal' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+          (github.head_ref == 'docs/swarm-004-dev' || github.head_ref == 'feat/swarm-005-integration')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+      recovery: ${{ steps.pin.outputs.recovery }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            docs/research/swarm-004-dev
+            docs/research/swarm-005-integration
+      - name: Read the reviewed fork revision
+        id: pin
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if [[ "$BRANCH" == feat/swarm-005-integration ]]; then
+            sha=$(cat docs/research/swarm-005-integration/source.sha)
+            echo "recovery=1" >> "$GITHUB_OUTPUT"
+          else
+            sha=$(cat docs/research/swarm-004-dev/source.sha)
+            echo "recovery=0" >> "$GITHUB_OUTPUT"
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   apk:
-    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-004-dev' && github.event.pull_request.head.repo.full_name == github.repository))
+    needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
         include:
-          - variant: SWARM
-            suffix: swarm.m5
-            label: swarm-m5
+          - variant: ${{ needs.source.outputs.recovery == '1' && 'Recovery-Debug' || 'SWARM' }}
+            suffix: ${{ needs.source.outputs.recovery == '1' && 'swarm.recovery.debug' || 'swarm.m5' }}
+            label: ${{ needs.source.outputs.recovery == '1' && 'recovery-debug' || 'swarm-m5' }}
             mode: debug
             bench: "1"
             readonly: "0"
-          - variant: Finam
-            suffix: finam.m5
-            label: finam-m5
+          - variant: ${{ needs.source.outputs.recovery == '1' && 'Recovery-Release' || 'Finam' }}
+            suffix: ${{ needs.source.outputs.recovery == '1' && 'swarm.recovery.release' || 'finam.m5' }}
+            label: ${{ needs.source.outputs.recovery == '1' && 'recovery-release' || 'finam-m5' }}
             mode: release
-            bench: "0"
-            readonly: "1"
+            bench: ${{ needs.source.outputs.recovery == '1' && '1' || '0' }}
+            readonly: ${{ needs.source.outputs.recovery == '1' && '0' || '1' }}
     env:
       WF_M5_ARCHIVE: "1"
+      WF_SWARM_005: ${{ needs.source.outputs.recovery == '1' && matrix.mode || '' }}
       WF_SWARM_BENCH: ${{ matrix.bench }}
       WF_FINAM_READONLY: ${{ matrix.readonly }}
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -44,18 +79,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-          sparse-checkout: docs/research/swarm-004-dev
-      - name: Read the reviewed fork revision
-        id: source
-        run: |
-          sha=$(cat docs/research/swarm-004-dev/source.sha)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
           repository: boogy777-lgtm/wealthfolio
-          ref: ${{ steps.source.outputs.sha }}
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
           path: host
       - uses: pnpm/action-setup@v4
@@ -147,12 +172,12 @@ jobs:
           sha256sum "$apk" | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Wealthfolio-${{ matrix.variant }}-arm64-${{ steps.source.outputs.sha }}
+          name: Wealthfolio-${{ matrix.variant }}-arm64-${{ needs.source.outputs.sha }}
           path: out/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ needs.source.outputs.recovery == '1' && 2 || 14 }}
   finam:
-    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-004-dev' && github.event.pull_request.head.repo.full_name == github.repository))
+    needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -161,18 +186,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-          sparse-checkout: docs/research/swarm-004-dev
-      - name: Read the reviewed fork revision
-        id: source
-        run: |
-          sha=$(cat docs/research/swarm-004-dev/source.sha)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
           repository: boogy777-lgtm/wealthfolio
-          ref: ${{ steps.source.outputs.sha }}
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
           path: host
       - uses: Swatinem/rust-cache@v2
@@ -190,24 +205,14 @@ jobs:
           cargo test --locked -p wealthfolio-core --lib -- finam:: settings:: addons:: secrets::tests::validate_unscoped_secret_service_id_rejects_addon_namespace
           cargo test --locked -p wealthfolio-storage-sqlite --lib -- candle_archive:: settings::
   frontend:
-    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-004-dev' && github.event.pull_request.head.repo.full_name == github.repository))
+    needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-          sparse-checkout: docs/research/swarm-004-dev
-      - name: Read the reviewed fork revision
-        id: source
-        run: |
-          sha=$(cat docs/research/swarm-004-dev/source.sha)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
           repository: boogy777-lgtm/wealthfolio
-          ref: ${{ steps.source.outputs.sha }}
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
           path: host
       - uses: pnpm/action-setup@v4
@@ -226,4 +231,6 @@ jobs:
           cd apps/frontend
           node scripts/check-translations.mjs
           pnpm exec tsc --noEmit
-          pnpm exec vitest run --maxWorkers=2 --testTimeout=30000 src/pages/settings/addons/components/permission-categories-display.test.tsx src/i18n/i18n.test.ts src/lib/formatting.test.ts src/lib/number-grouping.test.ts src/adapters/adapter-command-parity.test.ts src/adapters/tauri/finam.test.ts src/pages/layouts/navigation/ src/pages/layouts/mobile-stack/ src/pages/settings/market-data/ src/pages/settings/connections/ src/pages/asset/asset-edit-sheet.test.tsx src/pages/asset/asset-provider-config.test.ts src/pages/settings/general/exchange-rates/add-exchange-rate-form.test.tsx
+          tests=()
+          if [[ "${{ needs.source.outputs.recovery }}" == 1 ]]; then tests+=(src/features/finam/); fi
+          pnpm exec vitest run "${tests[@]}" --maxWorkers=2 --testTimeout=30000 src/pages/settings/addons/components/permission-categories-display.test.tsx src/i18n/i18n.test.ts src/lib/formatting.test.ts src/lib/number-grouping.test.ts src/adapters/adapter-command-parity.test.ts src/adapters/tauri/finam.test.ts src/pages/layouts/navigation/ src/pages/layouts/mobile-stack/ src/pages/settings/market-data/ src/pages/settings/connections/ src/pages/asset/asset-edit-sheet.test.tsx src/pages/asset/asset-provider-config.test.ts src/pages/settings/general/exchange-rates/add-exchange-rate-form.test.tsx

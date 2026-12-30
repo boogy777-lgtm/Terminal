@@ -1,0 +1,155 @@
+{
+  "environment": "Linux x86_64, Rust 1.99.1 dev, synthetic REST, no external network, 5 runs",
+  "summary": [
+    {
+      "days": 1,
+      "requests": 2,
+      "rows": 290,
+      "inserted": 288,
+      "overlap": 2,
+      "corrections": 0,
+      "db": {
+        "p50": 1282048,
+        "p95": 1282048
+      },
+      "wal": {
+        "p50": 288432,
+        "p95": 288432
+      },
+      "snapshot": {
+        "p50": 1085,
+        "p95": 1085
+      },
+      "duration_us": {
+        "p50": 49200,
+        "p95": 76120
+      },
+      "prepare_us": {
+        "p50": 12925,
+        "p95": 15278
+      },
+      "publish_us": {
+        "p50": 4233,
+        "p95": 6472
+      },
+      "archive_write_us": {
+        "p50": 13269,
+        "p95": 25004
+      },
+      "mock_us": {
+        "p50": 15172,
+        "p95": 29234
+      },
+      "process_hwm_kib": {
+        "p50": 26840,
+        "p95": 69804
+      }
+    },
+    {
+      "days": 7,
+      "requests": 7,
+      "rows": 1693,
+      "inserted": 1691,
+      "overlap": 2,
+      "corrections": 0,
+      "db": {
+        "p50": 1282048,
+        "p95": 1282048
+      },
+      "wal": {
+        "p50": 1450272,
+        "p95": 1450272
+      },
+      "snapshot": {
+        "p50": 1169,
+        "p95": 1169
+      },
+      "duration_us": {
+        "p50": 212220,
+        "p95": 217914
+      },
+      "prepare_us": {
+        "p50": 45293,
+        "p95": 65093
+      },
+      "publish_us": {
+        "p50": 16934,
+        "p95": 17675
+      },
+      "archive_write_us": {
+        "p50": 61193,
+        "p95": 69232
+      },
+      "mock_us": {
+        "p50": 80747,
+        "p95": 84239
+      },
+      "process_hwm_kib": {
+        "p50": 40660,
+        "p95": 82868
+      }
+    },
+    {
+      "days": 30,
+      "requests": 31,
+      "rows": 8641,
+      "inserted": 8639,
+      "overlap": 0,
+      "corrections": 0,
+      "db": {
+        "p50": 4493312,
+        "p95": 4493312
+      },
+      "wal": {
+        "p50": 4177712,
+        "p95": 4177712
+      },
+      "snapshot": {
+        "p50": 1190,
+        "p95": 1190
+      },
+      "duration_us": {
+        "p50": 1118670,
+        "p95": 1229593
+      },
+      "prepare_us": {
+        "p50": 234767,
+        "p95": 302499
+      },
+      "publish_us": {
+        "p50": 90923,
+        "p95": 105444
+      },
+      "archive_write_us": {
+        "p50": 339384,
+        "p95": 369707
+      },
+      "mock_us": {
+        "p50": 432232,
+        "p95": 448555
+      },
+      "process_hwm_kib": {
+        "p50": 61504,
+        "p95": 105012
+      }
+    }
+  ],
+  "comparison": {
+    "zipSha256": "c2ac064aa99fa071f09d86dc4a522719e9f9ade7ae4f6cf1efa94d7b38c7740d",
+    "wasmSha256": "b2fdac18cdcfb2147a499ecf741e6885547d2c19e2cf7cf37faae6316147cd6f",
+    "tolerance": 1e-09,
+    "series": 8,
+    "closes": 12338,
+    "numeric": 24636,
+    "warmupNulls": 40,
+    "longestSegment": 8639,
+    "resets": 2,
+    "ema2": 1,
+    "chain3": 1,
+    "maxAbs": {
+      "nativeMath": 1.4210854715202004e-14,
+      "wasmMath": 1.4210854715202004e-14,
+      "nativeWasm": 0
+    }
+  }
+}
