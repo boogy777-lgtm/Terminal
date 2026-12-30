@@ -1,0 +1,845 @@
+{
+  "tests": {
+    "planner": 2,
+    "storage_extra": 5,
+    "host": 8,
+    "baseline_dev": 35,
+    "integrated_benchmark": 35,
+    "combined": 50
+  },
+  "baseline_replay_is_byte_identical": true,
+  "integrated_is_byte_identical": true,
+  "rust_wasm": {
+    "zipSha256": "c2ac064aa99fa071f09d86dc4a522719e9f9ade7ae4f6cf1efa94d7b38c7740d",
+    "wasmSha256": "b2fdac18cdcfb2147a499ecf741e6885547d2c19e2cf7cf37faae6316147cd6f",
+    "tolerance": 1e-09,
+    "series": 8,
+    "closes": 12338,
+    "numeric": 24636,
+    "warmupNulls": 40,
+    "longestSegment": 8639,
+    "resets": 2,
+    "ema2": 1,
+    "chain3": 1,
+    "maxAbs": {
+      "nativeMath": 1.4210854715202004e-14,
+      "wasmMath": 1.4210854715202004e-14,
+      "nativeWasm": 0
+    }
+  },
+  "calendar_decimal": {
+    "series": 8,
+    "closeCount": 12338,
+    "numerical": 24636,
+    "warmups": 40,
+    "maxAbsVsDecimal70": 1.5555555555555555e-14,
+    "zipSha256": "c2ac064aa99fa071f09d86dc4a522719e9f9ade7ae4f6cf1efa94d7b38c7740d",
+    "negativeControls": 5
+  },
+  "soak": {
+    "cycles": 256,
+    "manualRequests": 256,
+    "suppressedEvents": 512,
+    "insertedAfterSeed": 0,
+    "p50_us": 4285,
+    "p95_us": 5903,
+    "samplesEvery32": [
+      {
+        "rssKiB": 30304,
+        "highWaterKiB": 30304,
+        "threads": 15,
+        "fd": 18
+      },
+      {
+        "rssKiB": 30304,
+        "highWaterKiB": 30304,
+        "threads": 15,
+        "fd": 18
+      },
+      {
+        "rssKiB": 30304,
+        "highWaterKiB": 30304,
+        "threads": 15,
+        "fd": 18
+      },
+      {
+        "rssKiB": 30304,
+        "highWaterKiB": 30304,
+        "threads": 15,
+        "fd": 18
+      },
+      {
+        "rssKiB": 30304,
+        "highWaterKiB": 30304,
+        "threads": 15,
+        "fd": 18
+      },
+      {
+        "rssKiB": 30304,
+        "highWaterKiB": 30304,
+        "threads": 15,
+        "fd": 18
+      },
+      {
+        "rssKiB": 30304,
+        "highWaterKiB": 30304,
+        "threads": 15,
+        "fd": 18
+      },
+      {
+        "rssKiB": 30304,
+        "highWaterKiB": 30304,
+        "threads": 15,
+        "fd": 18
+      }
+    ]
+  },
+  "archived_dev": [
+    {
+      "days": 1,
+      "p50_ms": 49.2,
+      "p95_ms": 76.12,
+      "rows": 290,
+      "requests": 2,
+      "process_hwm_kib": {
+        "p50": 26840,
+        "p95": 69804
+      },
+      "snapshot": {
+        "p50": 1085,
+        "p95": 1085
+      }
+    },
+    {
+      "days": 7,
+      "p50_ms": 212.22,
+      "p95_ms": 217.914,
+      "rows": 1693,
+      "requests": 7,
+      "process_hwm_kib": {
+        "p50": 40660,
+        "p95": 82868
+      },
+      "snapshot": {
+        "p50": 1169,
+        "p95": 1169
+      }
+    },
+    {
+      "days": 30,
+      "p50_ms": 1118.67,
+      "p95_ms": 1229.593,
+      "rows": 8641,
+      "requests": 31,
+      "process_hwm_kib": {
+        "p50": 61504,
+        "p95": 105012
+      },
+      "snapshot": {
+        "p50": 1190,
+        "p95": 1190
+      }
+    }
+  ],
+  "baseline": [
+    {
+      "days": 1,
+      "p50_ms": 47.662,
+      "p95_ms": 50.972,
+      "rows": 290,
+      "requests": 2,
+      "process_hwm_kib": {
+        "p50": 26976,
+        "p95": 70036
+      },
+      "snapshot": {
+        "p50": 1085,
+        "p95": 1085
+      }
+    },
+    {
+      "days": 7,
+      "p50_ms": 242.558,
+      "p95_ms": 250.82,
+      "rows": 1693,
+      "requests": 7,
+      "process_hwm_kib": {
+        "p50": 41012,
+        "p95": 83160
+      },
+      "snapshot": {
+        "p50": 1169,
+        "p95": 1169
+      }
+    },
+    {
+      "days": 30,
+      "p50_ms": 1072.598,
+      "p95_ms": 1213.067,
+      "rows": 8641,
+      "requests": 31,
+      "process_hwm_kib": {
+        "p50": 61600,
+        "p95": 102864
+      },
+      "snapshot": {
+        "p50": 1190,
+        "p95": 1190
+      }
+    }
+  ],
+  "integrated": [
+    {
+      "days": 1,
+      "p50_ms": 42.895,
+      "p95_ms": 46.465,
+      "rows": 290,
+      "requests": 2,
+      "process_hwm_kib": {
+        "p50": 22568,
+        "p95": 60412
+      },
+      "snapshot": {
+        "p50": 1164,
+        "p95": 1164
+      }
+    },
+    {
+      "days": 7,
+      "p50_ms": 220.333,
+      "p95_ms": 248.301,
+      "rows": 1693,
+      "requests": 7,
+      "process_hwm_kib": {
+        "p50": 34664,
+        "p95": 72856
+      },
+      "snapshot": {
+        "p50": 1248,
+        "p95": 1248
+      }
+    },
+    {
+      "days": 30,
+      "p50_ms": 1266.924,
+      "p95_ms": 1495.154,
+      "rows": 8641,
+      "requests": 31,
+      "process_hwm_kib": {
+        "p50": 55580,
+        "p95": 93104
+      },
+      "snapshot": {
+        "p50": 1269,
+        "p95": 1269
+      }
+    }
+  ],
+  "host": [
+    {
+      "days": 1,
+      "p50_ms": 54.949,
+      "p95_ms": 138.441,
+      "rows": 288,
+      "complete": true,
+      "gaps": 0
+    },
+    {
+      "days": 7,
+      "p50_ms": 297.731,
+      "p95_ms": 388.664,
+      "rows": 2016,
+      "complete": true,
+      "gaps": 0
+    },
+    {
+      "days": 30,
+      "p50_ms": 1198.506,
+      "p95_ms": 1823.579,
+      "rows": 8639,
+      "complete": false,
+      "gaps": 1
+    }
+  ],
+  "host_cache": [
+    {
+      "days": 1,
+      "p50_ms": 1.04,
+      "p95_ms": 1.599
+    },
+    {
+      "days": 7,
+      "p50_ms": 1.465,
+      "p95_ms": 1.696
+    },
+    {
+      "days": 30,
+      "p50_ms": 1.214,
+      "p95_ms": 1.544
+    }
+  ],
+  "integrated_vs_local_baseline_percent": [
+    -10.0,
+    -9.16,
+    18.12
+  ],
+  "paired": [
+    {
+      "days": 1,
+      "requests": 2,
+      "rows": 290,
+      "baseline": {
+        "p50_ms": 37.273,
+        "p95_ms": 130.596
+      },
+      "integrated": {
+        "p50_ms": 41.228,
+        "p95_ms": 42.705
+      },
+      "paired_delta_percent": [
+        -27.68,
+        11.79,
+        16.51,
+        -72.34,
+        -4.39
+      ],
+      "median_paired_delta_percent": -4.39,
+      "delta_p50_percent": 10.61
+    },
+    {
+      "days": 7,
+      "requests": 7,
+      "rows": 1693,
+      "baseline": {
+        "p50_ms": 195.16,
+        "p95_ms": 234.437
+      },
+      "integrated": {
+        "p50_ms": 226.38,
+        "p95_ms": 300.784
+      },
+      "paired_delta_percent": [
+        -0.12,
+        8.64,
+        47.68,
+        0.63,
+        17.14
+      ],
+      "median_paired_delta_percent": 8.64,
+      "delta_p50_percent": 16.0
+    },
+    {
+      "days": 30,
+      "requests": 31,
+      "rows": 8641,
+      "baseline": {
+        "p50_ms": 1073.004,
+        "p95_ms": 1293.264
+      },
+      "integrated": {
+        "p50_ms": 998.113,
+        "p95_ms": 1157.93
+      },
+      "paired_delta_percent": [
+        0.92,
+        -22.82,
+        -4.64,
+        3.51,
+        -4.18
+      ],
+      "median_paired_delta_percent": -4.18,
+      "delta_p50_percent": -6.98
+    }
+  ],
+  "chromium": {
+    "platform": "Linux, touch emulation with native IPC fixtures",
+    "chromium": "158.0.8127.0",
+    "actualFinamRequests": 0,
+    "steps": [
+      {
+        "screen": "dashboard-ru-390",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "overflow": 0
+      },
+      {
+        "screen": "pending-ru-390",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "overflow": 0
+      },
+      {
+        "screen": "fresh-ru-390",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "overflow": 0
+      },
+      {
+        "screen": "offline-ru-390",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "overflow": 0
+      },
+      "online once, stop",
+      {
+        "transition": "resume, A → B → A, days 1/30/7, manual",
+        "automaticFlags": [
+          true,
+          true,
+          true,
+          false
+        ]
+      },
+      "lock discards delayed response",
+      {
+        "screen": "rtl-320",
+        "viewport": {
+          "width": 320,
+          "height": 760
+        },
+        "overflow": 0
+      },
+      {
+        "screen": "dark-844",
+        "viewport": {
+          "width": 844,
+          "height": 390
+        },
+        "overflow": 0
+      },
+      {
+        "screen": "manual-en-390",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "overflow": 0
+      },
+      "validUntil expires the fresh label without IPC and keeps A/B visible",
+      "single local session check after stop, no retry",
+      "single local session check after failure, no retry",
+      "live mode excludes M5 recovery"
+    ],
+    "blocked": [],
+    "errors": [],
+    "pass": true
+  },
+  "rust_filters": {
+    "finam": 32,
+    "archive": 5,
+    "portable": 18,
+    "cloud_backup": 3,
+    "maintenance": 25,
+    "storage_full": 631
+  },
+  "vitest": {
+    "initial_six_files": 115,
+    "final_targeted": 41,
+    "overlap": true,
+    "final_six_files": 118
+  },
+  "chromium_rust_sqlite": {
+    "platform": "Linux Chromium with Rust controller over test pipe, SQLite, simulated Tauri transport",
+    "chromium": "158.0.8127.0",
+    "actualFinamRequests": 0,
+    "steps": [
+      "Empty profile, manual update, A and B visible",
+      "Identical repeat and ALFA - BETA - ALFA",
+      "SQLite reopen, saved dashboard offline, online exactly one refresh and one new bar",
+      "30-day partial displayed with one gap, 7-day complete, older bars kept"
+    ],
+    "blocked": [],
+    "errors": [],
+    "calls": [
+      {
+        "cmd": "finam_m5_status",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": false,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": null
+        },
+        "rows": 0
+      },
+      {
+        "cmd": "finam_m5_refresh",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": false,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": true,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_refresh",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": false,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": true,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_configure",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": false,
+          "days": 1,
+          "symbol": "BETA@MISX",
+          "snapshot": null
+        },
+        "rows": 0
+      },
+      {
+        "cmd": "finam_m5_refresh",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": false,
+          "days": 1,
+          "symbol": "BETA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": true,
+            "gaps": 0,
+            "a": 154.2968755662452,
+            "b": 154
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_configure",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": false,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": null
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_refresh",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": false,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": true,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_configure",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": false,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_status",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": false,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_refresh",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": true,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "reopen",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": false,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_status",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": false,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_status",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614335,
+            "asOf": 1798614097,
+            "lastStart": 1798613700,
+            "complete": true,
+            "fresh": false,
+            "gaps": 0,
+            "a": 104.2968755662452,
+            "b": 104
+          }
+        },
+        "rows": 288
+      },
+      {
+        "cmd": "finam_m5_refresh",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 1,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614635,
+            "asOf": 1798614397,
+            "lastStart": 1798614000,
+            "complete": true,
+            "fresh": true,
+            "gaps": 0,
+            "a": 105.1484377831226,
+            "b": 105
+          }
+        },
+        "rows": 289
+      },
+      {
+        "cmd": "finam_m5_configure",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 30,
+          "symbol": "ALFA@MISX",
+          "snapshot": null
+        },
+        "rows": 289
+      },
+      {
+        "cmd": "finam_m5_status",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 30,
+          "symbol": "ALFA@MISX",
+          "snapshot": null
+        },
+        "rows": 289
+      },
+      {
+        "cmd": "finam_m5_refresh",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 30,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614635,
+            "asOf": 1798614397,
+            "lastStart": 1798614000,
+            "complete": false,
+            "fresh": true,
+            "gaps": 1,
+            "a": 105.1484377831226,
+            "b": 105
+          }
+        },
+        "rows": 8639
+      },
+      {
+        "cmd": "finam_m5_configure",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 7,
+          "symbol": "ALFA@MISX",
+          "snapshot": null
+        },
+        "rows": 8639
+      },
+      {
+        "cmd": "finam_m5_status",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 7,
+          "symbol": "ALFA@MISX",
+          "snapshot": null
+        },
+        "rows": 8639
+      },
+      {
+        "cmd": "finam_m5_refresh",
+        "status": {
+          "available": true,
+          "running": false,
+          "enabled": true,
+          "days": 7,
+          "symbol": "ALFA@MISX",
+          "snapshot": {
+            "validUntil": 1798614635,
+            "asOf": 1798614397,
+            "lastStart": 1798614000,
+            "complete": true,
+            "fresh": true,
+            "gaps": 0,
+            "a": 105.1484377831226,
+            "b": 105
+          }
+        },
+        "rows": 8639
+      }
+    ],
+    "pass": true
+  },
+  "android": {
+    "emulator_run": false,
+    "physical_run": false,
+    "acceptance": {
+      "WF-01": "open",
+      "WF-02": "open",
+      "WF-03": "open",
+      "WF-04": "open",
+      "WF-05": "open",
+      "WF-06": "open"
+    },
+    "target_packages": [
+      "com.teymz.wealthfolio.swarm.recovery.debug",
+      "com.teymz.wealthfolio.swarm.recovery.release"
+    ],
+    "debug_verified_locally": true
+  },
+  "publication": {
+    "source_sha": "ce1e2ac623abe0d11b48cb36e7f2863c947c92c7",
+    "wealthfolio_pr": "https://github.com/boogy777-lgtm/wealthfolio/pull/5",
+    "branch": "feat/swarm-005-integration",
+    "merge": false
+  }
+}
