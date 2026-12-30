@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/wealthfolio-bench.yml
-      - docs/research/finam-readonly/source.sha
+      - docs/research/swarm-004-dev/source.sha
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   apk:
-    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/finam-readonly' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-004-dev' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     strategy:
@@ -24,16 +24,19 @@ jobs:
       matrix:
         include:
           - variant: SWARM
-            suffix: swarm
+            suffix: swarm.m5
+            label: swarm-m5
             mode: debug
             bench: "1"
             readonly: "0"
           - variant: Finam
-            suffix: finam
+            suffix: finam.m5
+            label: finam-m5
             mode: release
             bench: "0"
             readonly: "1"
     env:
+      WF_M5_ARCHIVE: "1"
       WF_SWARM_BENCH: ${{ matrix.bench }}
       WF_FINAM_READONLY: ${{ matrix.readonly }}
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -42,11 +45,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: docs/research/finam-readonly
+          sparse-checkout: docs/research/swarm-004-dev
       - name: Read the reviewed fork revision
         id: source
         run: |
-          sha=$(cat docs/research/finam-readonly/source.sha)
+          sha=$(cat docs/research/swarm-004-dev/source.sha)
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -138,7 +141,7 @@ jobs:
           "$tools/zipalign" -P 16 -c 4 "$apk"
           "$tools/aapt2" dump badging "$apk" > badging.txt
           grep -F "package: name='com.teymz.wealthfolio.${{ matrix.suffix }}'" badging.txt
-          grep -F "versionName='3.14.0-${{ matrix.suffix }}'" badging.txt
+          grep -F "versionName='3.14.0-${{ matrix.label }}'" badging.txt
           if [[ "${{ matrix.mode }}" == release ]] && grep -q '^application-debuggable' badging.txt; then exit 1; fi
           test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u)" = arm64-v8a
           sha256sum "$apk" | tee SHA256SUMS
@@ -149,7 +152,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   finam:
-    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/finam-readonly' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-004-dev' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -159,11 +162,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: docs/research/finam-readonly
+          sparse-checkout: docs/research/swarm-004-dev
       - name: Read the reviewed fork revision
         id: source
         run: |
-          sha=$(cat docs/research/finam-readonly/source.sha)
+          sha=$(cat docs/research/swarm-004-dev/source.sha)
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -184,20 +187,21 @@ jobs:
         working-directory: host
         run: |
           unset WEALTHFOLIO_E2E
-          cargo test --locked -p wealthfolio-core --lib -- finam:: secrets::tests::validate_unscoped_secret_service_id_rejects_addon_namespace
+          cargo test --locked -p wealthfolio-core --lib -- finam:: settings:: addons:: secrets::tests::validate_unscoped_secret_service_id_rejects_addon_namespace
+          cargo test --locked -p wealthfolio-storage-sqlite --lib -- candle_archive:: settings::
   frontend:
-    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/finam-readonly' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.repository == 'boogy777-lgtm/Terminal' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'docs/swarm-004-dev' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: docs/research/finam-readonly
+          sparse-checkout: docs/research/swarm-004-dev
       - name: Read the reviewed fork revision
         id: source
         run: |
-          sha=$(cat docs/research/finam-readonly/source.sha)
+          sha=$(cat docs/research/swarm-004-dev/source.sha)
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -222,4 +226,4 @@ jobs:
           cd apps/frontend
           node scripts/check-translations.mjs
           pnpm exec tsc --noEmit
-          pnpm exec vitest run --maxWorkers=2 --testTimeout=30000 src/adapters/adapter-command-parity.test.ts src/adapters/tauri/finam.test.ts src/pages/layouts/navigation/ src/pages/layouts/mobile-stack/ src/pages/settings/market-data/ src/pages/settings/connections/ src/pages/asset/asset-edit-sheet.test.tsx src/pages/asset/asset-provider-config.test.ts src/pages/settings/general/exchange-rates/add-exchange-rate-form.test.tsx
+          pnpm exec vitest run --maxWorkers=2 --testTimeout=30000 src/pages/settings/addons/components/permission-categories-display.test.tsx src/i18n/i18n.test.ts src/lib/formatting.test.ts src/lib/number-grouping.test.ts src/adapters/adapter-command-parity.test.ts src/adapters/tauri/finam.test.ts src/pages/layouts/navigation/ src/pages/layouts/mobile-stack/ src/pages/settings/market-data/ src/pages/settings/connections/ src/pages/asset/asset-edit-sheet.test.tsx src/pages/asset/asset-provider-config.test.ts src/pages/settings/general/exchange-rates/add-exchange-rate-form.test.tsx
